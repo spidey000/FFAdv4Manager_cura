@@ -12,6 +12,21 @@ UP=ROOT/"vendor/mosaic-slicer"
 DEST=ROOT/"frontend"
 OV=ROOT/"overlays/mosaic"
 
+def cache_bust_relative_assets(html, revision):
+    """Add the UI revision to same-origin relative src/href references."""
+    def bust(match):
+        prefix, quote, url = match.group(1), match.group(2), match.group(3)
+        if (not url or url.startswith(("//", "#"))
+                or re.match(r"[a-zA-Z][a-zA-Z0-9+.-]*:", url)):
+            return match.group(0)
+        path, fragment_sep, fragment = url.partition("#")
+        separator = "&amp;" if "&amp;" in path else "&"
+        path += (separator if "?" in path else "?") + "rev=" + revision
+        return prefix + quote + path + fragment_sep + fragment + quote
+
+    return re.sub(r"(?<![\w:-])((?:src|href)\s*=\s*)(['\"])(.*?)\2",
+                  bust, html, flags=re.I)
+
 def patch(path, old, new):
     target=DEST/path
     text=target.read_text(encoding="utf-8")
@@ -700,11 +715,11 @@ export function ad4_delete_model(uuid) {
 <script src="ad4-requests.js"></script>
 <script type="module" src="ad4-manager.js"></script><script type="module" src="ad4-manager-tools.js"></script><script type="module" src="ad4-live-job.js"></script>\n<script type="module" src="ad4-studio.js"></script>\n<script src="ad4-slide-ruler.js"></script><script type="module" src="ad4-v3.js"></script>\n<script type="module" src="ad4-printer-dashboard.js"></script>
 """
-    html.write_text(source.replace("</body>",dialog+"</body>"))
+    source = source.replace("</body>",dialog+"</body>")
+    html.write_text(cache_bust_relative_assets(source, revision))
     built=html.read_text()
     for required in ("ad4-settings.css", "ad4-studio.css", "ad4-studio.js", "ad4-v3.js", "ad4-v3.css", "ad4-slide-ruler.js", "ad4-manager.js", "ad4-printer-dashboard.js"):
         if required not in built:
             raise RuntimeError("Required AD4 overlay missing: "+required)
     print("AD4 Studio generated with native preset controls; slicing remains server-only")
 if __name__=="__main__":build()
-
