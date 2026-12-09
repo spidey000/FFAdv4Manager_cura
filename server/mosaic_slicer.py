@@ -195,17 +195,16 @@ def check_settings(settings: object) -> dict:
     return checked
 
 
-def cancel_slice() -> bool:
+def cancel_slice(job_id: str | None = None) -> bool:
     with LOCK:
         process = ACTIVE_PROCESS
-    if process and process.poll() is None:
-        with LOCK:
-            ACTIVE_PROGRESS["state"] = "cancelled"
-            ACTIVE_PROGRESS["stage"] = "Cancelled"
-            ACTIVE_PROGRESS["percent"] = None
+        if not process or (job_id is not None and ACTIVE_PROGRESS["job_id"] != job_id):
+            return False
+        if process.poll() is not None:
+            return False
         process.terminate()
+        ACTIVE_PROGRESS.update(state="cancelled", stage="Cancelled", percent=None)
         return True
-    return False
 
 
 @dataclass
@@ -226,7 +225,8 @@ def finalized_gcode(gcode: str, engine_log: str) -> str:
     return gcode
 
 
-def slice_model(stl: bytes, settings: dict, *, timeout: int = 240, job_id: str = "") -> SliceResult:
+def slice_model(stl: bytes, settings: dict, *, timeout: int = 240, job_id: str = "",
+                cancelled: threading.Event | None = None) -> SliceResult:
     global ACTIVE_PROCESS
     executable = engine_binary()
     with tempfile.TemporaryDirectory(prefix="ad4-cura-") as directory:
@@ -242,6 +242,8 @@ def slice_model(stl: bytes, settings: dict, *, timeout: int = 240, job_id: str =
         settings_path.write_text(json.dumps(resolved, ensure_ascii=False), encoding="utf-8")
         argv = [executable, "slice", "-v", "-r", str(settings_path), "-o", str(output_path)]
         with LOCK:
+            if cancelled is not None and cancelled.is_set():
+                raise SlicingError("Slicing cancelled")
             if ACTIVE_PROCESS and ACTIVE_PROCESS.poll() is None:
                 raise SlicingError("Another server-side slice is in progress")
             engine_log = (root / "engine.log").open("w+b")

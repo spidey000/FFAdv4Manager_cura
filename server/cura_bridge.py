@@ -7,18 +7,48 @@ import json
 import os
 import re
 import sys
+import threading
 import time
 import uuid
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qs
 
 from . import ad4_bridge as bridge
-from .trace_logging import event as trace_event
+from .mosaic_slicer import MAX_FRAME, SlicingError, engine_binary, parse_frame, slice_model
+from .slice_jobs import SliceJobs
+from .trace_logging import event as trace_event, trace_id
 from .version import backend_version_info
-from .mosaic_slicer import MAX_FRAME, SlicingError, cancel_slice, engine_binary, parse_frame, slice_model, progress_snapshot
 
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "frontend" / "dist"
+JOBS = SliceJobs()
+JOB_ID = re.compile(r"[0-9a-fA-F-]{1,64}")
+
+
+def result_payload(result):
+    return {"gcode": result.gcode, "time_seconds": result.seconds,
+            "filament_mm": result.filament_mm, "engine": "server"}
+
+
+def run_slice(job, model, settings, identifier):
+    started = time.monotonic()
+    fields = {"job_id": job.id, "identifier": identifier}
+    trace_event(bridge.DATA_DIR, "slice.started", **fields,
+                model_bytes=len(model), model_sha256=hashlib.sha256(model).hexdigest(),
+                settings_groups=len(settings), settings_count=sum(map(len, settings.values())))
+    result = error = None
+    try:
+        result = slice_model(model, settings, job_id=job.id, cancelled=job.cancel)
+    except (ValueError, OSError, SlicingError) as exc:
+        error = str(exc)
+    finally:
+        JOBS.finish(job, result=result, error=error or ("Unexpected slicer error" if result is None else None))
+        fields["duration_ms"] = round((time.monotonic() - started) * 1000, 1)
+        if job.state == "completed":
+            trace_event(bridge.DATA_DIR, "slice.completed", **fields,
+                        time_seconds=result.seconds, filament_mm=result.filament_mm)
+        else:
+            trace_event(bridge.DATA_DIR, f"slice.{job.state}", **fields, error=job.error)
 
 
 class MosaicHandler(bridge.Handler):
@@ -27,13 +57,24 @@ class MosaicHandler(bridge.Handler):
             if not self.request_authorized():
                 return self.json(401 if bridge.ACCESS_CONFIG else 403, {"error": "Unauthorized"})
             return self.json(200, backend_version_info())
-        if urlsplit(self.path).path == "/api/slice/progress":
+        path = urlsplit(self.path).path
+        if path in ("/api/slice/progress", "/api/slice/result"):
             if not self.request_authorized():
                 return self.json(401 if bridge.ACCESS_CONFIG else 403, {"error": "Unauthorized"})
             requested = parse_qs(urlsplit(self.path).query).get("job_id", [""])[0]
-            if requested and not re.fullmatch(r"[0-9a-fA-F-]{1,64}", requested):
+            if (requested or path.endswith("/result")) and not JOB_ID.fullmatch(requested):
                 return self.json(400, {"error": "Invalid job identifier"})
-            return self.json(200, progress_snapshot(requested))
+            status, result = JOBS.lookup(requested)
+            if path.endswith("/progress"):
+                if status is None and not requested:
+                    return self.json(200, {"state": "idle", "stage": "", "percent": None})
+                if status is not None:
+                    return self.json(200, status)
+            elif result is not None:
+                return self.slice_json(200, result_payload(result), requested)
+            elif status is not None:
+                return self.json(409, {"error": status.get("error", "Slice result is not ready")})
+            return self.json(404, {"error": "Slice job not found or expired"})
         if urlsplit(self.path).path == "/api/slice/engine":
             if not self.request_authorized():
                 return self.json(401 if bridge.ACCESS_CONFIG else 403, {"error": "Unauthorized"})
@@ -46,18 +87,19 @@ class MosaicHandler(bridge.Handler):
 
     def do_POST(self):
         path = urlsplit(self.path).path
-        if path not in ("/api/slice", "/api/slice/cancel"):
+        if path not in ("/api/slice", "/api/slice/jobs", "/api/slice/cancel"):
             return super().do_POST()
         if not self.request_authorized(write=True):
             return self.json(401 if bridge.ACCESS_CONFIG else 403, {"error": "Unauthorized"})
+        requested = self.headers.get("X-AD4-Slice-Id", "")
+        if requested and not JOB_ID.fullmatch(requested):
+            return self.json(400, {"error": "Invalid job identifier"})
         if path == "/api/slice/cancel":
-            cancelled = cancel_slice()
-            trace_event(bridge.DATA_DIR, "slice.cancelled", cancelled=cancelled)
+            cancelled = JOBS.cancel(requested)
+            trace_event(bridge.DATA_DIR, "slice.cancel.requested", job_id=requested, cancelled=cancelled)
             return self.json(200, {"cancelled": cancelled})
         if not self.headers.get("Content-Type", "").startswith("application/vnd.ffadv4-slice"):
             return self.json(415, {"error": "Unsupported slice media type"})
-        job_id = None
-        started = None
         try:
             size = int(self.headers.get("Content-Length", "0"))
             if size < 88 or size > MAX_FRAME:
@@ -66,35 +108,36 @@ class MosaicHandler(bridge.Handler):
             if len(frame) != size:
                 raise ValueError("Incomplete slice request")
             model, settings = parse_frame(frame)
-            job_id = self.headers.get("X-AD4-Slice-Id", "")
-            if job_id and not re.fullmatch(r"[0-9a-fA-F-]{1,64}", job_id):
-                return self.json(400, {"error": "Invalid job identifier"})
-            job_id = job_id or uuid.uuid4().hex
-            started = time.monotonic()
-            trace_event(bridge.DATA_DIR, "slice.started", job_id=job_id,
-                        model_bytes=len(model), model_sha256=hashlib.sha256(model).hexdigest(),
-                        settings_groups=len(settings),
-                        settings_count=sum(len(values) for values in settings.values()
-                                           if isinstance(values, dict)))
-            result = slice_model(model, settings, job_id=job_id)
-            trace_event(bridge.DATA_DIR, "slice.completed", job_id=job_id,
-                        duration_ms=round((time.monotonic() - started) * 1000, 1),
-                        gcode_bytes=len(result.gcode.encode("utf-8")),
-                        time_seconds=result.seconds, filament_mm=result.filament_mm)
-            return self.json(200, {
-                "gcode": result.gcode,
-                "time_seconds": result.seconds,
-                "filament_mm": result.filament_mm,
-                "engine": "server",
-            })
         except (ValueError, OSError, SlicingError) as error:
-            fields = {"error": str(error)}
-            if job_id:
-                fields["job_id"] = job_id
-            if started is not None:
-                fields["duration_ms"] = round((time.monotonic() - started) * 1000, 1)
-            trace_event(bridge.DATA_DIR, "slice.failed" if job_id else "slice.request.failed", **fields)
+            trace_event(bridge.DATA_DIR, "slice.request.failed", error=str(error))
             return self.json(422, {"error": str(error)})
+
+        asynchronous = path == "/api/slice/jobs"
+        job_id = (requested if not asynchronous else "") or uuid.uuid4().hex
+        job = JOBS.reserve(job_id, asynchronous=asynchronous)
+        if job is None:
+            return self.json(409, {"error": "Another server-side slice is in progress"})
+        args = (job, model, settings, trace_id())
+        if asynchronous:
+            worker = threading.Thread(target=run_slice, args=args, daemon=True)
+            try:
+                worker.start()
+            except RuntimeError as error:
+                JOBS.finish(job, error=str(error))
+                return self.json(503, {"error": "Unable to start slicer"})
+            return self.slice_json(202, {"job_id": job.id}, job.id)
+
+        # Keep the original API available for older clients.
+        run_slice(*args)
+        if job.result is not None:
+            return self.slice_json(200, result_payload(job.result), job.id)
+        return self.slice_json(422, {"error": job.error}, job.id)
+
+    def slice_json(self, status, payload, job_id):
+        try:
+            return self.json(status, payload)
+        except (BrokenPipeError, ConnectionResetError):
+            trace_event(bridge.DATA_DIR, "slice.response.disconnected", job_id=job_id)
 
 
 def serve(*, require_access=False):

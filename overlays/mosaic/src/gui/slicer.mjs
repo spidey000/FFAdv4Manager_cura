@@ -14,21 +14,27 @@ export function load_demo_gcode(text) {
   globalThis.AD4DemoBenchyLoaded = true; // visual-only, never enabled for printing
 }
 
-let active_controller = null;
+let active_job = null;
 
 export const cura_engine = {
-  get active() { return Boolean(active_controller); },
+  get active() { return Boolean(active_job); },
   cancel() { cancel_slice(); }
 };
 
+function cancel_job(jobId) {
+  return fetch("./api/slice/cancel", {
+    method: "POST", headers: {"X-AD4-Slice-Id": jobId},
+  }).catch(() => {});
+}
+
 export function cancel_slice() {
   exported_gcode = null;
-  if (active_controller) {
-    active_controller.abort();
-    active_controller = null;
-    fetch("./api/slice/cancel", { method: "POST" }).catch(() => {});
-    document.dispatchEvent(new CustomEvent("ad4:slice-progress", {detail: {state: "cancelled"}}));
-  }
+  if (!active_job) return;
+  const {controller, id} = active_job;
+  active_job = null;
+  controller.abort();
+  if (id) cancel_job(id);
+  document.dispatchEvent(new CustomEvent("ad4:slice-progress", {detail: {state: "cancelled"}}));
 }
 
 function to_blob({stl, settings}) {
@@ -40,22 +46,42 @@ function to_blob({stl, settings}) {
   return new Blob([framing, settings_blob, stl], {type: "application/vnd.ffadv4-slice"});
 }
 
+async function read_json(response) {
+  const data = await response.json().catch(() => null);
+  if (!response.ok || !data) throw Error(data?.error || `Slicing request failed (HTTP ${response.status})`);
+  return data;
+}
+
+async function get_job(resource, jobId, signal) {
+  // Retrying reads is safe: never submit the same model again on a network hiccup.
+  for (let attempt = 0; ; attempt++) {
+    let response;
+    try {
+      response = await fetch(`./api/slice/${resource}?job_id=${encodeURIComponent(jobId)}`, {
+        cache: "no-store", signal,
+      });
+    } catch (error) {
+      if (signal.aborted || attempt === 4) throw error;
+    }
+    if (response && (response.status < 500 || attempt === 4)) return read_json(response);
+    await new Promise(resolve => setTimeout(resolve, 1000));
+    signal.throwIfAborted();
+  }
+}
+
 export async function slice(stl, on_progress) {
   exported_gcode = null;
   globalThis.AD4SliceTraceID = null;
-  if (active_controller) cancel_slice();
-  const controller = new AbortController();
-  active_controller = controller;
-  let progressTimer = null;
-  let finished = false;
+  if (active_job) cancel_slice();
+  const job = {controller: new AbortController(), id: null};
+  const {signal} = job.controller;
+  active_job = job;
   try {
     const settings = active_containers.export_settings();
     settings["/tmp/input/model.stl"] = {extruder_nr: "0"};
     settings.global.machine_start_gcode = format_gcode(settings.global.machine_start_gcode);
     settings.global.machine_end_gcode = format_gcode(settings.global.machine_end_gcode);
-    const jobId = crypto.randomUUID();
     let lastPercent = 0;
-    let polling = false;
     const report = (percent, stage) => {
       on_progress?.(percent == null ? null : percent / 100, stage);
       document.dispatchEvent(new CustomEvent("ad4:slice-progress", {
@@ -63,43 +89,34 @@ export async function slice(stl, on_progress) {
       }));
     };
     report(0, "Preparing");
-    const poll = async () => {
-      if (polling || controller.signal.aborted || finished || document.hidden) return;
-      polling = true;
-      try {
-        const response = await fetch("./api/slice/progress?job_id=" + encodeURIComponent(jobId), {
-          cache: "no-store", signal: controller.signal
-        });
-        if (!response.ok) return;
-        const status = await response.json();
-        if (finished || status.state !== "running") return;
-        // Never invent a percentage: while CuraEngine has not reported a
-        // numeric value the UI remains indeterminate.
-        const percent = Number.isFinite(status.percent)
-          ? Math.max(lastPercent, Math.min(99, status.percent)) : null;
-        if (percent != null) lastPercent = percent;
-        report(percent, status.stage || "Slicing");
-      } catch (error) {
-        if (error.name !== "AbortError") console.debug("Slice progress unavailable", error);
-      } finally {
-        polling = false;
-      }
-    };
-    progressTimer = setInterval(poll, 1000);
-    const res = await fetch("./api/slice", {
-      method: "POST",
-      headers: {"Content-Type": "application/vnd.ffadv4-slice", "X-AD4-Slice-Id": jobId},
-      body: to_blob({stl, settings}),
-      signal: controller.signal,
+    // Finish reading the short receipt even if the user cancels during upload,
+    // so the accepted job can be cancelled by its server-assigned ID.
+    const receipt = await fetch("./api/slice/jobs", {
+      method: "POST", body: to_blob({stl, settings}),
     });
-    finished = true;
-    clearInterval(progressTimer);
-    const payload = await res.json();
-    if (!res.ok) throw Error(payload.error || "Server slicing failed");
+    job.id = (await read_json(receipt)).job_id;
+    if (!job.id) throw Error("Missing slice job ID");
+    if (signal.aborted) {
+      cancel_job(job.id);
+      signal.throwIfAborted();
+    }
+    while (true) {
+      const status = await get_job("progress", job.id, signal);
+      if (status.state === "completed") break;
+      if (status.state !== "running") throw Error(status.error || "Server slicing failed");
+      const percent = Number.isFinite(status.percent)
+        ? Math.max(lastPercent, Math.min(99, status.percent)) : null;
+      if (percent != null) lastPercent = percent;
+      report(percent, status.stage || "Slicing");
+      await new Promise(resolve => setTimeout(resolve, 1000));
+      signal.throwIfAborted();
+    }
+    const payload = await get_job("result", job.id, signal);
+    signal.throwIfAborted();
     if (payload.engine !== "server") throw Error("Server engine verification failed");
     exported_gcode = payload.gcode;
     // Carry this server trace through the subsequent upload/print transaction.
-    globalThis.AD4SliceTraceID = res.headers.get("X-Trace-ID");
+    globalThis.AD4SliceTraceID = receipt.headers.get("X-Trace-ID");
     on_progress?.(1, "Complete");
     document.dispatchEvent(new CustomEvent("ad4:slice-progress", {
       detail: {percent: 100, stage: "Complete", state: "completed"}
@@ -111,14 +128,13 @@ export async function slice(stl, on_progress) {
       material_estimate: metres == null ? "Not reported" : metres.toFixed(2) + "m",
     };
   } catch (error) {
+    if (signal.aborted) signal.throwIfAborted();
     if (error.name !== "AbortError") {
       document.dispatchEvent(new CustomEvent("ad4:slice-progress", {detail: {state: "failed", message:error?.message || String(error)}}));
     }
     throw error;
   } finally {
-    finished = true;
-    clearInterval(progressTimer);
-    if (active_controller === controller) active_controller = null;
+    if (active_job === job) active_job = null;
   }
 }
 
