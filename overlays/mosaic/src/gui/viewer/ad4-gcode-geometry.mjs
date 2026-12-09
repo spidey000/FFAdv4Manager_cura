@@ -56,7 +56,7 @@ function physicalWidth(a,point,height,filamentDiameter){
 
 export async function buildGcodeLayers(parsedData){
   const stack=getLayerStack(parsedData);
-  const categories=new Set(),types=[],layerValues=[];
+  const categories=new Set(),types=[];
   const layers=[];
   let countSource=0,countPrinted=0,countTravel=0,lastZ=0;
   // ThreeSlicer's buildSegmentData allocates typed arrays in exactly two
@@ -67,14 +67,10 @@ export async function buildGcodeLayers(parsedData){
     const level=stack[li];
     const top=level.top??lastZ;
     if(level.top!==null)lastZ=top;
-    let previous=null;
     for(const point of layer){
-      countSource++;
-      const p=point.vector, a=previous?.vector;
-      if(!p || !Number.isFinite(p.x) || !Number.isFinite(p.y) ||
-         !Number.isFinite(p.z)){previous=point;continue;}
-      if(a && Number.isFinite(a.x) && Number.isFinite(a.y) &&
-         Number.isFinite(a.z) &&
+      if(++countSource%6000===0) await new Promise(resolve=>setTimeout(resolve,0));
+      const p=point.vector, a=point.from;
+      if(a && p && Number.isFinite(a.x+a.y+a.z+p.x+p.y+p.z) &&
          Math.hypot(p.x-a.x,p.y-a.y)>0.0001){
         const print=point.type==="print",type=print?
           (point.subtype||"OTHER").trim().toUpperCase():"TRAVEL";
@@ -86,13 +82,12 @@ export async function buildGcodeLayers(parsedData){
         widths.push(width);
         if(print){
           countPrinted++;
-          categories.add(type);types.push(type);layerValues.push(li);
+          categories.add(type);types.push(type);
         }else{
           countTravel++;categories.add("TRAVEL");
         }
       }
-      previous=point;
-      if(countSource%6000===0) await new Promise(resolve=>setTimeout(resolve,0));
+
     }
     layers.push({z:top,paths:new Float32Array(path),widths:new Float32Array(widths)});
   }

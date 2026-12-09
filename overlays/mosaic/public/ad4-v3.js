@@ -11,7 +11,7 @@ const root = document.body;
  * The build system replaces REVISION_UI with the exact frontend checkout hash.
  * Neither a GitHub Pages preview nor a failed API request may invent a backend version.
  */
-const VERSION_UI = "0.2.16";
+const VERSION_UI = "0.2.17";
 const REVISION_UI = "__AD4_FRONTEND_REV__";
 const validRevision = value => /^[0-9a-f]{7,40}$/i.test(value || "");
 const versionStamp = document.createElement("div");
@@ -400,7 +400,7 @@ const layerUI=make("section","ad4-v3-layer-card");layerUI.id="ad4-v3-layer-card"
 layerUI.innerHTML=
 '<div id="ad4-v3-range-panel">'+
 '<div class="ad4-v3-double-range" id="ad4-v3-double-range" aria-label="Visible layer range"><div class="ad4-v3-range-track"></div><div class="ad4-v3-range-selected" id="ad4-v3-range-selected"></div><button type="button" class="ad4-v3-range-thumb" id="ad4-v3-range-min" role="slider" aria-valuemin="1" aria-valuemax="100" aria-valuenow="1" aria-label="From layer"><span id="ad4-v3-layer-from">1</span></button><button type="button" class="ad4-v3-range-thumb" id="ad4-v3-range-max" role="slider" aria-valuemin="1" aria-valuemax="100" aria-valuenow="100" aria-label="To layer"><span id="ad4-v3-layer-to">100</span></button></div>'+
-'<div class="ad4-v3-move-scrub"><label for="ad4-v3-move-position">Move <output id="ad4-v3-move-status">—</output></label><input id="ad4-v3-move-position" type="range" min="0" max="1" value="1" aria-label="ThreeSlicer path movement position within current layer"></div>'+
+'<div class="ad4-v3-move-scrub"><label for="ad4-v3-move-position"><span id="ad4-v3-move-label">Move</span><output id="ad4-v3-move-status">—</output></label><input id="ad4-v3-move-position" type="range" min="0" max="1" value="1" aria-label="ThreeSlicer path movement position within current layer"></div>'+
 '<div class="ad4-v3-estimates"><div class="ad4-v3-stat" title="Estimated print time">'+svg("clock")+'<strong id="ad4-v3-time">—</strong></div><div class="ad4-v3-stat" title="Estimated filament weight">'+svg("filament")+'<strong id="ad4-v3-material">— g</strong></div></div></div>'+
 '<div id="ad4-v3-types-panel" hidden><div class="ad4-v3-mode-selector"><label for="ad4-v3-color-mode">Color by</label><select id="ad4-v3-color-mode" aria-label="ThreeSlicer coloring mode"><option value="feature">Feature type</option><option value="filament">Filament</option><option value="height">Layer height</option><option value="width">Line width</option></select></div><div id="ad4-v3-type-list" aria-live="polite"></div><div class="ad4-v3-type-pages"><button id="ad4-v3-types-prev" type="button" aria-label="Previous feature types">‹</button><span id="ad4-v3-types-pages">1 / 1</span><button id="ad4-v3-types-next" type="button" aria-label="Next feature types">›</button></div></div>';
 root.append(layerUI);
@@ -414,6 +414,10 @@ function syncMoveScrub(force=false){
   const activeLayer=Number(document.getElementById("layer-number")?.value)||0;
   if(!force&&activeLayer===lastMoveLayer&&total===lastMoveTotal)return;
   lastMoveLayer=activeLayer;lastMoveTotal=total;
+  const sampled=globalThis.AD4GcodePreviewStats?.simplified===true;
+  const label=$("ad4-v3-move-label");
+  label.textContent=sampled?"Move (sampled preview)":"Move";
+  label.title=sampled?"Some moves are hidden to keep the preview responsive. Exported G-code is unchanged.":"";
   movePosition.max=String(Math.max(1,total));
   movePosition.value=String(Math.max(1,total));
   movePosition.disabled=total===0;

@@ -119,13 +119,14 @@ export function makeToolpath(THREE, data) {
     mesh.add(levelMesh)
     return { k, mesh: levelMesh, source, colors: lColor, colorAttr: levelColorAttr }
   })
+  let shownLo = 0, shownHi = Math.max(0, layerCount - 1)
+  const endOfRange = () => data.layerSegPrefix[Math.min(shownHi + 1, layerCount)]
   let level = 1, fullRange = true
   const showLevel = (k) => {
     if (k === level) return
     level = k
     for (const entry of levels) entry.mesh.visible = entry.k === k
-    geometry.instanceCount = 0
-    if (k === 1) geometry.instanceCount = nSeg
+    geometry.instanceCount = k === 1 ? endOfRange() : 0
   }
   const layerHeight = typicalLayerHeight(s => iHW[s * 2], nSeg)
   const localBox = data.bbox && new THREE.Box3(new THREE.Vector3(...data.bbox.min), new THREE.Vector3(...data.bbox.max))
@@ -146,13 +147,13 @@ export function makeToolpath(THREE, data) {
   travLines.visible = false
   travLines.frustumCulled = false
 
-  let shownLo = 0, shownHi = Math.max(0, layerCount - 1)
   const setLayerRange = (lo, hi) => {
     const top = Math.max(0, layerCount - 1)
     const l = Math.max(0, Math.min(lo | 0, top))
     const h = Math.max(l, Math.min(hi | 0, top))
     shownLo = l; shownHi = h
-    if (level === 1) geometry.instanceCount = nSeg   // a move cut (setMoveRange) ends with the range it was made in
+    // Instances are layer ordered; don't submit the suffix above the selected layer.
+    if (level === 1) geometry.instanceCount = endOfRange()
     material.uniforms.uLayerLo.value = l
     material.uniforms.uLayerHi.value = h
     fullRange = l === 0 && h === top

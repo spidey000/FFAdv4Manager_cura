@@ -218,7 +218,7 @@ main().catch(error => {
     instanceBytes: built.instanceBytes,
     minLayerHeight: Math.min(...built.layerHeights),
     maxLayerHeight: Math.max(...built.layerHeights),
-    simplified: false
+    simplified: parsed_data.samplingStride > 1
   };
   renderer.invalidate();
 """ + viewer_source[stop:]

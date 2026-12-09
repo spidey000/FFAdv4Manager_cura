@@ -97,6 +97,30 @@ test("relative coordinates, E retractions, G92 resets and travel classification"
   assert.equal(layers[0].at(-2).type, "travel");
 });
 
+test("sampled preview retains the real start and extrusion of a move after skipped travel", async () => {
+  const moves = [
+    ";LAYER:0", "M82", "G0 X0 Y0 Z0.2", "G1 X1 Y0 E0.05",
+    "G0 X6 Y4", "G92 E0", "G1 X7 Y4 E0.05", "",
+  ].join("\n");
+  // Padding triggers the production size threshold without unrelated moves.
+  const layers = await parse(moves + ";" + " ".repeat(14 * 1024 * 1024));
+  assert.equal(layers.samplingStride, 2);
+  assert.equal(layers[0].length, 3);
+  const last = layers[0].at(-1);
+  assert.equal(last.type, "print");
+  assert.deepEqual(last.from, {x: 6, y: 4, z: 0.2, w: 0});
+  assert.deepEqual(last.vector, {x: 7, y: 4, z: 0.2, w: 0.05});
+});
+
+test("first extrusion on a sampled layer survives; its origin includes unrecorded E-only moves", async () => {
+  const data = ";LAYER:0\nM82\nG0 Z0.2\nG0 X1\nG1 E0.7\nG1 X2 E0.8\n;" +
+    " ".repeat(14 * 1024 * 1024);
+  const [layer] = await parse(data);
+  assert.equal(layer.at(-1).type, "print");
+  assert.deepEqual(layer.at(-1).from, {x: 1, y: 0, z: 0.2, w: 0.7});
+  assert.equal(layer.at(-1).vector.x, 2);
+});
+
 test("large multi-layer toolpath yields to UI while parsing", {timeout: 120000}, async () => {
   const lines = ["G90", "M82", "G92 E0"];
   let extrusion = 0;
