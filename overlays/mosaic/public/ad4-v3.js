@@ -11,7 +11,7 @@ const root = document.body;
  * The build system replaces REVISION_UI with the exact frontend checkout hash.
  * Neither a GitHub Pages preview nor a failed API request may invent a backend version.
  */
-const VERSION_UI = "0.2.17";
+const VERSION_UI = "0.2.18";
 const REVISION_UI = "__AD4_FRONTEND_REV__";
 const validRevision = value => /^[0-9a-f]{7,40}$/i.test(value || "");
 const versionStamp = document.createElement("div");
@@ -408,16 +408,18 @@ root.querySelector("#ad4-v3-color-mode")?.addEventListener("change",event=>{
   globalThis.AD4GCodePreview?.setViewMode(event.target.value);
 });
 const movePosition=root.querySelector("#ad4-v3-move-position");
-let lastMoveLayer=-1,lastMoveTotal=-1;
+let lastMoveLayer=-1,lastMoveTotal=-1,lastMoveDetail=false;
 function syncMoveScrub(force=false){
-  const total=globalThis.AD4GCodePreview?.moveCount||0;
+  const preview=globalThis.AD4GCodePreview;
+  const total=preview?.moveCount||0;
   const activeLayer=Number(document.getElementById("layer-number")?.value)||0;
-  if(!force&&activeLayer===lastMoveLayer&&total===lastMoveTotal)return;
-  lastMoveLayer=activeLayer;lastMoveTotal=total;
-  const sampled=globalThis.AD4GcodePreviewStats?.simplified===true;
+  const detailed=preview?.detailed===true;
+  if(!force&&activeLayer===lastMoveLayer&&total===lastMoveTotal&&detailed===lastMoveDetail)return;
+  lastMoveLayer=activeLayer;lastMoveTotal=total;lastMoveDetail=detailed;
+  const sampled=globalThis.AD4GcodePreviewStats?.simplified===true&&!detailed;
   const label=$("ad4-v3-move-label");
-  label.textContent=sampled?"Move (sampled preview)":"Move";
-  label.title=sampled?"Some moves are hidden to keep the preview responsive. Exported G-code is unchanged.":"";
+  label.textContent=detailed?"Move (detailed layers)":sampled?"Move (sampled preview)":"Move";
+  label.title=sampled?"Some moves are hidden to keep the preview responsive. Narrow the layer range for detail.":"";
   movePosition.max=String(Math.max(1,total));
   movePosition.value=String(Math.max(1,total));
   movePosition.disabled=total===0;

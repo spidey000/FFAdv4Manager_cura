@@ -8,6 +8,7 @@
  * No dependency on ThreeSlicer's AGPL slicing kernel. Never changes G-code.
  */
 import * as THREE from "three";
+import {MAX_DETAIL_LAYERS, parseDetail} from "./parser.mjs";
 import {getLayerStack} from "./ad4-layer-stack.mjs";
 import {colorForToolpathType} from "./ad4-toolpath-colors.mjs";
 import {ROLE} from "./ad4-three-slicer/core/toolpath_encoding.mjs";
@@ -54,8 +55,7 @@ function physicalWidth(a,point,height,filamentDiameter){
     ? estimated:EXTRUSION_WIDTH_MM;
 }
 
-export async function buildGcodeLayers(parsedData){
-  const stack=getLayerStack(parsedData);
+export async function buildGcodeLayers(parsedData,stack=getLayerStack(parsedData)){
   const categories=new Set(),types=[];
   const layers=[];
   let countSource=0,countPrinted=0,countTravel=0,lastZ=0;
@@ -180,6 +180,62 @@ export async function buildGcodeLayers(parsedData){
   root.userData.ad4Toolpath=returned;
   return returned;
 }
+export function createRangeDetail(group,overview,source,parsed,invalidate){
+  const index=parsed.index;
+  if(!index)return null;
+  const stack=getLayerStack(parsed);
+  let detail=null, timer=null, revision=0, requested=null;
+
+  function switchTo(next){
+    const previous=group.userData.ad4Toolpath;
+    if(previous!==next){
+      next.setViewMode(previous.viewMode);
+      for(const type of new Set([...previous.hiddenTypes,...next.hiddenTypes])){
+        const hidden=previous.hiddenTypes.has(type);
+        if(hidden!==next.hiddenTypes.has(type))next.setTypeVisible(type,!hidden);
+      }
+      previous.mesh.visible=false;
+      next.mesh.visible=true;
+      group.userData.ad4Toolpath=next;
+    }
+  }
+  function release(){
+    switchTo(overview);
+    if(detail){group.remove(detail.mesh);detail.dispose();detail=null;}
+  }
+  return {
+    setRange(lo,hi){
+      const key=`${lo}:${hi}`;
+      if(requested===key)return;
+      requested=key;
+      clearTimeout(timer);
+      const request=++revision;
+      release();
+      overview.setRange(lo,hi);
+      if(hi-lo+1>MAX_DETAIL_LAYERS)return;
+      // Keep scrubbing responsive: load only after the user settles on a range.
+      timer=setTimeout(async()=>{
+        try{
+          const exact=await parseDetail(source,index,lo,hi);
+          if(request!==revision||!exact||exact.length!==hi-lo+1)return;
+          const aligned=Array.from({length:stack.length},(_,i)=>exact[i-lo]??[]);
+          const next=await buildGcodeLayers(aligned,stack);
+          if(request!==revision){next.dispose();return;}
+          next.detailed=true;
+          next.setRange(lo,hi);
+          detail=next;
+          group.add(next.mesh);
+          switchTo(next);
+          invalidate();
+        }catch(error){
+          console.warn("Detailed toolpath unavailable; keeping overview",error);
+        }
+      },180);
+    },
+    dispose(){revision++;clearTimeout(timer);release();}
+  };
+}
+
 export function disposeGcodeLayers(mesh){
   if(!mesh)return;
   const disposed=new Set();

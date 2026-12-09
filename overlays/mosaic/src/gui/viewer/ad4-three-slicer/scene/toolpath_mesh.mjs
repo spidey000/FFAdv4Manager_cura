@@ -90,16 +90,16 @@ export function makeToolpath(THREE, data) {
   //  instances (three.js skips a draw of 0 instances) rather than being hidden, which would hide its children.
   const baseTop = baseLayerTop(meta.vType, meta.vLayer)
   const levels = LOD_LEVELS.map((k) => {
-    const { source, layers } = decimateLayers(s => iLayer[s], nSeg, k, baseTop)
+    const { source } = decimateLayers(s => iLayer[s], nSeg, k, baseTop)
     const n = source.length
     const lStart = new Float32Array(n * 3), lEnd = new Float32Array(n * 3), lHW = new Float32Array(n * 2)
     const lColor = new Float32Array(n), lLayer = new Float32Array(n), lJoin = new Float32Array(n)
     for (let j = 0; j < n; j++) {
-      const s = source[j], height = iHW[s * 2]
-      const drop = (layers[j] - 1) * height / 2    // the bead covers its group, so its centre moves down
-      lStart[j * 3] = iStart[s * 3]; lStart[j * 3 + 1] = iStart[s * 3 + 1]; lStart[j * 3 + 2] = iStart[s * 3 + 2] - drop
-      lEnd[j * 3] = iEnd[s * 3]; lEnd[j * 3 + 1] = iEnd[s * 3 + 1]; lEnd[j * 3 + 2] = iEnd[s * 3 + 2] - drop
-      lHW[j * 2] = height * layers[j]; lHW[j * 2 + 1] = iHW[s * 2 + 1]
+      const s = source[j]
+      // A distant view may omit beads, never thicken them across unseen layers.
+      lStart[j * 3] = iStart[s * 3]; lStart[j * 3 + 1] = iStart[s * 3 + 1]; lStart[j * 3 + 2] = iStart[s * 3 + 2]
+      lEnd[j * 3] = iEnd[s * 3]; lEnd[j * 3 + 1] = iEnd[s * 3 + 1]; lEnd[j * 3 + 2] = iEnd[s * 3 + 2]
+      lHW[j * 2] = iHW[s * 2]; lHW[j * 2 + 1] = iHW[s * 2 + 1]
       lColor[j] = iColor[s]; lLayer[j] = iLayer[s]; lJoin[j] = iJoin[s]
     }
     const levelGeometry = new THREE.InstancedBufferGeometry()
