@@ -568,6 +568,19 @@ class Handler(SimpleHTTPRequestHandler):
         if self._trace_identifier:
             self.send_header('X-Trace-ID', self._trace_identifier)
 
+    def end_headers(self):
+        # SimpleHTTPRequestHandler serves the UI files directly; unlike our
+        # JSON helpers, its responses otherwise remain cacheable. Also cover
+        # 304 responses so an old browser cache cannot retain an earlier bundle.
+        has_cache_control = any(
+            header.lower().startswith(b'cache-control:')
+            for header in self._headers_buffer[1:]
+        )
+        if (self.command == 'GET' and not urlsplit(self.path).path.startswith('/api/')
+                and not has_cache_control):
+            self.send_header('Cache-Control', 'private, no-store')
+        super().end_headers()
+
     def json(self, status, value):
         body = json.dumps(value, ensure_ascii=False).encode('utf-8')
         self.send_response(status)

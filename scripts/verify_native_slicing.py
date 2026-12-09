@@ -64,8 +64,11 @@ def verify(output):
                 settings = page.evaluate('globalThis.app.settings.active_containers.export_settings()')
                 (output / 'browser-settings.json').write_text(json.dumps(settings))
                 print('Browser settings per group:', {key: len(value) for key, value in settings.items()}, flush=True)
-                with page.expect_response(lambda response: response.url.endswith('/api/slice') and response.request.method == 'POST', timeout=300000) as pending:
-                    page.locator('#ad4-v3-run-slice').click()
+                with page.expect_response(lambda response: '/api/slice/result?job_id=' in response.url, timeout=300000) as pending:
+                    with page.expect_response(lambda response: response.url.endswith('/api/slice/jobs')) as receipt:
+                        page.locator('#ad4-v3-run-slice').click()
+                    assert receipt.value.status == 202
+                    assert receipt.value.json()['job_id']
                 response = pending.value
                 payload = response.json()
                 (output / 'slice-response.json').write_text(json.dumps(payload))

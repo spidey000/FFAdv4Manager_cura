@@ -115,3 +115,22 @@ def test_printer_manager_is_inline_in_main_printer_tab():
     assert 'repeat(2,minmax(0,1fr))' in styles
     assert '#ad4-v3-printer-page #ad4-manager[open]' in styles
     assert 'globalThis.__AD4_STATIC_PREVIEW__===true' in manager
+
+
+def test_relative_asset_urls_are_cache_busted_with_ui_revision():
+    import runpy
+
+    cache_bust = runpy.run_path(str(PREPARE))["cache_bust_relative_assets"]
+    html = """<link href="styles/main.css"><link href="theme.css?mode=dark#top">
+<script src='js/app.js'></script><script src="https://cdn.example/app.js"></script>
+<link href="//cdn.example/theme.css"><img src="data:image/png;base64,abc">
+<a href="#section">anchor</a>"""
+    result = cache_bust(html, "a1b2c3d4")
+    assert 'href="styles/main.css?rev=a1b2c3d4"' in result
+    assert 'href="theme.css?mode=dark&rev=a1b2c3d4#top"' in result
+    assert "src='js/app.js?rev=a1b2c3d4'" in result
+    for unchanged in (
+        'src="https://cdn.example/app.js"', 'href="//cdn.example/theme.css"',
+        'src="data:image/png;base64,abc"', 'href="#section"',
+    ):
+        assert unchanged in result

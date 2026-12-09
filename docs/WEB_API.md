@@ -9,8 +9,13 @@ La interfaz se sirve desde **`server/cura_bridge.py`** y reutiliza las rutas del
 | Método | Ruta | Función |
 | --- | --- | --- |
 | GET | `/api/slice/engine` | Disponibilidad del CuraEngine nativo compatible; 503 cuando no está configurado |
-| POST | `/api/slice` | STL y ajustes resueltos en el framing `application/vnd.ffadv4-slice`; responde G-code, tiempo, filament y `engine: server` |
-| POST | `/api/slice/cancel` | Solicita la cancelación de una ejecución de slicing activa |
+| POST | `/api/slice/jobs` | Acepta STL y ajustes resueltos (`application/vnd.ffadv4-slice`); responde `202` con un `job_id` sin esperar a CuraEngine, o `409` si ya hay otro trabajo |
+| GET | `/api/slice/progress?job_id=…` | Estado (`running`, `completed`, `failed`, `cancelled`), fase y porcentaje reportado por CuraEngine, o error si falla |
+| GET | `/api/slice/result?job_id=…` | Devuelve G-code, tiempo, filamento y `engine: server` solo después de completar el trabajo |
+| POST | `/api/slice/cancel` | Cancela el trabajo activo si el encabezado `X-AD4-Slice-Id` coincide |
+| POST | `/api/slice` | Variante síncrona anterior, conservada para clientes antiguos |
+
+El resultado del último trabajo se puede recuperar durante 10 minutos, o hasta que se acepte otro laminado. Cerrar una conexión HTTP no cancela ni reinicia CuraEngine; se puede volver a solicitar el resultado con el mismo identificador.
 
 El servidor valida tamaño, tipos, settings, geometría de máquina y límites. El catálogo completo de Cura se admite hasta **1024 ajustes por grupo** y 512 KiB de ajustes JSON. No enviar peticiones arbitrarias de G-code ni usar CuraEngine WASM en el navegador.
 
