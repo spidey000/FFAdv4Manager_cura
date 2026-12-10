@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {readFileSync, existsSync} from "node:fs";
 import {resolve} from "node:path";
 import {performance} from "node:perf_hooks";
-import {parse} from "../../overlays/mosaic/src/gui/viewer/parser.mjs";
+import {parse,parseDetail} from "../../overlays/mosaic/src/gui/viewer/parser.mjs";
 import {getLayerStack} from "../../overlays/mosaic/src/gui/viewer/ad4-layer-stack.mjs";
 import {TOOLPATH_COLORS, colorForToolpathType} from "../../overlays/mosaic/src/gui/viewer/ad4-toolpath-colors.mjs";
 
@@ -95,6 +95,60 @@ test("relative coordinates, E retractions, G92 resets and travel classification"
   assert.equal(layers[0].at(-1).type, "print");
   assert.equal(layers[0].at(-1).vector.x, 6);
   assert.equal(layers[0].at(-2).type, "travel");
+});
+
+test("sampled preview retains the real start and extrusion of a move after skipped travel", async () => {
+  const moves = [
+    ";LAYER:0", "M82", "G0 X0 Y0 Z0.2", "G1 X1 Y0 E0.05",
+    "G1 X2 Y0 E0.10", "G0 X6 Y4", "G92 E0", "G1 X7 Y4 E0.05", "",
+  ].join("\n");
+  // Padding triggers the production size threshold without unrelated moves.
+  const layers = await parse(moves + ";" + " ".repeat(14 * 1024 * 1024));
+  assert.equal(layers.samplingStride, 2);
+  assert.equal(layers[0].length, 3);
+  const last = layers[0].at(-1);
+  assert.equal(last.type, "print");
+  assert.deepEqual(last.from, {x: 6, y: 4, z: 0.2, w: 0});
+  assert.deepEqual(last.vector, {x: 7, y: 4, z: 0.2, w: 0.05});
+});
+
+test("first extrusion on a sampled layer survives; its origin includes unrecorded E-only moves", async () => {
+  const data = ";LAYER:0\nM82\nG0 Z0.2\nG0 X1\nG1 E0.7\nG1 X2 E0.8\n;" +
+    " ".repeat(14 * 1024 * 1024);
+  const [layer] = await parse(data);
+  assert.equal(layer.at(-1).type, "print");
+  assert.deepEqual(layer.at(-1).from, {x: 1, y: 0, z: 0.2, w: 0.7});
+  assert.equal(layer.at(-1).vector.x, 2);
+});
+
+test("overview keeps more bridge and wall moves than fill or travel", async () => {
+  const lines=[";LAYER:0", "G0 Z0.2", "M83"];
+  let x=0;
+  for(const type of ["WALL-OUTER", "FILL", "BRIDGE INFILL"]){
+    lines.push(`;TYPE:${type}`);
+    for(let i=0;i<24;i++)lines.push(`G1 X${++x} E0.05`);
+  }
+  for(let i=0;i<24;i++)lines.push(`G0 X${++x}`);
+  const text=lines.join("\n")+"\n;"+" ".repeat(14*1024*1024);
+  const [layer]=await parse(text);
+  const count=fn=>layer.filter(fn).length;
+  assert.equal(count(p=>p.type==="print"&&p.subtype==="BRIDGE INFILL"),24);
+  assert.equal(count(p=>p.type==="print"&&p.subtype==="WALL-OUTER"),12);
+  assert.equal(count(p=>p.type==="print"&&p.subtype==="FILL"),6);
+  assert.equal(count(p=>p.type==="travel"),5);
+});
+
+test("layer window recovers every real move and the modal state at its offset", async () => {
+  const text=["G90", "M82", ";LAYER:0", "G0 X9 Y4 Z0.2", "G1 X10 E1",
+    "G91", "M83", ";LAYER:1", "G0 Z0.2", ";TYPE:WALL-OUTER", "G1 X1 E0.2",
+    "G0 Y1", "G1 X1 E0.3", ";LAYER:2", "G0 Z0.2", "G1 Y1 E0.1", ""].join("\n");
+  const large=text+";"+" ".repeat(14*1024*1024);
+  const overview=await parse(large);
+  const exact=await parse(text);
+  const detail=await parseDetail(large,overview.index,1,2);
+  assert.deepEqual(Array.from(detail),exact.slice(1,3));
+  assert.equal(await parseDetail(large,overview.index,0,13),null);
+  assert.equal(await parseDetail(large,[{firstMove:0,lastMove:32001}],0,0),null);
 });
 
 test("large multi-layer toolpath yields to UI while parsing", {timeout: 120000}, async () => {

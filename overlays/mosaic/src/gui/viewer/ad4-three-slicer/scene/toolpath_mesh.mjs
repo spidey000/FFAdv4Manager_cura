@@ -90,16 +90,16 @@ export function makeToolpath(THREE, data) {
   //  instances (three.js skips a draw of 0 instances) rather than being hidden, which would hide its children.
   const baseTop = baseLayerTop(meta.vType, meta.vLayer)
   const levels = LOD_LEVELS.map((k) => {
-    const { source, layers } = decimateLayers(s => iLayer[s], nSeg, k, baseTop)
+    const { source } = decimateLayers(s => iLayer[s], nSeg, k, baseTop)
     const n = source.length
     const lStart = new Float32Array(n * 3), lEnd = new Float32Array(n * 3), lHW = new Float32Array(n * 2)
     const lColor = new Float32Array(n), lLayer = new Float32Array(n), lJoin = new Float32Array(n)
     for (let j = 0; j < n; j++) {
-      const s = source[j], height = iHW[s * 2]
-      const drop = (layers[j] - 1) * height / 2    // the bead covers its group, so its centre moves down
-      lStart[j * 3] = iStart[s * 3]; lStart[j * 3 + 1] = iStart[s * 3 + 1]; lStart[j * 3 + 2] = iStart[s * 3 + 2] - drop
-      lEnd[j * 3] = iEnd[s * 3]; lEnd[j * 3 + 1] = iEnd[s * 3 + 1]; lEnd[j * 3 + 2] = iEnd[s * 3 + 2] - drop
-      lHW[j * 2] = height * layers[j]; lHW[j * 2 + 1] = iHW[s * 2 + 1]
+      const s = source[j]
+      // A distant view may omit beads, never thicken them across unseen layers.
+      lStart[j * 3] = iStart[s * 3]; lStart[j * 3 + 1] = iStart[s * 3 + 1]; lStart[j * 3 + 2] = iStart[s * 3 + 2]
+      lEnd[j * 3] = iEnd[s * 3]; lEnd[j * 3 + 1] = iEnd[s * 3 + 1]; lEnd[j * 3 + 2] = iEnd[s * 3 + 2]
+      lHW[j * 2] = iHW[s * 2]; lHW[j * 2 + 1] = iHW[s * 2 + 1]
       lColor[j] = iColor[s]; lLayer[j] = iLayer[s]; lJoin[j] = iJoin[s]
     }
     const levelGeometry = new THREE.InstancedBufferGeometry()
@@ -119,13 +119,14 @@ export function makeToolpath(THREE, data) {
     mesh.add(levelMesh)
     return { k, mesh: levelMesh, source, colors: lColor, colorAttr: levelColorAttr }
   })
+  let shownLo = 0, shownHi = Math.max(0, layerCount - 1)
+  const endOfRange = () => data.layerSegPrefix[Math.min(shownHi + 1, layerCount)]
   let level = 1, fullRange = true
   const showLevel = (k) => {
     if (k === level) return
     level = k
     for (const entry of levels) entry.mesh.visible = entry.k === k
-    geometry.instanceCount = 0
-    if (k === 1) geometry.instanceCount = nSeg
+    geometry.instanceCount = k === 1 ? endOfRange() : 0
   }
   const layerHeight = typicalLayerHeight(s => iHW[s * 2], nSeg)
   const localBox = data.bbox && new THREE.Box3(new THREE.Vector3(...data.bbox.min), new THREE.Vector3(...data.bbox.max))
@@ -146,13 +147,13 @@ export function makeToolpath(THREE, data) {
   travLines.visible = false
   travLines.frustumCulled = false
 
-  let shownLo = 0, shownHi = Math.max(0, layerCount - 1)
   const setLayerRange = (lo, hi) => {
     const top = Math.max(0, layerCount - 1)
     const l = Math.max(0, Math.min(lo | 0, top))
     const h = Math.max(l, Math.min(hi | 0, top))
     shownLo = l; shownHi = h
-    if (level === 1) geometry.instanceCount = nSeg   // a move cut (setMoveRange) ends with the range it was made in
+    // Instances are layer ordered; don't submit the suffix above the selected layer.
+    if (level === 1) geometry.instanceCount = endOfRange()
     material.uniforms.uLayerLo.value = l
     material.uniforms.uLayerHi.value = h
     fullRange = l === 0 && h === top

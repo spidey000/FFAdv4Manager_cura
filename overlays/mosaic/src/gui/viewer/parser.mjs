@@ -5,20 +5,49 @@
 const PARAM = /(?:^|\s)([XYZEF])\s*(-?(?:\d+(?:\.\d*)?|\.\d+))/gi;
 const YIELD_EVERY = 6000;
 
+const FILL = /^(?:FILL|SKIN|.*\bINFILL|GAP FILL|IRONING)$/i;
+const BRIDGE = /BRIDGE|OVERHANG/i;
+const DETAIL_LIMIT = 32000;
+export const MAX_DETAIL_LAYERS = 12;
+
 export async function parse(gcode) {
   if (typeof gcode !== "string") throw new TypeError("G-code text required");
-  const layers = [];
-  let layer = [];
-  let x = 0, y = 0, z = 0, e = 0, subtype = "OTHER";
-  let absoluteXYZ = true, absoluteE = true;
-  let cursor = 0, lineNumber = 0, moves = 0;
-  // Bound preview allocations while preserving the full print G-code.
-  // This is a visual LOD only, never a modification of a printable file.
   const stride = Math.max(1, Math.ceil(gcode.length / (14 * 1024 * 1024)));
   globalThis.AD4GcodeParserInfo = {simplified: stride > 1, samplingStride: stride};
+  return scan(gcode, stride);
+}
+
+export async function parseDetail(gcode, index, lo, hi) {
+  if (hi - lo + 1 > MAX_DETAIL_LAYERS || !index?.[lo] || !index[hi]) return null;
+  const first = index[lo], last = index[hi];
+  if (last.lastMove - first.firstMove > DETAIL_LIMIT) return null;
+  return scan(gcode, 1, first, last.end);
+}
+
+async function scan(gcode, stride, initial = {}, limit = gcode.length) {
+  const layers = [];
+  layers.samplingStride = stride;
+  layers.index = stride > 1 ? [] : null;
+  let layer = [], hasPrint = false;
+  let {x=0, y=0, z=0, e=0, subtype="OTHER", absoluteXYZ=true, absoluteE=true} = initial;
+  let cursor = initial.offset ?? 0, lineNumber = 0, moves = 0;
+  let start = null;
+  const counts = [0, 0, 0, 0];
+  const steps = [stride * 3, Math.ceil(stride / 2), stride * 2, stride];
+  function mark(offset) {
+    if (layers.index) start = {offset, x, y, z, e, subtype, absoluteXYZ, absoluteE, firstMove: moves};
+  }
+  function finish(end) {
+    if (!layer.length) return;
+    layers.push(layer);
+    if (start) layers.index.push({...start, end, lastMove: moves});
+    layer = [];
+  }
+  mark(cursor);
   // Parse directly against the source, avoiding gcode.split("\n") which
   // transiently creates an array of hundreds of thousands of strings.
-  while (cursor < gcode.length) {
+  while (cursor < limit) {
+    const offset = cursor;
     const end = gcode.indexOf("\n", cursor);
     const next = end < 0 ? gcode.length : end;
     const line = gcode.slice(cursor, next);
@@ -27,7 +56,9 @@ export async function parse(gcode) {
     const command = (semicolon < 0 ? line : line.slice(0, semicolon)).trim();
     const comment = semicolon < 0 ? "" : line.slice(semicolon + 1).trim();
     if (/^(?:LAYER\s*:?\s*\d+(?:\s+Z\s*[-+\d.]+)?|LAYER_CHANGE)\b/i.test(comment)) {
-      if (layer.length) { layers.push(layer); layer = []; }
+      finish(offset);
+      mark(offset);
+      hasPrint = false;
     } else if (/^TYPE\s*:/i.test(comment)) {
       subtype = comment.slice(comment.indexOf(":") + 1).trim().toUpperCase() || "OTHER";
     }
@@ -38,7 +69,7 @@ export async function parse(gcode) {
     else if (op === "M82") absoluteE = true;
     else if (op === "M83") absoluteE = false;
     else if (op === "G92" || op === "G0" || op === "G00" || op === "G1" || op === "G01") {
-      const lastE = e;
+      const lastX = x, lastY = y, lastZ = z, lastE = e;
       let hasExtrusion = false, moved = false;
       PARAM.lastIndex = op.length;
       let match;
@@ -52,11 +83,28 @@ export async function parse(gcode) {
           case "E": e = op === "G92" ? value : absoluteE ? value : e + value; hasExtrusion = true; break;
         }
       }
-      if (op !== "G92" && moved && (++moves % stride === 0 || layer.length === 0)) {
-        layer.push({
-          type: hasExtrusion && e > lastE + 1e-7 ? "print" : "travel",
-          subtype, vector: {x, y, z, w: e}
-        });
+      if (op !== "G92" && moved) {
+        const print = hasExtrusion && e > lastE + 1e-7;
+        moves++;
+        let keep = true;
+        if (stride > 1) {
+          // Travels and fill give way to the shell; thin bridges are sampled least.
+          let kind = 0;
+          if (print) {
+            if (BRIDGE.test(subtype)) kind = 1;
+            else kind = FILL.test(subtype) ? 2 : 3;
+          }
+          keep = counts[kind]++ % steps[kind] === 0;
+        }
+        if (keep || layer.length === 0 || (print && !hasPrint)) {
+          // Sample whole moves, never connect points across skipped commands.
+          const previous = layer.at(-1)?.vector;
+          const from = previous?.x === lastX && previous.y === lastY &&
+            previous.z === lastZ && previous.w === lastE
+            ? previous : {x: lastX, y: lastY, z: lastZ, w: lastE};
+          layer.push({type: print ? "print" : "travel", subtype, from, vector: {x, y, z, w: e}});
+          hasPrint ||= print;
+        }
       }
     }
     if (++lineNumber % YIELD_EVERY === 0) {
@@ -64,6 +112,6 @@ export async function parse(gcode) {
       await new Promise(resolve => setTimeout(resolve, 0));
     }
   }
-  if (layer.length) layers.push(layer);
+  finish(limit);
   return layers;
 }

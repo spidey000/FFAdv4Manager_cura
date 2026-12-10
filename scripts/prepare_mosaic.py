@@ -206,6 +206,7 @@ main().catch(error => {
   const built = await buildGcodeLayers(parsed_data);
   mesh.add(built.mesh);
   mesh.userData.ad4Toolpath = built;
+  mesh.userData.ad4RangeDetail = createRangeDetail(mesh,built,source_gcode,parsed_data,renderer.invalidate);
   layers = built.layers;
   globalThis.__AD4_GCODE_CATEGORIES__ = built.categories;
   globalThis.AD4GcodePreviewStats = {
@@ -218,18 +219,18 @@ main().catch(error => {
     instanceBytes: built.instanceBytes,
     minLayerHeight: Math.min(...built.layerHeights),
     maxLayerHeight: Math.max(...built.layerHeights),
-    simplified: false
+    simplified: parsed_data.samplingStride > 1
   };
   renderer.invalidate();
 """ + viewer_source[stop:]
     gcode_file.write_text(
-        'import {buildGcodeLayers, disposeGcodeLayers} from "./ad4-gcode-geometry.mjs";\n'
+        'import {buildGcodeLayers, createRangeDetail, disposeGcodeLayers} from "./ad4-gcode-geometry.mjs";\n'
         'import {colorForToolpathType} from "./ad4-toolpath-colors.mjs";\n'
         + viewer_source
     )
     patch("src/gui/viewer/gcode_viewer.mjs",
           "  scene.remove(gcode_mesh);\n  gcode_mesh = null;\n  layers = [];",
-          "  scene.remove(gcode_mesh);\n  disposeGcodeLayers(gcode_mesh);\n"
+          "  scene.remove(gcode_mesh);\n  gcode_mesh.userData.ad4RangeDetail?.dispose();\n  disposeGcodeLayers(gcode_mesh);\n"
           "  gcode_mesh = null;\n  layers = [];\n"
           "  globalThis.AD4GcodePreviewStats = null;\n  renderer.invalidate();")
 
@@ -244,7 +245,8 @@ globalThis.AD4GCodePreview = {
     const box=new THREE.Box3().setFromObject(gcode_mesh);
     return {min:box.min.toArray(),max:box.max.toArray()};
   },
-  get types(){return globalThis.__AD4_GCODE_CATEGORIES__||[]},
+  get types(){return [...new Set([...(globalThis.__AD4_GCODE_CATEGORIES__||[]), ...(this.handle?.categories||[])])].sort()},
+  get detailed(){return this.handle?.detailed===true},
   colorForType(type){return colorForToolpathType(type)},
   get renderedColors(){
     return Object.fromEntries(this.types.map(t=>[t,colorForToolpathType(t)]));
@@ -296,18 +298,19 @@ globalThis.AD4GCodePreview = {
   setRange(from,to){
     const a=Math.max(1,Math.min(layers.length,Math.round(Number(from)||1)));
     const b=Math.max(a,Math.min(layers.length,Math.round(Number(to)||1)));
-    this.handle?.setRange(a-1,b-1);
+    const detail=gcode_mesh?.userData?.ad4RangeDetail;
+    if(detail)detail.setRange(a-1,b-1);
+    else this.handle?.setRange(a-1,b-1);
     layer_slider.value=String(b);
     renderer.invalidate();
     return {from:a,to:b,count:layers.length};
   },
-  updateLod(camera,height){this.handle?.updateLod(camera,height)}
+  updateLod(camera,height){if(!this.detailed)this.handle?.updateLod(camera,height)}
 };
 // Preserve Mosaic's own single-ended layer slider as a GPU uniform update.
 layer_slider.addEventListener("input",()=>{
   const target=Math.max(1,Math.min(layers.length,Number(layer_slider.value)||1));
-  gcode_mesh?.userData?.ad4Toolpath?.setRange(0,target-1);
-  renderer.invalidate();
+  globalThis.AD4GCodePreview.setRange(1,target);
 });
 """)
     patch("src/gui/viewer/gcode_viewer.mjs", """  mesh.position.set(
@@ -504,9 +507,10 @@ layer_slider.addEventListener("input",()=>{
     # silently leave an empty layer scene following a failed parser promise.
     patch("src/gui/viewer/gcode_viewer.mjs",
           "  let parsed_data = await gcode.parse(exported_gcode);",
-          '''  let parsed_data;
+          '''  const source_gcode = exported_gcode;
+  let parsed_data;
   try {
-    parsed_data = await gcode.parse(exported_gcode);
+    parsed_data = await gcode.parse(source_gcode);
     if (!Array.isArray(parsed_data) || !parsed_data.length)
       throw Error("The toolpath contains no printable layers");
     document.dispatchEvent(new CustomEvent("ad4:viewer-recovered",{
