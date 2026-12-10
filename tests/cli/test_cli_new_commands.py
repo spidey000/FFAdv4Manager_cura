@@ -99,6 +99,7 @@ def test_named_profile_is_used_for_connection(monkeypatch, tmp_path, capsys):
 def test_timelapse_writes_frames_and_manifest(monkeypatch, tmp_path, capsys):
     monkeypatch.setenv("FFADV4MANAGER_CONFIG", str(tmp_path / "config.ini"))
     monkeypatch.setattr(cli, "FlashForgeClient", FakeClient)
+    monkeypatch.setattr(FakeClient, "position", lambda self: {"Y": 0.0})
     monkeypatch.setattr(cli.time, "sleep", lambda _seconds: None)
 
     def fake_capture(_url, output):

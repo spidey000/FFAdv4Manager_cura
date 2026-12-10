@@ -29,6 +29,7 @@ from ffadv4manager.core.gcode_to_gx import (
     upload_file as gx_upload_file,
     is_gx,
 )
+from ffadv4manager.core.timelapse import capture_centered_frame
 from ffadv4manager.core.upload_naming import gx_remote_filename
 
 DEFAULT_PORT = 8899
@@ -47,7 +48,7 @@ _HELP_TOPICS = {
     "camera url": "camera url [--camera-port PORT] [--camera-path PATH]\n  Print only the camera stream URL, suitable for piping. Uses the configured printer host or root --host. Defaults are port 8080 and path /?action=stream; paths are kept literally, including query strings. No network request is made.",
     "camera open": "camera open [--camera-port PORT] [--camera-path PATH]\n  Ask Python's stdlib webbrowser module to open the MJPEG URL. This depends on a usable desktop browser; headless systems may not open a browser, in which case the URL is printed with guidance. The stream is plain HTTP and has no authentication.",
     "camera snapshot": "camera snapshot OUTPUT [--camera-port PORT] [--camera-path PATH]\n  Download and save the first complete JPEG frame, bounded by the helper's response-size limit. On success prints only the saved path. Requires the camera HTTP endpoint to be reachable; no printer TCP connection is used.",
-    "camera timelapse": "camera timelapse DIRECTORY [--interval SECONDS] [--count N | --duration SECONDS]\n  Capture interval-based JPEG stills and append status metadata to timelapse.jsonl. Layer synchronization is not provided.",
+    "camera timelapse": "camera timelapse DIRECTORY [--interval SECONDS] [--count N | --duration SECONDS]\n  Capture interval-based JPEGs only near the bed center (Y=0 ±1 mm). Skipped attempts do not count as frames.",
     "upload": "upload LOCAL_FILE [--remote-name NAME] [--no-convert] [--start] [--force] [--log-file PATH]\n  Upload a local G-code/GX file; G-code is wrapped as GX automatically, preserving the original. --no-convert bypasses wrapping. Without --start, upload does not select or print the file; M661 does not verify size or content. --start explicitly selects and starts it after the listing check. Upload is refused when status reports printing unless --force is supplied. --log-file appends timestamped printer-response JSONL.",
     "convert": "convert INPUT --output OUTPUT.gx\n  Locally wrap supported G-code as GX. Does not contact a printer.",
     "inspect": "inspect LOCAL_FILE\n  Inspect local size, SHA-256, format, and recognized G-code metadata; does not contact a printer.",
@@ -240,7 +241,7 @@ def main(argv: list[str] | None = None) -> int:
     watch.add_argument("--jsonl", action="store_true")
     watch.add_argument("--count", type=int)
 
-    timelapse = camera_sub.add_parser("timelapse", help="Capture JPEG frames at an interval")
+    timelapse = camera_sub.add_parser("timelapse", help="Capture JPEG frames at an interval near the Y center")
     timelapse.add_argument("directory")
     timelapse.add_argument("--interval", type=float, default=10.0)
     timelapse.add_argument("--count", type=int)
@@ -893,22 +894,34 @@ def _capture_timelapse(client, args, host: str, url: str | None = None) -> int:
     while args.count is None or index < args.count:
         if deadline is not None and time.monotonic() >= deadline:
             break
-        status = client.status()
         stamp = datetime.now(timezone.utc)
         output = directory / f"frame-{stamp.strftime('%Y%m%dT%H%M%S')}-{index:06d}.jpg"
-        capture_first_frame(url, output)
-        _record_jsonl(str(manifest), {
-            "timestamp": stamp.isoformat(), "image": output.name,
-            "machine_status": status.machine_status, "current_file": status.current_file,
-            "progress_percent": status.progress_percent,
-        })
-        print(output, flush=True)
-        index += 1
-        if args.count is not None and index >= args.count:
-            break
-        remaining = deadline - time.monotonic() if deadline is not None else args.interval
+        try:
+            center = capture_centered_frame(output, client.position(), client.position,
+                                            lambda temp: capture_first_frame(url, temp))
+        except (OSError, RuntimeError, ValueError):
+            center = None
+        if center is not None:
+            try:
+                status = client.status()
+            except (OSError, ControlBusy):
+                status = None
+            _record_jsonl(str(manifest), {
+                "timestamp": stamp.isoformat(), "image": output.name,
+                "machine_status": getattr(status, "machine_status", None),
+                "current_file": getattr(status, "current_file", None),
+                "progress_percent": getattr(status, "progress_percent", None),
+                **center,
+            })
+            print(output, flush=True)
+            index += 1
+            if args.count is not None and index >= args.count:
+                break
+        # When a frame is due but the bed is off-center, retry before the next interval.
+        delay = args.interval if center is not None else min(2.0, args.interval)
+        remaining = deadline - time.monotonic() if deadline is not None else delay
         if remaining > 0:
-            time.sleep(min(args.interval, remaining))
+            time.sleep(min(delay, remaining))
     return 0
 
 

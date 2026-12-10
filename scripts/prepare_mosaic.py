@@ -691,6 +691,7 @@ export function ad4_delete_model(uuid) {
     </div>
     <label class="ad4-option ad4-printer-switch"><span>Record timelapse when printing</span><input id="ad4-auto-timelapse" type="checkbox" role="switch" aria-label="Record timelapse when printing"></label>
     <label class="ad4-option">Capture mode <select id="ad4-capture-mode"><option value="interval">Every 10 seconds</option><option value="layer">Estimated layer (M114, experimental)</option></select></label>
+    <p class="ad4-help">Only saves a frame when the bed reports Y = 0 ±1 mm. Capture does not move the printer.</p>
   </section>
   <section class="ad4-section">
     <h3>Camera</h3>

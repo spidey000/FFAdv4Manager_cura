@@ -1,8 +1,8 @@
 """Experimental read-only M114 Z-change driven capture for FlashForge Adventurer 4.
 
 Samples printer coordinates. Requires *two stable* observations at a higher
-quantized layer before taking a camera snapshot. Z-hop can still yield a false
-positive: this is not a firmware layer-number event.
+quantized layer before taking a camera snapshot; the bed must also be near Y=0
+before and after the JPEG. Neither coordinate is a synchronized firmware event.
 """
 from datetime import datetime, timezone
 import json
@@ -10,6 +10,8 @@ from pathlib import Path
 import subprocess
 import threading
 from bisect import bisect_right
+
+from ffadv4manager.core.timelapse import capture_centered_frame
 
 PRINTING = {"BUILDING", "BUILDING_FROM_SD", "PRINTING"}
 
@@ -59,6 +61,21 @@ class LayerCapture:
             raise subprocess.TimeoutExpired("layer-capture", timeout)
         return 0
 
+    def _position(self):
+        if self._stop.is_set():
+            raise RuntimeError("Capture stopped")
+        result = subprocess.run([*self.argv, "position", "--json"],
+                                capture_output=True, text=True, timeout=8, check=False)
+        if result.returncode:
+            raise RuntimeError("Unable to read printer position")
+        return json.loads(result.stdout)
+
+    def _snapshot(self, frame):
+        result = subprocess.run([*self.argv, "camera", "snapshot", str(frame)],
+                                capture_output=True, text=True, timeout=12, check=False)
+        if result.returncode:
+            raise RuntimeError("Unable to read camera snapshot")
+
     def _run(self):
         last_layer = 0
         candidate = None
@@ -70,13 +87,9 @@ class LayerCapture:
                     if str(status.get("machine_status", "")).upper() not in PRINTING:
                         candidate, stable = None, 0
                         continue
-                result = subprocess.run([*self.argv, "position", "--json"],
-                                        capture_output=True, text=True, timeout=15, check=False)
-                if result.returncode:
-                    continue
-                coords = json.loads(result.stdout)
+                coords = self._position()
                 layer = layer_from_position(coords, self.height, self.layer_heights)
-            except (OSError, ValueError, TypeError, subprocess.TimeoutExpired, json.JSONDecodeError):
+            except (OSError, ValueError, TypeError, RuntimeError, subprocess.TimeoutExpired):
                 continue
             if layer is None or layer <= last_layer:
                 candidate, stable = None, 0
@@ -87,14 +100,24 @@ class LayerCapture:
                 candidate, stable = layer, 1
             if stable < 2:
                 continue
-            frame = self.folder / ("frame-" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S-%f") + ".jpg")
+            if self._stop.is_set():
+                break
+            stamp = datetime.now(timezone.utc)
+            frame = self.folder / ("frame-" + stamp.strftime("%Y%m%dT%H%M%S-%f") + ".jpg")
             try:
-                output = subprocess.run([*self.argv, "camera", "snapshot", str(frame)],
-                                        capture_output=True, text=True, timeout=25, check=False)
-                if output.returncode or not frame.is_file() or frame.stat().st_size < 4:
-                    frame.unlink(missing_ok=True)
-                    continue
-            except (OSError, subprocess.TimeoutExpired):
-                frame.unlink(missing_ok=True)
+                center = capture_centered_frame(
+                    frame, coords, self._position, self._snapshot,
+                    accept_after=lambda after: not self._stop.is_set() and
+                    layer_from_position(after, self.height, self.layer_heights) == layer,
+                )
+            except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired):
+                continue
+            if center is None:
                 continue
             last_layer, candidate, stable = layer, None, 0
+            try:
+                with (self.folder / "timelapse.jsonl").open("a", encoding="utf-8") as manifest:
+                    manifest.write(json.dumps({"timestamp": stamp.isoformat(), "image": frame.name,
+                                               "estimated_layer": layer, **center}) + "\n")
+            except OSError:
+                pass  # The accepted frame remains valid even when metadata cannot be saved.

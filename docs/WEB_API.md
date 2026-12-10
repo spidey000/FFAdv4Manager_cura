@@ -127,6 +127,7 @@ Las rutas de subida admiten con `start=true` los parámetros opcionales
 `timelapse_fps` (entero de 1 a 60). El cuerpo JSON de
 `POST /api/printer/actions` con `action=print` admite las mismas claves.
 La captura manual de `POST /api/printer/timelapse` admite `fps` e `interval`.
+Todos los timelapses guardan fotogramas solo si M114 informa **Y = 0 ±1 mm** antes y después del JPEG (origen centrado de la Adventurer 4). Si falta Y o se sale de la tolerancia se omite la foto; en modo por capa se espera una oportunidad en la misma capa. En modo por intervalo, el intervalo es una separación mínima: si la cama no está centrada cuando vence, se reintenta cada dos segundos. No se envían órdenes de movimiento. M114 no está sincronizado con el obturador.
 Cada sesión guarda las opciones elegidas y el servidor utiliza
 sus FPS al codificar o recuperar el MP4; las sesiones antiguas sin dato
 de FPS usan 10 por compatibilidad.

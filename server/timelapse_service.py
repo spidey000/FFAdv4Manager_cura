@@ -14,6 +14,8 @@ import subprocess
 import threading
 import time
 
+from ffadv4manager.core.timelapse import CENTER_Y_MM, Y_TOLERANCE_MM
+
 from .layer_capture import LayerCapture
 
 
@@ -93,6 +95,7 @@ class TimelapseService:
                     'frames': len(frames_in(folder)) if folder and folder.exists() else 0,
                     'mode': self.mode, 'fps': self.fps,
                     'interval': self.capture_interval,
+                    'capture_y_mm': CENTER_Y_MM, 'capture_y_tolerance_mm': Y_TOLERANCE_MM,
                     'error': error}
 
     def list(self):
@@ -141,7 +144,10 @@ class TimelapseService:
             self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
             folder = self.root / (datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S') + '-' + secrets.token_hex(4))
             folder.mkdir(mode=0o700)
-            self._write_metadata(folder, created_at=datetime.now(timezone.utc).isoformat(), auto=bool(auto), mode=mode, layer_height=layer_height, fps=fps, interval=interval, error=None, status='recording')
+            self._write_metadata(folder, created_at=datetime.now(timezone.utc).isoformat(), auto=bool(auto),
+                                 mode=mode, layer_height=layer_height, fps=fps, interval=interval,
+                                 capture_y_mm=CENTER_Y_MM, capture_y_tolerance_mm=Y_TOLERANCE_MM,
+                                 error=None, status='recording')
             try:
                 worker = (LayerCapture(capture_argv, folder, status_reader, height=layer_height,
                                        **({'layer_heights': layer_heights} if layer_heights else {}))
@@ -228,8 +234,8 @@ class TimelapseService:
             return video
         pictures = frames_in(folder)
         if not pictures:
-            self._write_metadata(folder, status='failed', error='No camera frames were captured')
-            self.last_error = 'No camera frames were captured'
+            self.last_error = 'No centered camera frames were captured. Check the camera and M114 Y position.'
+            self._write_metadata(folder, status='failed', error=self.last_error)
             return None
         temp = folder / '.timelapse.partial.mp4'
         try:
