@@ -3,6 +3,8 @@
 Start the integrated UI/API with `.venv/bin/ffadv4manager-cura` or
 `.venv/bin/ffadv4manager slicer`. GitHub Pages remains a static editor preview.
 
+Hardware findings: [SD trigger experiment and reported homing coordinates](descubrimientos/AD4_DISPARO_SD_Y_HOMING.md).
+
 The existing Printer manager now includes:
 
 - Select a discovered printer, or add/edit a saved connection with TCP port,
