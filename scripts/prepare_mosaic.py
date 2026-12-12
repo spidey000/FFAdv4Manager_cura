@@ -44,7 +44,8 @@ def build():
     for f in ("package.json","webpack.config.js"):
         shutil.copy2(UP/f,DEST/f)
     (DEST/"third_party").symlink_to((UP/"third_party").resolve(),target_is_directory=True)
-    shutil.copy2(OV/"src/gui/slicer.mjs",DEST/"src/gui/slicer.mjs")
+    for name in ("slicer.mjs", "ad4-last-slice.mjs"):
+        shutil.copy2(OV/"src/gui"/name, DEST/"src/gui"/name)
     # Keep performant viewer code as tracked overlays, never edit generated frontend.
     for name in ("ad4-plate-layout.mjs", "ad4-plate-operations.mjs", "renderer.mjs", "parser.mjs", "ad4-gcode-geometry.mjs", "ad4-toolpath-colors.mjs", "ad4-layer-stack.mjs", "ad4-bevel-profile.mjs", "ad4-gpu-seams.mjs", "ad4-stl-worker-client.mjs"):
         shutil.copy2(OV/"src/gui/viewer"/name, DEST/"src/gui/viewer"/name)
@@ -116,6 +117,13 @@ def build():
         # Safe read-only model scene visibility for 3D and upload smoke tests.
         stream.write('\nexport * as model_viewer from "./viewer/model_viewer.mjs";\n')
         stream.write('\nexport * as renderer from "./viewer/renderer.mjs";\n')
+    # This build is a website, including the GitHub Pages demo. Mosaic's
+    # extension-only import is not safe just because chrome.runtime exists.
+    patch("src/gui/index.mjs", 'import { check_for_stl } from "./file.mjs";\n', "")
+    patch("src/gui/index.mjs", "\n  check_for_stl();\n", "\n")
+    with (DEST/"src/gui/index.mjs").open("a") as stream:
+        stream.write('\nexport * as last_slice from "./ad4-last-slice.mjs";\n')
+        stream.write('export * as saved_preview from "./viewer/gcode_viewer.mjs";\n')
     app_entry=DEST/"src/index.mjs"
     app_code=app_entry.read_text()
     app_code='import "./gui/ad4-live-renderer.mjs";\n'+app_code
@@ -205,6 +213,11 @@ main().catch(error => {
   // G-code itself remains untouched and printable only through CuraEngine.
   const built = await buildGcodeLayers(parsed_data);
   mesh.add(built.mesh);
+  if (generation !== previewGeneration) {
+    mesh.userData.ad4Toolpath = built;
+    disposeGcodeLayers(mesh);
+    return;
+  }
   mesh.userData.ad4Toolpath = built;
   mesh.userData.ad4RangeDetail = createRangeDetail(mesh,built,source_gcode,parsed_data,renderer.invalidate);
   layers = built.layers;
@@ -503,20 +516,50 @@ layer_slider.addEventListener("input",()=>{
     detail:{code:"FILE_READ_FAILED",message:"Cannot read “"+file.name+"” from device storage."}
   }));
   reader.readAsArrayBuffer(file);''')
+    patch("src/gui/viewer/gcode_viewer.mjs",
+          "export function clear_gcode() {",
+          '''let savedPreview = null;
+let previewGeneration = 0;
+
+// A recovered toolpath is a read-only viewer source, not exported_gcode.
+export function set_saved_preview(record) {
+  clear_gcode();
+  savedPreview = record;
+}
+document.addEventListener("ad4:slice-progress", event => {
+  if (event.detail?.stage === "Uploading model") set_saved_preview(null);
+});
+
+export function clear_gcode() {
+  previewGeneration++;
+  layer_slider_container.style.display = "none";''')
+    patch("src/gui/viewer/gcode_viewer.mjs",
+          "  if (!exported_gcode) {",
+          "  if (!savedPreview?.text && !exported_gcode) {")
+    patch("src/gui/viewer/gcode_viewer.mjs",
+          '  const centered=stack.resolve_setting("machine_center_is_zero");\n  mesh.position.set(\n    centered ? 0 : -stack.resolve_setting("machine_width") / 2,\n    0,\n    centered ? 0 : stack.resolve_setting("machine_depth") / 2\n  );',
+          '''  const centered = restored?.centered ?? stack.resolve_setting("machine_center_is_zero");
+  const width = restored?.width ?? stack.resolve_setting("machine_width");
+  const depth = restored?.depth ?? stack.resolve_setting("machine_depth");
+  mesh.position.set(centered ? 0 : -width / 2, 0, centered ? 0 : depth / 2);''')
     # Report toolpath failures in the SAME warning spot as model errors; never
     # silently leave an empty layer scene following a failed parser promise.
     patch("src/gui/viewer/gcode_viewer.mjs",
           "  let parsed_data = await gcode.parse(exported_gcode);",
-          '''  const source_gcode = exported_gcode;
+          '''  const generation = previewGeneration;
+  const restored = savedPreview;
+  const source_gcode = restored?.text ?? exported_gcode;
   let parsed_data;
   try {
     parsed_data = await gcode.parse(source_gcode);
+    if (generation !== previewGeneration) return;
     if (!Array.isArray(parsed_data) || !parsed_data.length)
       throw Error("The toolpath contains no printable layers");
     document.dispatchEvent(new CustomEvent("ad4:viewer-recovered",{
       detail:{code:"GCODE_PARSE_FAILED"}
     }));
   } catch (error) {
+    if (generation !== previewGeneration) return;
     document.dispatchEvent(new CustomEvent("ad4:viewer-error",{
       detail:{code:"GCODE_PARSE_FAILED",
         message:"Cannot display G-code layers: "+(error?.message || String(error))}
@@ -531,12 +574,26 @@ layer_slider.addEventListener("input",()=>{
     }));''')
     patch("src/gui/viewer/gcode_viewer.mjs",
           "    show_gcode_viewer();",
-          '''    show_gcode_viewer().catch(error => {
+          '''    const generation = ++previewGeneration;
+    document.dispatchEvent(new CustomEvent("ad4:preview-progress", {detail: {busy: !gcode_mesh}}));
+    show_gcode_viewer().catch(error => {
+      if (generation !== previewGeneration) return;
       document.dispatchEvent(new CustomEvent("ad4:viewer-error",{
         detail:{code:"LAYER_RENDER_FAILED",
           message:"Unable to build layer preview: "+(error?.message || String(error))}
       }));
+    }).finally(() => {
+      if (generation === previewGeneration) {
+        document.dispatchEvent(new CustomEvent("ad4:preview-progress", {detail: {busy: false}}));
+      }
     });''')
+    patch("src/gui/viewer/gcode_viewer.mjs",
+          '    layer_slider_container.style.display = "none";\n  }\n});',
+          '''    previewGeneration++;
+    document.dispatchEvent(new CustomEvent("ad4:preview-progress", {detail: {busy: false}}));
+    layer_slider_container.style.display = "none";
+  }
+});''')
     model_source = DEST / "src/gui/viewer/model_viewer.mjs"
     model_source.write_text(model_source.read_text() + """
 // Install plate rules in Mosaic's real model registry, not in the visual shell.
@@ -592,12 +649,14 @@ export function ad4_delete_model(uuid) {
     finish='  set_active_state(slice_export_div);\n});'
     if start not in action_code or finish not in action_code:
         raise RuntimeError("Mosaic slice button implementation changed")
-    action_code=action_code.replace(start, '  try {\n'+start, 1)
+    action_code=action_code.replace(start,
+        '  try {\n  let slice_info = await slicer.slice(export_stl(), stl_file_name, (progress) => {', 1)
     action_code=action_code.replace(finish,
         '  set_active_state(slice_export_div);\n'
         '  } catch (error) {\n'
+        '    if (error?.name === "AbortError") return;\n'
         '    clear_slice_state();\n'
-        '    notify("Server-side CuraEngine unavailable", error?.message || String(error));\n'
+        '    notify("Slicing failed", error?.message || String(error));\n'
         '    document.dispatchEvent(new CustomEvent("ad4:viewer-error",{\n'
         '      detail:{code:"SLICE_FAILED",message:error?.message || String(error)}\n'
         '    }));\n'

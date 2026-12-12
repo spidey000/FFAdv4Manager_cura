@@ -49,7 +49,7 @@ def test_every_editor_error_source_is_wired_to_the_viewer():
     assert 'code:"ENGINE_UNAVAILABLE"' in STUDIO
     assert 'code:"PRINT_TRANSFER_FAILED"' in MANAGER
     assert 'code:"SLICE_FAILED"' in RECIPE
-    assert 'state: "failed", message:error?.message' in SLICER
+    assert 'report(job, "failed", {stage: error?.message' in SLICER
     assert "webglcontextlost" in SHELL
     assert "LAYER_RENDER_FAILED" in RECIPE
     assert "MODEL_RENDER_FAILED" in (ROOT / "overlays/mosaic/src/gui/viewer/renderer.mjs").read_text()

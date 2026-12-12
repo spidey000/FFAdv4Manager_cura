@@ -56,7 +56,9 @@ class SliceJobs:
                     return {"state": "running", "stage": "Cancelling", "percent": None}, None
                 status = engine.progress_snapshot(job.id)
                 # The native process can finish before the result is published here.
-                if status["state"] != "running":
+                if status["state"] == "pending":
+                    status["state"] = "running"
+                elif status["state"] != "running":
                     status = {"state": "running", "stage": "Preparing result", "percent": None}
                 return status, None
             stage = {"completed": "Complete", "cancelled": "Cancelled", "failed": "Failed"}[job.state]

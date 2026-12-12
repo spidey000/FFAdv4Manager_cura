@@ -16,7 +16,7 @@ def test_mobile_shell_is_packaged_with_upstream_editor():
     assert "ad4-studio.js" in prepare
     assert "ad4-studio.css" in prepare
     assert "ad4-manager.js" in prepare
-    assert "src/gui/slicer.mjs" in prepare
+    assert '"slicer.mjs", "ad4-last-slice.mjs"' in prepare
     assert "Cannot remove client-side Cura worker" in prepare
 
 

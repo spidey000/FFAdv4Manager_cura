@@ -37,15 +37,18 @@ STAGE_LINE = re.compile(r"Starting (slice|layerparts|inset\+skin|support|export)
 
 def parse_engine_progress(log: str) -> tuple[str, int | None]:
     """CuraEngine -v prints fractional completion (e.g. 0.458613%)."""
-    matches = list(PROGRESS_LINE.finditer(log))
-    if matches:
-        final = matches[-1]
-        value = float(final.group(2))
+    progress = list(PROGRESS_LINE.finditer(log))
+    phases = list(STAGE_LINE.finditer(log))
+    latest = progress[-1] if progress else None
+    phase = phases[-1] if phases else None
+    if phase and (latest is None or phase.start() > latest.start()):
+        return phase.group(1), None
+    if latest is not None:
+        value = float(latest.group(2))
         # CuraEngine's legacy CLI appends '%' to a fraction in [0, 1].
         percent = value * 100 if value <= 1 else value
-        return final.group(1), max(0, min(99, int(percent)))
-    phases = list(STAGE_LINE.finditer(log))
-    return (phases[-1].group(1), None) if phases else ("Preparing", None)
+        return latest.group(1), max(0, min(99, int(percent)))
+    return "Engine running", None
 
 
 def progress_snapshot(job_id: str | None = None) -> dict:
@@ -257,7 +260,7 @@ def slice_model(stl: bytes, settings: dict, *, timeout: int = 240, job_id: str =
                 engine_log.close()
                 raise
             ACTIVE_PROCESS = proc
-            ACTIVE_PROGRESS.update(job_id=job_id, state="running", stage="Preparing",
+            ACTIVE_PROGRESS.update(job_id=job_id, state="running", stage="Engine running",
                                    percent=None, log_path=str(root / "engine.log"))
         succeeded = False
         try:

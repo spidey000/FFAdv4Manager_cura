@@ -3,6 +3,22 @@
 Start the integrated UI/API with `.venv/bin/ffadv4manager-cura` or
 `.venv/bin/ffadv4manager slicer`. GitHub Pages remains a static editor preview.
 
+The web editor does not invoke Chrome extension messaging, even when a browser
+extension exposes `chrome.runtime` on a normal webpage. Slice progress distinguishes
+upload, accepted/starting engine, actual CuraEngine phases, temporary loss of
+polling, result download and browser recovery storage. Numeric progress comes
+only from CuraEngine; an unknown phase is indeterminate. A cancelled job is not
+reported as cancelled until the server confirms it; errors remain dismissible.
+
+The last completed G-code is stored in this browser's IndexedDB for up to seven
+days (subject to browser storage eviction and quota). The saved result can be
+viewed and downloaded after a reload without restoring its STL or Cura settings.
+The saved-result viewer is **read-only**: it cannot enable printer upload, print
+or GX conversion, or imply that current settings match the stored G-code. The
+static GitHub Pages demo does not access this storage. Closing a tab during an
+active slice does not reattach to that server job; only a completed locally saved
+result is recoverable. Use the "Forget saved slice" action to delete the copy.
+
 The existing Printer manager now includes:
 
 - Select a discovered printer, or add/edit a saved connection with TCP port,
