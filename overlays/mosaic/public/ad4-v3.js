@@ -137,6 +137,7 @@ const navButton = (name,label,click) => {
 };
 const TOP=[["cube","Preview","preview"],["wrench","Print","print"],["filament","Filament","filament"],["printer","Printer","printer"],["gear","App","app"]];
 let current="preview",tool="file",managerPane="camera",lastGcode=false,previousModelCount=0;
+let savedPreviewOpen=false;
 const modelCount=()=>Object.keys(globalThis.app?.gui?.model_viewer?.models||{}).length;
 const header=make("header","ad4-v3-header");header.id="ad4-v3-header";
 // Compact layout: no branded secondary header.
@@ -283,11 +284,11 @@ function refreshState(){
  const slice=$("ad4-dock-slice");
  if(slice)slice.disabled=staticPreview || !model || !plateValid || $("slice-progress-container")?.dataset.active==="true";
  const newPreview=$("ad4-v3-preview-status");
- if(newPreview)newPreview.textContent=sliced?(staticPreview?"Demo G-code · preview only":"Real G-code ready"):"Slice a model to preview layers";
+ if(newPreview)newPreview.textContent=savedPreviewOpen?"Saved G-code · preview only":sliced?(staticPreview?"Demo G-code · preview only":"Real G-code ready"):"Slice a model to preview layers";
  const navSlice=$("ad4-v3-nav-slice");if(navSlice)navSlice.classList.toggle("ready",sliced);
  const slicingBusy=$("slice-progress-container")?.dataset.active==="true";
  const start=$("ad4-v3-run-slice");if(start){start.hidden=staticPreview||!model||sliced;start.disabled=staticPreview||slicingBusy||!plateValid}
- const preview=$("ad4-v3-show-layers");if(preview)preview.hidden=!sliced;
+ const preview=$("ad4-v3-show-layers");if(preview)preview.hidden=!sliced&&!savedPreviewOpen;
  for(const name of ["ad4-v3-export","ad4-v3-send","ad4-v3-print"]){
   const b=$(name);if(b)b.disabled=!sliced||(staticPreview&&name!=="ad4-v3-export");
  }
@@ -314,6 +315,7 @@ function activate(name){
  }:null;
  closeStatusMenu();closeSheet();closeModelsMenu();
  current=name;
+ if(name!=="sliced")savedPreviewOpen=false;
  root.dataset.ad4Screen=name;
  $("sidebar-container")?.setAttribute("aria-hidden",String(name!=="print"&&name!=="filament"));
  if(name==="print"||name==="filament"){
@@ -323,7 +325,7 @@ function activate(name){
  }
  if(name==="preview"||name==="transform"||name==="slice-info")$("prepare-tab-button")?.click();
  if(name==="sliced"){
-  if(!sliceReady()){
+  if(!sliceReady()&&!savedPreviewOpen){
    showViewerError("layers","GCODE_MISSING",
     "Slice a model on the server before opening the layer preview.",
     "No layer preview available");
@@ -1482,13 +1484,14 @@ async function showRecovered(){
  const text=await recovered.data.text();
  if(recoveredSlice?.id!==recovered.info.id)return;
  globalThis.app.gui.saved_preview.set_saved_preview({...recovered.info,text});
- activate("preview");
- $("preview-tab-button")?.click();
+ savedPreviewOpen=true;
+ activate("sliced");
  notify("Saved layers · preview only. Printing disabled.");
 }
 async function forgetRecoveredSlice(){
  if(!recoveredSlice)return;
  globalThis.app.gui.saved_preview.set_saved_preview(null);
+ if(savedPreviewOpen)activate("preview");
  await globalThis.app.gui.last_slice.forgetLastSlice(recoveredSlice.id);
  recoveredSlice=null;renderTools();notify("Saved slice removed");
 }
@@ -1510,7 +1513,8 @@ function renderTools(){
  if(current==="preview"){
   action.append(openModel,removeModel,...(staticPreview?[demoModel]:[]),...(staticPreview?[]:[runSlice]));
  }else if(current==="sliced"){
-  action.append(previewLayers,exportGcode,upload,print);
+  if(savedPreviewOpen)action.append(previewLayers,recoveredGcode,forgetRecovered);
+  else action.append(previewLayers,exportGcode,upload,print);
  }
  // Profile save/update actions live inside "Profiles & filters". Do not duplicate
  // them as a large green action that only toggles the panel (and can close it).
@@ -1527,7 +1531,7 @@ function renderTools(){
  runSlice.hidden=staticPreview||!hasModel()||sliceReady();
  runSlice.disabled=staticPreview||currentPlateStatus()?.valid!==true;
   removeModel.hidden=!hasModel();
- previewLayers.hidden=!sliceReady();
+ previewLayers.hidden=!sliceReady()&&!savedPreviewOpen;
  exportGcode.disabled=!sliceReady();
  upload.disabled=staticPreview||!sliceReady();
  print.disabled=staticPreview||!sliceReady();
