@@ -11,7 +11,7 @@ const root = document.body;
  * The build system replaces REVISION_UI with the exact frontend checkout hash.
  * Neither a GitHub Pages preview nor a failed API request may invent a backend version.
  */
-const VERSION_UI = "0.2.20";
+const VERSION_UI = "0.2.21";
 const REVISION_UI = "__AD4_FRONTEND_REV__";
 const validRevision = value => /^[0-9a-f]{7,40}$/i.test(value || "");
 const versionStamp = document.createElement("div");
@@ -1466,10 +1466,26 @@ const exportGcode=actionButton("ad4-v3-export","Export G-code",()=>$("export-gco
 const recoveredGcode=actionButton("ad4-v3-recovered-download","Download saved G-code",()=>downloadRecovered());
 const recoveredPreview=actionButton("ad4-v3-recovered-preview","View saved layers",()=>showRecovered());
 const forgetRecovered=actionButton("ad4-v3-recovered-forget","Forget saved slice",()=>forgetRecoveredSlice());
-let recoveredSlice=null;
+let recoveredSlice=null,restoreAttempted=false,restoreRetries=0;
 async function loadRecoveredSlice(){
- if(staticPreview||!globalThis.app?.gui?.last_slice)return;
- try{recoveredSlice=await globalThis.app.gui.last_slice.lastSliceInfo();renderTools()}catch{}
+ if(staticPreview)return;
+ const gui=globalThis.app?.gui;
+ if(!gui?.last_slice||!gui.model_viewer?.models||$("loading")?.style.display!=="none"){
+  if(restoreRetries++<30)setTimeout(loadRecoveredSlice,500);
+  return;
+ }
+ try{
+  recoveredSlice=await gui.last_slice.lastSliceInfo();
+  if(recoveredSlice&&!restoreAttempted&&!gui.slicer.exported_gcode&&modelCount()===0){
+   restoreAttempted=true;
+   if(await gui.last_slice.restoreLastSlice(globalThis.app,recoveredSlice.id)){
+    refreshState();
+    activate("sliced");
+    notify("Last model and slice restored");
+   }
+  }
+  renderTools();
+ }catch(error){console.warn("Last slice recovery unavailable",error)}
 }
 async function downloadRecovered(){
  if(!recoveredSlice)return;
@@ -1490,8 +1506,10 @@ async function showRecovered(){
 }
 async function forgetRecoveredSlice(){
  if(!recoveredSlice)return;
- globalThis.app.gui.saved_preview.set_saved_preview(null);
- if(savedPreviewOpen)activate("preview");
+ if(savedPreviewOpen){
+  globalThis.app.gui.saved_preview.set_saved_preview(null);
+  activate("preview");
+ }
  await globalThis.app.gui.last_slice.forgetLastSlice(recoveredSlice.id);
  recoveredSlice=null;renderTools();notify("Saved slice removed");
 }

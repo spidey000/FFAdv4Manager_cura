@@ -7,6 +7,13 @@ import { saveLastSlice } from "./ad4-last-slice.mjs";
 
 export let exported_gcode = null;
 
+// Only the matching persisted model and Cura profile may reactivate a slice.
+export function restore_completed_slice(gcode, traceId = null) {
+  if (activeJob || typeof gcode !== "string" || !gcode) throw Error("No completed slice to restore");
+  exported_gcode = gcode;
+  globalThis.AD4SliceTraceID = traceId;
+}
+
 export function load_demo_gcode(text) {
   if (globalThis.__AD4_STATIC_PREVIEW__ !== true) throw Error('Demo toolpaths are Pages-only');
   if (typeof text !== 'string' || text.length > 70 * 1024 * 1024 || !/;\s*(?:LAYER\s*:\s*\d+|LAYER_CHANGE)\b/i.test(text)) throw Error('Invalid demo toolpath');
@@ -102,7 +109,7 @@ async function getJob(resource, id, signal, onRetry) {
   }
 }
 
-export async function slice(stl, modelName, onProgress) {
+export async function slice(stl, modelName, onProgress, modelsSnapshot = null, prefsSnapshot = null) {
   if (activeJob) cancel_slice();
   exported_gcode = null;
   globalThis.AD4SliceTraceID = null;
@@ -120,6 +127,7 @@ export async function slice(stl, modelName, onProgress) {
   const reconnect = () => report(job, "reconnecting", {stage, percent});
   try {
     const settings = active_containers.export_settings();
+    const rawSettings = structuredClone(settings);
     settings["/tmp/input/model.stl"] = {extruder_nr: "0"};
     settings.global.machine_start_gcode = format_gcode(settings.global.machine_start_gcode);
     settings.global.machine_end_gcode = format_gcode(settings.global.machine_end_gcode);
@@ -170,7 +178,11 @@ export async function slice(stl, modelName, onProgress) {
     if (globalThis.__AD4_STATIC_PREVIEW__ !== true) {
       update("Saving browser copy");
       try {
-        await saveLastSlice(info, payload.gcode);
+        const context = modelsSnapshot?.length && prefsSnapshot ? {
+          models: modelsSnapshot, modelName, prefs: prefsSnapshot, settings: rawSettings,
+          stlHash: await sha256(stl),
+        } : null;
+        await saveLastSlice(info, payload.gcode, context);
         document.dispatchEvent(new CustomEvent("ad4:last-slice-changed"));
       } catch {
         document.dispatchEvent(new CustomEvent("ad4:last-slice-storage-error"));
@@ -193,6 +205,12 @@ export async function slice(stl, modelName, onProgress) {
   } finally {
     if (activeJob === job) activeJob = null;
   }
+}
+
+async function sha256(data) {
+  const bytes = data instanceof Blob ? await data.arrayBuffer() : data;
+  const hash = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
 function formatTime(seconds) {

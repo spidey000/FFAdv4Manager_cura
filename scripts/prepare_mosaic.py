@@ -121,6 +121,9 @@ def build():
     # extension-only import is not safe just because chrome.runtime exists.
     patch("src/gui/index.mjs", 'import { check_for_stl } from "./file.mjs";\n', "")
     patch("src/gui/index.mjs", "\n  check_for_stl();\n", "\n")
+    patch("src/gui/file.mjs", "export let stl_file_name = null;",
+          '''export let stl_file_name = null;
+export function restore_model_name(name) { stl_file_name = name; }''')
     with (DEST/"src/gui/index.mjs").open("a") as stream:
         stream.write('\nexport * as last_slice from "./ad4-last-slice.mjs";\n')
         stream.write('export * as saved_preview from "./viewer/gcode_viewer.mjs";\n')
@@ -650,7 +653,20 @@ export function ad4_delete_model(uuid) {
     if start not in action_code or finish not in action_code:
         raise RuntimeError("Mosaic slice button implementation changed")
     action_code=action_code.replace(start,
-        '  try {\n  let slice_info = await slicer.slice(export_stl(), stl_file_name, (progress) => {', 1)
+        '''  try {
+  const modelSnapshot = Object.values(models).map(({mesh, data, name}) => ({
+    name, type: name.toLowerCase().endsWith(".3mf") ? "3mf" : "stl", data,
+    position: mesh.position.toArray(),
+    rotation: [mesh.rotation.x, mesh.rotation.y, mesh.rotation.z, mesh.rotation.order],
+    scale: mesh.scale.toArray(),
+  }));
+  const prefsSnapshot = active_containers.export_prefs();
+  let slice_info = await slicer.slice(export_stl(), stl_file_name, (progress) => {''', 1)
+    action_code=action_code.replace(
+        '  });\n  gcode_time_estimate.innerText = slice_info.time_estimate;',
+        '  }, modelSnapshot, prefsSnapshot);\n  gcode_time_estimate.innerText = slice_info.time_estimate;', 1)
+    if '}, modelSnapshot, prefsSnapshot);' not in action_code:
+        raise RuntimeError("Mosaic slice callback changed")
     action_code=action_code.replace(finish,
         '  set_active_state(slice_export_div);\n'
         '  } catch (error) {\n'

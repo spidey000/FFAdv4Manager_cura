@@ -10,14 +10,17 @@ polling, result download and browser recovery storage. Numeric progress comes
 only from CuraEngine; an unknown phase is indeterminate. A cancelled job is not
 reported as cancelled until the server confirms it; errors remain dismissible.
 
-The last completed G-code is stored in this browser's IndexedDB for up to seven
-days (subject to browser storage eviction and quota). The saved result can be
-viewed and downloaded after a reload without restoring its STL or Cura settings.
-The saved-result viewer is **read-only**: it cannot enable printer upload, print
-or GX conversion, or imply that current settings match the stored G-code. The
-static GitHub Pages demo does not access this storage. Closing a tab during an
-active slice does not reattach to that server job; only a completed locally saved
-result is recoverable. Use the "Forget saved slice" action to delete the copy.
+The last completed G-code, its source model(s) and Cura profile are stored in
+this browser's IndexedDB for up to seven days (subject to eviction/quota). On
+reload the editor reconstructs the models and restores the profile. It enables
+normal preview, re-slicing, GX conversion, export and printer operations **only
+if** the re-exported STL hash exactly matches the original input to CuraEngine
+and every Cura setting matches the saved profile. Legacy G-code-only records or
+failed verifications remain read-only for viewing/downloading; they cannot be
+sent to a printer as a current slice. The static GitHub Pages demo does not use
+this storage. Closing a tab during an active slice does not reattach to that
+server job. "Forget saved slice" deletes the persistent copy, not a loaded
+model or already completed in-memory slice.
 
 The existing Printer manager now includes:
 
