@@ -474,6 +474,7 @@ with sync_playwright() as p:
                     extra.fill(str(round(prior+0.03,4)))
                     extra.dispatch_event("change")
                     page.wait_for_timeout(650)
+                    page.locator("#ad4-custom-presets > summary").click()
                     page.locator("#ad4-preset-type").select_option("process")
                     page.locator("#ad4-preset-name").fill("Full Cura Catalog Test")
                     page.locator("#ad4-save-preset").click()
