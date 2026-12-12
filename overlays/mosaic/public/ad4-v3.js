@@ -11,7 +11,7 @@ const root = document.body;
  * The build system replaces REVISION_UI with the exact frontend checkout hash.
  * Neither a GitHub Pages preview nor a failed API request may invent a backend version.
  */
-const VERSION_UI = "0.2.19";
+const VERSION_UI = "0.2.21";
 const REVISION_UI = "__AD4_FRONTEND_REV__";
 const validRevision = value => /^[0-9a-f]{7,40}$/i.test(value || "");
 const versionStamp = document.createElement("div");
@@ -71,36 +71,53 @@ sliceHud.setAttribute("aria-live", "polite");
 sliceHud.innerHTML = '<div class="ad4-slice-hud-title"><strong>CuraEngine · Slicing</strong><strong id="ad4-slice-hud-percent">—</strong></div>'+
   '<progress id="ad4-slice-hud-bar" max="100"></progress>'+
   '<div class="ad4-slice-hud-foot"><span id="ad4-slice-hud-stage">Preparing…</span>'+
-  '<button type="button" id="ad4-slice-hud-cancel">Cancel</button></div>';
+  '<span id="ad4-slice-hud-elapsed"></span><button type="button" id="ad4-slice-hud-cancel">Cancel</button></div>';
 root.append(sliceHud);
 sliceHud.querySelector("#ad4-slice-hud-cancel").addEventListener("click", () => {
+  const button=sliceHud.querySelector("#ad4-slice-hud-cancel");
+  if(button.textContent==="Dismiss"){sliceHud.hidden=true;return}
   document.getElementById("cancel-button")?.click();
-  sliceHud.hidden = true;
 });
-let hideSliceHud;
+let hideSliceHud, sliceElapsedTimer, lastSliceStartedAt = 0;
 const sliceStageNames = {
   "slice": "Generating layers", "layerparts": "Building layer contours",
-  "inset+skin": "Walls and solid surfaces", "support": "Supports",
-  "export": "Writing G-code", "Preparing": "Preparing model"
+  "inset+skin": "Walls and solid surfaces", "support": "Generating supports",
+  "export": "Writing G-code", "Engine running": "CuraEngine running · phase not yet reported",
+  "Waiting for CuraEngine": "Waiting for CuraEngine", "Uploading model": "Uploading model",
+  "Downloading G-code": "Downloading G-code", "Preparing result": "Preparing result",
+  "Saving browser copy": "Saving recovery copy in this browser",
+  "Cancelling": "Cancellation requested", "Cancelled": "Cancelled"
 };
-document.addEventListener("ad4:slice-progress", event => {
-  const info = event.detail || {};
-  clearTimeout(hideSliceHud);
-  if (info.state === "cancelled" || info.state === "failed") {
-    sliceHud.hidden = true;
-    return;
-  }
-  sliceHud.hidden = false;
-  const numeric = Number.isFinite(info.percent);
-  const bar = sliceHud.querySelector("#ad4-slice-hud-bar");
-  if (numeric) bar.value = Math.max(0, Math.min(100, info.percent));
-  else bar.removeAttribute("value"); // HTML progressbar indeterminate state.
-  sliceHud.querySelector("#ad4-slice-hud-percent").textContent =
-    numeric ? Math.round(info.percent) + "%" : "Working…";
-  sliceHud.querySelector("#ad4-slice-hud-stage").textContent =
-    sliceStageNames[info.stage] || info.stage || "CuraEngine processing";
-  sliceHud.querySelector("#ad4-slice-hud-cancel").hidden = info.state === "completed";
-  if (info.state === "completed") hideSliceHud = setTimeout(() => { sliceHud.hidden = true; }, 1600);
+function sliceElapsed(){
+ const target=sliceHud.querySelector("#ad4-slice-hud-elapsed");
+ target.textContent=lastSliceStartedAt?"Elapsed "+Math.floor((performance.now()-lastSliceStartedAt)/1000)+"s":"";
+}
+function setSliceHud(info){
+ clearTimeout(hideSliceHud);
+ if(Number.isFinite(info.startedAt))lastSliceStartedAt=info.startedAt;
+ const terminal=info.state==="cancelled"||info.state==="failed"||info.state==="cancel-unconfirmed";
+ sliceHud.hidden=false;
+ const numeric=Number.isFinite(info.percent),bar=sliceHud.querySelector("#ad4-slice-hud-bar");
+ if(numeric)bar.value=Math.max(0,Math.min(100,info.percent));else bar.removeAttribute("value");
+ sliceHud.querySelector("#ad4-slice-hud-percent").textContent=numeric?Math.round(info.percent)+"%":info.state==="reconnecting"?"Reconnecting…":"Working…";
+ let stage=sliceStageNames[info.stage]||info.stage||"CuraEngine processing";
+ if(info.state==="reconnecting")stage="Reconnecting · "+stage;
+ if(info.state==="failed")stage=info.message||"Slicing failed";
+ if(info.state==="cancel-unconfirmed")stage="Cancellation could not be confirmed";
+ sliceHud.querySelector("#ad4-slice-hud-stage").textContent=stage;
+ const button=sliceHud.querySelector("#ad4-slice-hud-cancel");
+ button.hidden=info.state==="completed"||info.state==="cancelled";
+ button.textContent=terminal?"Dismiss":"Cancel";
+ sliceElapsed();clearInterval(sliceElapsedTimer);
+ if(!terminal&&info.state!=="completed")sliceElapsedTimer=setInterval(sliceElapsed,1000);
+ if(info.state==="completed"||info.state==="cancelled")hideSliceHud=setTimeout(()=>{sliceHud.hidden=true},1600);
+}
+document.addEventListener("ad4:slice-progress",event=>setSliceHud(event.detail||{}));
+document.addEventListener("ad4:preview-progress",event=>{
+ if(event.detail?.busy)setSliceHud({state:"running",stage:"Preparing layer preview",startedAt:performance.now()});
+ else if(!sliceHud.hidden&&sliceHud.querySelector("#ad4-slice-hud-stage").textContent==="Preparing layer preview"){
+  clearInterval(sliceElapsedTimer);hideSliceHud=setTimeout(()=>{sliceHud.hidden=true},500);
+ }
 });
 
 const make = (tag,klass,text) => {
@@ -112,6 +129,7 @@ const make = (tag,klass,text) => {
 // Icons come from the bundled Lucide package, not independent handcrafted SVG paths.
 const svg=name=>'<span class="ad4-lucide" data-ad4-icon="'+name+'"></span>';
 document.addEventListener("ad4:icons-ready",()=>globalThis.AD4Icons?.hydrate());
+setTimeout(loadRecoveredSlice,700);
 const navButton = (name,label,click) => {
  const b=make("button","ad4-v3-icon-button");
  b.type="button";b.dataset.tab=name;b.innerHTML=svg(name)+"<span>"+label+"</span>";
@@ -119,6 +137,7 @@ const navButton = (name,label,click) => {
 };
 const TOP=[["cube","Preview","preview"],["wrench","Print","print"],["filament","Filament","filament"],["printer","Printer","printer"],["gear","App","app"]];
 let current="preview",tool="file",managerPane="camera",lastGcode=false,previousModelCount=0;
+let savedPreviewOpen=false;
 const modelCount=()=>Object.keys(globalThis.app?.gui?.model_viewer?.models||{}).length;
 const header=make("header","ad4-v3-header");header.id="ad4-v3-header";
 // Compact layout: no branded secondary header.
@@ -265,11 +284,11 @@ function refreshState(){
  const slice=$("ad4-dock-slice");
  if(slice)slice.disabled=staticPreview || !model || !plateValid || $("slice-progress-container")?.dataset.active==="true";
  const newPreview=$("ad4-v3-preview-status");
- if(newPreview)newPreview.textContent=sliced?(staticPreview?"Demo G-code · preview only":"Real G-code ready"):"Slice a model to preview layers";
+ if(newPreview)newPreview.textContent=savedPreviewOpen?"Saved G-code · preview only":sliced?(staticPreview?"Demo G-code · preview only":"Real G-code ready"):"Slice a model to preview layers";
  const navSlice=$("ad4-v3-nav-slice");if(navSlice)navSlice.classList.toggle("ready",sliced);
  const slicingBusy=$("slice-progress-container")?.dataset.active==="true";
  const start=$("ad4-v3-run-slice");if(start){start.hidden=staticPreview||!model||sliced;start.disabled=staticPreview||slicingBusy||!plateValid}
- const preview=$("ad4-v3-show-layers");if(preview)preview.hidden=!sliced;
+ const preview=$("ad4-v3-show-layers");if(preview)preview.hidden=!sliced&&!savedPreviewOpen;
  for(const name of ["ad4-v3-export","ad4-v3-send","ad4-v3-print"]){
   const b=$(name);if(b)b.disabled=!sliced||(staticPreview&&name!=="ad4-v3-export");
  }
@@ -296,6 +315,7 @@ function activate(name){
  }:null;
  closeStatusMenu();closeSheet();closeModelsMenu();
  current=name;
+ if(name!=="sliced")savedPreviewOpen=false;
  root.dataset.ad4Screen=name;
  $("sidebar-container")?.setAttribute("aria-hidden",String(name!=="print"&&name!=="filament"));
  if(name==="print"||name==="filament"){
@@ -305,7 +325,7 @@ function activate(name){
  }
  if(name==="preview"||name==="transform"||name==="slice-info")$("prepare-tab-button")?.click();
  if(name==="sliced"){
-  if(!sliceReady()){
+  if(!sliceReady()&&!savedPreviewOpen){
    showViewerError("layers","GCODE_MISSING",
     "Slice a model on the server before opening the layer preview.",
     "No layer preview available");
@@ -351,6 +371,11 @@ root.append(printerPage);
 const sliceInfo=make("section","ad4-v3-info-page");sliceInfo.id="ad4-v3-slice-info";
 sliceInfo.innerHTML='<h2>Server-side slicing</h2><div class="ad4-v3-info-card"><strong>CuraEngine is not available on GitHub Pages</strong><p>The 3D model and Cura settings work in the public preview. To generate G-code or GX, open this application on your authenticated Linux server.</p><button type="button" id="ad4-v3-return-preview">Return to model</button></div>';
 root.append(sliceInfo);
+if(!staticPreview){
+ sliceInfo.querySelector(".ad4-v3-info-card").hidden=true;
+ const panel=make("div","ad4-v3-info-card");panel.id="ad4-v3-recovered-panel";
+ sliceInfo.append(panel);
+}
 $("ad4-v3-return-preview").addEventListener("click",()=>activate("preview"));
 // File overlay removed from viewport.
 /* Decorative selection brackets track the *real* selected Three.js geometry.
@@ -1305,7 +1330,7 @@ const editorButtons={
  camera:()=>{activate("printer");if(!staticPreview)openPrinter("camera")},
  orient:()=>{activate("transform");setTransform("rotate")},
  move:()=>{activate("transform");setTransform("translate")},
- slice:()=>{if(sliceReady())activate("sliced");else if(staticPreview||!hasModel())activate("slice-info");else $("ad4-dock-slice")?.click()}
+ slice:()=>{if(sliceReady())activate("sliced");else if(staticPreview||!hasModel()||recoveredSlice)activate("slice-info");else $("ad4-dock-slice")?.click()}
 };
 // File and Slice are separate workflows. Model selection gets its own dock item.
 const modelsDock=toolBtn("boxes","Models",toggleModelsMenu,"ad4-v3-nav-models");
@@ -1438,15 +1463,76 @@ function updateLayerViewButton(){
 }
 updateLayerViewButton();
 const exportGcode=actionButton("ad4-v3-export","Export G-code",()=>$("export-gcode-button")?.click());
+const recoveredGcode=actionButton("ad4-v3-recovered-download","Download saved G-code",()=>downloadRecovered());
+const recoveredPreview=actionButton("ad4-v3-recovered-preview","View saved layers",()=>showRecovered());
+const forgetRecovered=actionButton("ad4-v3-recovered-forget","Forget saved slice",()=>forgetRecoveredSlice());
+let recoveredSlice=null,restoreAttempted=false,restoreRetries=0;
+async function loadRecoveredSlice(){
+ if(staticPreview)return;
+ const gui=globalThis.app?.gui;
+ if(!gui?.last_slice||!gui.model_viewer?.models||$("loading")?.style.display!=="none"){
+  if(restoreRetries++<30)setTimeout(loadRecoveredSlice,500);
+  return;
+ }
+ try{
+  recoveredSlice=await gui.last_slice.lastSliceInfo();
+  if(recoveredSlice&&!restoreAttempted&&!gui.slicer.exported_gcode&&modelCount()===0){
+   restoreAttempted=true;
+   if(await gui.last_slice.restoreLastSlice(globalThis.app,recoveredSlice.id)){
+    refreshState();
+    activate("sliced");
+    notify("Last model and slice restored");
+   }
+  }
+  renderTools();
+ }catch(error){console.warn("Last slice recovery unavailable",error)}
+}
+async function downloadRecovered(){
+ if(!recoveredSlice)return;
+ const recovered=await globalThis.app.gui.last_slice.readLastSlice(recoveredSlice.id);
+ if(!recovered)return notify("Saved slice is no longer available");
+ const url=URL.createObjectURL(recovered.data),a=document.createElement("a");a.href=url;a.download=recovered.info.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+async function showRecovered(){
+ if(!recoveredSlice)return;
+ const recovered=await globalThis.app.gui.last_slice.readLastSlice(recoveredSlice.id);
+ if(!recovered)return notify("Saved slice is no longer available");
+ const text=await recovered.data.text();
+ if(recoveredSlice?.id!==recovered.info.id)return;
+ globalThis.app.gui.saved_preview.set_saved_preview({...recovered.info,text});
+ savedPreviewOpen=true;
+ activate("sliced");
+ notify("Saved layers · preview only. Printing disabled.");
+}
+async function forgetRecoveredSlice(){
+ if(!recoveredSlice)return;
+ if(savedPreviewOpen){
+  globalThis.app.gui.saved_preview.set_saved_preview(null);
+  activate("preview");
+ }
+ await globalThis.app.gui.last_slice.forgetLastSlice(recoveredSlice.id);
+ recoveredSlice=null;renderTools();notify("Saved slice removed");
+}
+document.addEventListener("ad4:last-slice-changed",loadRecoveredSlice);
 const upload=actionButton("ad4-v3-send","Send to printer",()=>{if(!staticPreview)globalThis.AD4Printer?.upload(false)});
 const print=actionButton("ad4-v3-print","Send and print now",()=>{if(!staticPreview)globalThis.AD4Printer?.upload(true)},true);
 const runSlice=actionButton("ad4-v3-run-slice","Slice model",()=>{if(!staticPreview)$("ad4-dock-slice")?.click();else notify("Slicing requires the private CuraEngine server")},true);
 function renderTools(){
  action.replaceChildren();
+ const recoveredPanel=$("ad4-v3-recovered-panel");
+ if(recoveredPanel){
+  recoveredPanel.replaceChildren();
+  if(recoveredSlice){
+   const age=new Date(recoveredSlice.createdAt).toLocaleString();
+   recoveredPanel.append(make("p","ad4-recovered-slice","Saved slice · "+recoveredSlice.name+" · "+age),
+     recoveredPreview,recoveredGcode,forgetRecovered);
+  }
+ }
  if(current==="preview"){
   action.append(openModel,removeModel,...(staticPreview?[demoModel]:[]),...(staticPreview?[]:[runSlice]));
  }else if(current==="sliced"){
-  action.append(previewLayers,exportGcode,upload,print);
+  if(savedPreviewOpen)action.append(previewLayers,recoveredGcode,forgetRecovered);
+  else action.append(previewLayers,exportGcode,upload,print);
  }
  // Profile save/update actions live inside "Profiles & filters". Do not duplicate
  // them as a large green action that only toggles the panel (and can close it).
@@ -1463,7 +1549,7 @@ function renderTools(){
  runSlice.hidden=staticPreview||!hasModel()||sliceReady();
  runSlice.disabled=staticPreview||currentPlateStatus()?.valid!==true;
   removeModel.hidden=!hasModel();
- previewLayers.hidden=!sliceReady();
+ previewLayers.hidden=!sliceReady()&&!savedPreviewOpen;
  exportGcode.disabled=!sliceReady();
  upload.disabled=staticPreview||!sliceReady();
  print.disabled=staticPreview||!sliceReady();

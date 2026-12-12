@@ -62,6 +62,9 @@ def test_short_receipt_and_result_on_new_connection(api, monkeypatch):
     assert status == 202
     job_id = receipt["job_id"]
     result_path = "/api/slice/result?job_id=" + job_id
+    pending = request(api, "GET", "/api/slice/progress?job_id=" + job_id)[1]
+    assert pending["state"] == "running"
+    assert pending["stage"] == "Waiting for CuraEngine"
     assert request(api, "GET", result_path)[0] == 409
     assert request(api, "POST", "/api/slice/jobs")[0] == 409
     ready.set()

@@ -922,6 +922,9 @@ body[data-ad4-screen=sliced][data-ad4-layer-panel=types] #viewer{
 
 /* Native slicing feedback stays visible even while the mobile settings drawer
  * is collapsed. The real percent is provided by the server, never animated. */
+#ad4-v3-recovered-panel:empty { display: none; }
+#ad4-v3-recovered-panel { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+#ad4-v3-recovered-panel .ad4-recovered-slice { width: 100%; font-weight: 600; overflow-wrap: anywhere; }
 #ad4-slice-progress-hud[hidden] { display: none !important; }
 #ad4-slice-progress-hud {
   position: fixed; z-index: 80;
