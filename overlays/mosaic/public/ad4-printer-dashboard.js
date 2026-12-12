@@ -14,14 +14,13 @@
   '<details class="ad4-printer-shell" id="ad4-printer-shell">'+
    '<summary class="ad4-printer-header" aria-label="Printer status and navigation">'+
     '<span class="ad4-printer-ident"><span class="ad4-printer-logo">'+icon("printer")+'</span>'+
-     '<span class="ad4-printer-header-copy"><span class="ad4-printer-eyebrow">Printer</span>'+
+     '<span class="ad4-printer-header-copy"><span class="ad4-printer-eyebrow">Adventurer 4</span>'+
       '<strong id="ad4-v3-printer-page-state" role="status" aria-live="polite">Checking connection…</strong></span>'+
       '<span class="ad4-printer-connect-dot" aria-hidden="true"></span></span>'+
     icon("chevron-right")+
    '</summary>'+
    '<div class="ad4-printer-shell-body">'+
-    '<div class="ad4-printer-shell-toolbar"><span id="ad4-printer-updated">Not updated</span>'+
-     '<button type="button" id="ad4-printer-refresh" aria-label="Refresh printer status" title="Refresh">'+icon("refresh")+'</button></div>'+
+    '<div class="ad4-printer-shell-toolbar"><span id="ad4-printer-updated">Not updated</span></div>'+
     '<div class="ad4-printer-facts">'+
      '<div class="ad4-printer-fact"><span>Machine</span><strong id="ad4-printer-machine">—</strong></div>'+
      '<div class="ad4-printer-fact"><span>Nozzle / target</span><strong id="ad4-printer-nozzle">—</strong></div>'+
@@ -49,15 +48,10 @@
       '<div><span id="ad4-printer-remaining-label">Remaining</span><strong id="ad4-printer-remaining">—</strong></div></div>'+
     '</div>'+
    '</section>'+
-   '<div class="ad4-printer-jump-grid">'+
-    '<button type="button" data-printer-go="files">'+icon("file")+'<span>Printer files</span><strong id="ad4-printer-file-count">—</strong></button>'+
-    '<button type="button" data-printer-go="media">'+icon("camera")+'<span>Timelapses</span><strong id="ad4-printer-record-summary">On demand</strong></button>'+
-    '<button type="button" data-printer-go="diagnostics">'+icon("gear")+'<span>Connections & diagnostics</span><strong id="ad4-printer-profile-summary">—</strong></button>'+
-   '</div>'+
+
   '</div>';
  page.append(manager);
  const printerShell=$("ad4-printer-shell");
- printerShell.querySelector(".ad4-printer-shell-body").append(page.querySelector(".ad4-printer-jump-grid"));
  const section=key=>manager.querySelector('[data-printer-feature="'+key+'"]');
  const views={};
  for(const key of ["overview","files","media","diagnostics"]){
@@ -242,7 +236,6 @@
   const approximate=seconds(estimate,true);
   return approximate==="—"?{value:"—",estimated:false}:{value:"≈ "+approximate,estimated:true};
  };
- let savedCount=null;
  function renderStatus(state){
    const backend=Boolean(state);
    const connected=Boolean(state?.status_available!==false&&state?.machine_status&&!/OFFLINE|DISCONNECT|UNAVAILABLE|ERROR|UNKNOWN|NOT CONNECTED/i.test(String(state.machine_status)));
@@ -276,30 +269,20 @@
    $("ad4-printer-updated").textContent=(state?.stale?"Waiting for status · ":"Updated ")+new Date().toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"});
  }
  document.addEventListener("ad4:printer-state",event=>renderStatus(event.detail));
- document.addEventListener("ad4:printer-files",event=>{
-  $("ad4-printer-file-count").textContent=event.detail.length+" files";
- });
- document.addEventListener("ad4:printer-gallery",event=>{
-  savedCount=event.detail.length;$("ad4-printer-record-summary").textContent=savedCount+" saved";
- });
- document.addEventListener("ad4:printer-recording",event=>{
-  const r=event.detail;$("ad4-printer-record-summary").textContent=r.running?"Recording":r.encoding?"Encoding":savedCount==null?"On demand":savedCount+" saved";
- });
  document.addEventListener("ad4:printer-session",event=>{
   const connection=event.detail.profile||event.detail.host;
-  $("ad4-printer-profile-summary").textContent=fmt(connection);
-  $("ad4-printer-connection-note").textContent="Selected connection: "+fmt(connection)+". Profiles choose an address and camera configuration.";
- });
- $("ad4-printer-refresh").addEventListener("click",()=>{
-  if(!demo){globalThis.AD4Printer?.refresh?.(true).catch(()=>{});globalThis.AD4Printer?.loadVisibleData?.(true)}
+  $("ad4-printer-connection-note").textContent=connection?
+   "Selected connection: "+fmt(connection)+". Profiles choose an address and camera configuration.":
+   "No printer connection selected. Configure one in Diagnostics.";
  });
  if(demo){
   if($("ad4-file-list"))$("ad4-file-list").textContent="Files unavailable · Public preview";
   if($("ad4-gallery"))$("ad4-gallery").textContent="Saved recordings require the authenticated server";
   $("ad4-v3-printer-page-state").textContent="Public preview · Printer offline";
   page.dataset.printerConnection="disconnected";
-  $("ad4-printer-refresh").disabled=true;
-  $("ad4-printer-refresh").title="Live status requires the authenticated server";
+  for(const id of ["ad4-refresh","ad4-discover"]){
+   if($(id))$(id).disabled=true;
+  }
  }
  if(globalThis.AD4Printer?.status)renderStatus(globalThis.AD4Printer.status);
  navigate("overview",{scroll:false});

@@ -62,15 +62,31 @@ function drawPresets(){
  for(const type of ["process","material"]){
   const select=$("ad4-"+type+"-preset"),old=select.value;
   select.replaceChildren(element("option",{value:""},type==="material"?"Artillery PLA Basic":"Conservative · 0.20 mm"));
+  if(type==="process"){
+   select.append(element("option",{value:"builtin:0.30"},"Conservative · 0.30 mm"));
+   // This machine definition fixes a 0.4 mm nozzle. A 0.4 mm layer is 100%
+   // of the nozzle diameter; don't offer an unsafe print preset as usable.
+   select.append(element("option",{value:"builtin:0.40",disabled:""},"0.40 mm · needs a larger nozzle"));
+  }
   for(const p of library[type])select.append(element("option",{value:p.name},p.name));
-  if(library[type].some(p=>p.name===old))select.value=old;
+  if(old==="builtin:0.30"||library[type].some(p=>p.name===old))select.value=old;
  }
 }
 function choose(type,name){
+ if(name==="builtin:0.40"){
+  notice("0.40 mm layers need a verified larger nozzle and matching machine profile; this printer is configured for 0.4 mm.");
+  $("ad4-process-preset").value="";
+  return;
+ }
  const item=library[type].find(p=>p.name===name);
  const values=item?item.values:Object.fromEntries(Object.entries(original).filter(([key])=>allowed(type).has(key)));
+ if(type==="process"&&name==="builtin:0.30"){
+  values.layer_height=validate("layer_height",0.3);
+  values.layer_height_0=validate("layer_height_0",0.3);
+ }
  applyOverrides(values);
- notice(item?"Applied "+name+"; re-slice before uploading.":"Restored default "+type+" values.");
+ notice(name==="builtin:0.30"?"Applied 0.30 mm process (0.4 mm nozzle); re-slice before uploading.":
+  item?"Applied "+name+"; re-slice before uploading.":"Restored default "+type+" values.");
 }
 function dialogHelp(id,trigger){
  const setting=meta(id);
@@ -209,23 +225,29 @@ export function install_ad4_features(){
  library=readLibrary(storage());
  for(const key of new Set([...allowed("process"),...allowed("material")]))original[key]=value(key);
  const root=element("div",{id:"ad4-tuning-controls"});
- const toggle=element("button",{id:"ad4-presets-toggle",type:"button","aria-expanded":"false","aria-controls":"ad4-presets-panel"},"Profiles & filters · Artillery PLA Basic ⌄");
+ const toggle=element("button",{id:"ad4-presets-toggle",type:"button","aria-expanded":"false","aria-controls":"ad4-presets-panel"},"Profiles & filters ⌄");
  root.append(toggle);
  const panel=element("div",{id:"ad4-presets-panel"});panel.hidden=true;
- const printerName=element("div",{class:"ad4-printer-fixed"},"Printer: FlashForge Adventurer 4");panel.append(printerName);
+ const printerName=element("div",{class:"ad4-printer-fixed"},"Adventurer 4 · 0.4 mm nozzle");panel.append(printerName);
  for(const type of ["process","material"]){
   const label=element("label",{},type==="material"?"Material":"Process");
-  label.append(element("select",{id:"ad4-"+type+"-preset","aria-label":type+" profile"}));panel.append(label);
+  label.append(element("select",{id:"ad4-"+type+"-preset","aria-label":type+" profile"}));
+  if(type==="process")label.append(element("small",{class:"ad4-process-limit"},
+   "0.40 mm layers are unavailable with the configured 0.4 mm nozzle."));
+  panel.append(label);
  }
+ const custom=element("details",{id:"ad4-custom-presets"});
+ custom.append(element("summary",{},"Manage custom presets"));
  const saveRow=element("div",{class:"ad4-preset-row"});
- const kind=element("select",{id:"ad4-preset-type","aria-label":"Profile type"});
- for(const type of ["process","material"])kind.append(element("option",{value:type},type));
+ const kind=element("select",{id:"ad4-preset-type","aria-label":"Preset type"});
+ for(const type of ["process","material"])kind.append(element("option",{value:type},type==="process"?"Process preset":"Material preset"));
  saveRow.append(kind,element("input",{id:"ad4-preset-name",placeholder:"New preset name",maxlength:"49","aria-label":"New preset name"}),
    element("button",{id:"ad4-save-preset",type:"button"},"Save new"));
- panel.append(saveRow);
+ custom.append(saveRow);
  const tools=element("div",{class:"ad4-preset-row"});
  tools.append(element("button",{id:"ad4-update-preset",type:"button"},"Update selected"),
-   element("button",{id:"ad4-delete-preset",type:"button",class:"ad4-danger-action"},"Delete selected"));panel.append(tools);
+   element("button",{id:"ad4-delete-preset",type:"button",class:"ad4-danger-action"},"Delete selected"));
+ custom.append(tools);panel.append(custom);
  // Full catalog reachable via All and the global setting search.
  root.append(panel,element("nav",{id:"ad4-categories","aria-label":"Cura setting categories"}),
   element("nav",{id:"ad4-complexity","aria-label":"Slicing complexity"}),
@@ -280,25 +302,33 @@ export function install_ad4_features(){
   if(section)queueMicrotask(()=>header.setAttribute("aria-expanded",String(section.dataset.closed!=="true")));
  });
  toggle.addEventListener("click",()=>{panel.hidden=!panel.hidden;toggle.setAttribute("aria-expanded",String(!panel.hidden));
-  toggle.textContent=panel.hidden?"Profiles & filters · Artillery PLA Basic ⌄":"Profiles & filters · Expanded ⌃"});
+  toggle.textContent=panel.hidden?"Profiles & filters ⌄":"Profiles & filters ⌃"});
 
  drawPresets();
- for(const type of ["process","material"])$("ad4-"+type+"-preset").addEventListener("change",e=>choose(type,e.target.value));
+ for(const type of ["process","material"])$("ad4-"+type+"-preset").addEventListener("change",e=>{
+  choose(type,e.target.value);syncCustomActions();
+ });
  function selectedPreset(){const type=kind.value;return {type,name:$("ad4-"+type+"-preset").value}}
+ function syncCustomActions(){
+  const {type,name}=selectedPreset(),isCustom=library[type].some(p=>p.name===name);
+  $("ad4-update-preset").disabled=!isCustom;
+  $("ad4-delete-preset").disabled=!isCustom;
+ }
+ kind.addEventListener("change",syncCustomActions);syncCustomActions();
  function save(type,name,replace=false){
   try{
    library=savePreset(library,type,name,capture(type),replace);persist();drawPresets();
    $("ad4-"+type+"-preset").value=name;$("ad4-preset-name").value="";
-   notice("Saved "+name+" in this browser.");
+   syncCustomActions();notice("Saved "+name+" in this browser.");
   }catch(e){notice(e.message)}
  }
  $("ad4-save-preset").addEventListener("click",()=>save(kind.value,$("ad4-preset-name").value.trim()));
  $("ad4-update-preset").addEventListener("click",()=>{const {type,name}=selectedPreset();
-  if(!name){notice("Select a saved preset first");return}save(type,name,true)});
+  if(!library[type].some(p=>p.name===name)){notice("Select a custom preset first");return}save(type,name,true)});
  $("ad4-delete-preset").addEventListener("click",()=>{const {type,name}=selectedPreset();
-  if(!name||!confirm("Delete "+name+"?"))return;
+  if(!library[type].some(p=>p.name===name)||!confirm("Delete "+name+"?"))return;
   library[type]=library[type].filter(p=>p.name!==name);
-  try{persist();drawPresets();$("ad4-"+type+"-preset").value="";notice("Deleted "+name)}
+  try{persist();drawPresets();$("ad4-"+type+"-preset").value="";syncCustomActions();notice("Deleted "+name)}
   catch(e){notice(e.message)}
  });
  installSettingHelp();

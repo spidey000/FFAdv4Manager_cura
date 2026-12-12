@@ -32,8 +32,8 @@
 #ad4-auto-slice-label{display:flex;align-items:center;gap:6px;font-size:11px;color:#c8eea6;cursor:pointer}
 #ad4-auto-slice-label input{width:17px;height:17px;accent-color:#a3e635}
 @media(max-width:720px){#sidebar #ad4-tuning-controls{padding:6px}
-#sidebar #ad4-categories button{font-size:9px}
-#sidebar #ad4-complexity button{font-size:10px}}
+#sidebar #ad4-categories button{font-size:10px;min-height:44px}
+#sidebar #ad4-complexity button{font-size:11px;min-height:44px}}
 
 /* Audit fixes: one document scroll region, accessible controls, concise categories. */
 #sidebar #ad4-presets-panel{max-height:none!important;overflow:visible!important;background:#304a38;border-color:#62876a}
@@ -42,6 +42,15 @@
 #sidebar #ad4-presets-panel .ad4-danger-action{background:#48282c;border:1px solid #be656b;color:#ffdce0}
 #sidebar #ad4-presets-panel .ad4-danger-action:hover{background:#64323a}
 #sidebar #ad4-presets-panel button{min-height:44px}
+#sidebar #ad4-presets-panel select{min-height:44px;font-size:16px}
+#sidebar #ad4-presets-panel .ad4-process-limit{color:#d7e5d7;font-size:12px;line-height:1.45}
+#sidebar #ad4-custom-presets{border-top:1px solid #6b886e;padding-top:6px;min-width:0}
+#sidebar #ad4-custom-presets>summary{cursor:pointer;min-height:44px;display:flex;align-items:center;color:#e3f5dc;font-size:12px;font-weight:700}
+#sidebar #ad4-custom-presets .ad4-preset-row{margin-top:8px}
+#sidebar #ad4-custom-presets .ad4-preset-row button:disabled{opacity:.55;cursor:not-allowed}
+@media(max-width:480px){#sidebar #ad4-custom-presets .ad4-preset-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+ #sidebar #ad4-custom-presets .ad4-preset-row select,
+ #sidebar #ad4-custom-presets .ad4-preset-row input{grid-column:1/-1;width:100%;box-sizing:border-box;min-height:44px;font-size:16px}}
 #sidebar #searchbar{display:flex;align-items:center;gap:6px}
 #sidebar #setting-search{min-width:0;flex:1}
 #sidebar #ad4-search-clear{width:44px;height:44px;flex:none;border-radius:10px;background:#2b3637;color:#fff;border:1px solid #516461;font-size:20px}

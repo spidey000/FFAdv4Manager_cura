@@ -474,6 +474,7 @@ with sync_playwright() as p:
                     extra.fill(str(round(prior+0.03,4)))
                     extra.dispatch_event("change")
                     page.wait_for_timeout(650)
+                    page.locator("#ad4-custom-presets > summary").click()
                     page.locator("#ad4-preset-type").select_option("process")
                     page.locator("#ad4-preset-name").fill("Full Cura Catalog Test")
                     page.locator("#ad4-save-preset").click()
@@ -575,6 +576,10 @@ with sync_playwright() as p:
                 routes=set(nav.evaluate_all("(nodes)=>nodes.map(n=>n.dataset.printerGo)"))
                 if routes!={"overview","files","media","diagnostics"}:
                     failures.append(f"{width}: Printer internal navigation missing: {routes}")
+                if page.locator('#ad4-v3-printer-page [data-printer-go]').count()!=4:
+                    failures.append(f"{width}: duplicated Printer navigation")
+                if page.locator('#ad4-printer-refresh').count() or page.locator('#ad4-refresh').count()!=1:
+                    failures.append(f"{width}: duplicated Printer refresh action")
                 if page.locator("#ad4-v3-printer-page").get_attribute("data-printer-view")!="overview":
                     failures.append(f"{width}: Printer did not start at overview")
                 native=page.locator("#ad4-v3-printer-page > #ad4-manager")
@@ -587,7 +592,7 @@ with sync_playwright() as p:
                     failures.append(f"{width}: missing printer functions {expected_features-features}")
                 shell.locator(":scope > summary").click()
                 for id in ("ad4-printer-machine","ad4-printer-nozzle","ad4-printer-bed",
-                           "ad4-printer-job-name","ad4-printer-file-count","ad4-printer-elapsed","ad4-printer-remaining",
+                           "ad4-printer-job-name","ad4-printer-elapsed","ad4-printer-remaining",
                            "ad4-live-x","ad4-live-y","ad4-live-z","ad4-live-layer"):
                     if not page.locator("#"+id).is_visible():
                         failures.append(f"{width}: overview item {id} missing")
