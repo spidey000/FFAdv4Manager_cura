@@ -10,17 +10,31 @@ polling, result download and browser recovery storage. Numeric progress comes
 only from CuraEngine; an unknown phase is indeterminate. A cancelled job is not
 reported as cancelled until the server confirms it; errors remain dismissible.
 
-The last completed G-code, its source model(s) and Cura profile are stored in
-this browser's IndexedDB for up to seven days (subject to eviction/quota). On
-reload the editor reconstructs the models and restores the profile. It enables
-normal preview, re-slicing, GX conversion, export and printer operations **only
-if** the re-exported STL hash exactly matches the original input to CuraEngine
-and every Cura setting matches the saved profile. Legacy G-code-only records or
-failed verifications remain read-only for viewing/downloading; they cannot be
-sent to a printer as a current slice. The static GitHub Pages demo does not use
-this storage. Closing a tab during an active slice does not reattach to that
-server job. "Forget saved slice" deletes the persistent copy, not a loaded
-model or already completed in-memory slice.
+Completed G-code, source models and Cura profiles are stored in the browser's
+IndexedDB for **up to** seven days. App → Saved jobs lists them without loading
+large G-code files: search, restore a verified job into the normal editor,
+preview layers read-only, download G-code, or delete an individual copy. The
+library is limited to 20 jobs and 250 MB total; older jobs are evicted first
+when it fills, and the browser may evict them sooner. Existing single-job
+storage is migrated without discarding its G-code. On reload the selected
+saved job (or newest remaining job) is reopened. Replacing a loaded workspace
+requires confirmation. Normal re-slicing, GX conversion, export and printer
+operations are enabled **only if** the re-exported STL SHA-256 matches the
+original CuraEngine input and every Cura setting matches the saved profile.
+Legacy G-code-only entries and failed verifications remain view/download-only.
+The static GitHub Pages demo does not use this library. Closing a tab during
+an active slice does not reattach to the server job. Deleting a stored job does
+not delete a model or completed G-code already loaded in memory.
+
+The fixed Adventurer 4 profile uses a 0.4 mm nozzle. Its built-in process
+choices are 0.20 mm and 0.30 mm layer height (with matching first layer);
+0.40 mm appears as unavailable because it requires a verified larger nozzle
+and matching machine profile. Custom settings remain distinct from these
+built-in defaults.
+
+Unverified SD trigger and home observations are documented separately in
+[AD4 SD trigger and coordinates](descubrimientos/AD4_DISPARO_SD_Y_HOMING.md).
+They do not justify adding automatic printer commands to this release.
 
 The existing Printer manager now includes:
 

@@ -180,6 +180,30 @@ body[data-ad4-screen=app] #viewer{opacity:0;pointer-events:none}
 .ad4-v3-app-actions{display:flex;gap:8px}
 .ad4-v3-app-actions button{flex:1;display:flex;align-items:center;gap:6px;justify-content:center}
 .ad4-v3-app-actions svg{height:17px;width:17px}
+/* Saved jobs: compact browser-local library, with large touch targets. */
+#ad4-v3-app .ad4-saved-library{gap:12px}
+.ad4-saved-heading{display:flex;justify-content:space-between;align-items:start;gap:12px}
+.ad4-saved-heading>div{display:grid;gap:4px}
+.ad4-saved-heading>span{border-radius:8px;background:#224532;color:#a8e7bf;padding:6px 9px;font-weight:700}
+.ad4-saved-search{display:grid;gap:6px;color:#c3d6c9;font-size:12px}
+.ad4-saved-search input{width:100%;min-width:0;box-sizing:border-box;min-height:44px;padding:10px 12px;
+ background:#111e19;border:1px solid #405a4b;border-radius:10px;color:#f2f7f3;font:inherit;font-size:16px}
+.ad4-saved-list{display:grid;gap:9px;min-width:0}
+.ad4-saved-job{min-width:0;display:grid;gap:6px;padding:12px;background:#15221b;border:1px solid #34493b;border-radius:11px}
+.ad4-saved-job strong{overflow-wrap:anywhere;line-height:1.35}
+.ad4-saved-job small{font-size:11px}
+.ad4-saved-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+#ad4-v3-app .ad4-saved-actions button{min-width:0;min-height:44px;padding:8px 6px;white-space:normal;line-height:1.25}
+#ad4-v3-app .ad4-saved-actions button:first-child{background:#356e4d;border-color:#70a47a;color:#fff}
+#ad4-v3-app .ad4-saved-actions button:disabled{background:#26382d;border-color:#425447;color:#a6bbaa;opacity:.65;cursor:not-allowed}
+#ad4-v3-app .ad4-saved-actions button:last-child{border-color:#745849;color:#f6ccbd}
+.ad4-saved-empty{color:#bacdc0;margin:0;line-height:1.5}
+#ad4-v3-app details.ad4-observability{display:block}
+#ad4-v3-app details.ad4-observability>summary{cursor:pointer;min-height:44px;display:grid;align-content:center;gap:4px;font-size:14px;font-weight:700}
+#ad4-v3-app details.ad4-observability>summary small{font-weight:400}
+#ad4-v3-app details.ad4-observability:not([open])>*:not(summary){display:none!important}
+@media(max-width:390px){#ad4-v3-app .ad4-v3-app-actions{flex-direction:column}
+ #ad4-v3-app .ad4-v3-app-actions button{width:100%}}
 #ad4-manager{background:#111517!important;border-radius:20px;border-color:#34403b!important}
 #ad4-manager .ad4-section{background:#222627!important;border:1px solid #353d3b!important;border-radius:17px!important}
 #ad4-manager .ad4-primary{background:var(--v3-green)!important;color:#06210f!important;border-color:var(--v3-green)!important}
@@ -948,7 +972,16 @@ body[data-ad4-screen=sliced][data-ad4-layer-panel=types] #viewer{
   width: 100%; height: 9px; margin: 12px 0 8px;
   display: block; accent-color: #65cba5; border: 0;
 }
-#ad4-slice-hud-stage { color: #c0d8ce; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#ad4-slice-hud-stage { color: #c0d8ce; min-width:0; overflow-wrap:anywhere; line-height:1.4; }
+@media(max-width:600px){
+ #ad4-slice-progress-hud{padding:12px;max-height:min(65dvh,400px);overflow-y:auto}
+ .ad4-slice-hud-title{align-items:flex-start;gap:8px}
+ .ad4-slice-hud-title strong:last-child{flex:none;font-size:12px;text-align:right}
+ .ad4-slice-hud-foot{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;align-items:center}
+ #ad4-slice-hud-stage{grid-column:1/-1;white-space:normal;overflow:visible;text-overflow:clip}
+ #ad4-slice-hud-elapsed{grid-column:1;white-space:nowrap}
+ #ad4-slice-hud-cancel{grid-column:2;min-height:44px;min-width:72px}
+}
 #ad4-slice-hud-cancel {
   color: #fff; background: #3b5049; border: 1px solid #749184;
   border-radius: 8px; padding: 5px 10px; cursor: pointer;
@@ -2254,6 +2287,14 @@ body[data-ad4-screen=printer] #ad4-v3-printer-page{
  #ad4-v3-printer-page #ad4-manager #ad4-live-job .ad4-live-canvas,
  #ad4-v3-printer-page #ad4-manager #ad4-live-job .ad4-live-camera-wrap{
   height:clamp(155px,47vw,240px)!important
+ }
+ #ad4-v3-printer-page #ad4-manager #ad4-live-job .ad4-live-canvas:empty,
+ #ad4-v3-printer-page #ad4-manager #ad4-live-job:has(#ad4-live-camera[hidden]) .ad4-live-camera-wrap{
+  height:94px!important
+ }
+ #ad4-v3-printer-page #ad4-manager #ad4-live-job .ad4-live-canvas:empty::after{
+  content:"Start toolpath to preview";display:grid;place-items:center;height:100%;
+  color:#b3c9bb;font-size:11px;text-align:center;padding:5px;box-sizing:border-box
  }
  #ad4-v3-printer-page #ad4-manager #ad4-live-job .ad4-monitor-metrics{
   grid-template-columns:repeat(4,minmax(0,1fr))!important

@@ -1,16 +1,37 @@
-// Only one completed native slice per browser origin. Separate metadata keeps
-// startup from cloning the toolpath just to show the recovery notice.
+// Browser-local completed slices. Separate metadata avoids loading G-code
+// and model blobs just to render the library on a phone.
 const DATABASE = "ad4-last-slice";
 const KEY = "latest";
 const TTL = 7 * 24 * 60 * 60 * 1000;
 const LIMIT = 100 * 1024 * 1024;
+const MAX_ENTRIES = 20;
+const MAX_BYTES = 250 * 1024 * 1024;
 
 function openDatabase() {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DATABASE, 1);
-    request.onupgradeneeded = () => {
-      request.result.createObjectStore("metadata");
-      request.result.createObjectStore("toolpath");
+    const request = indexedDB.open(DATABASE, 2);
+    request.onupgradeneeded = event => {
+      const db = request.result;
+      if (event.oldVersion === 0) {
+        db.createObjectStore("metadata");
+        db.createObjectStore("toolpath");
+      } else if (event.oldVersion === 1) {
+        // Move the existing latest-only record without decoding its G-code.
+        const metadata = request.transaction.objectStore("metadata");
+        const toolpath = request.transaction.objectStore("toolpath");
+        metadata.get(KEY).onsuccess = entry => {
+          const info = entry.target.result;
+          if (!info || typeof info.id !== "string") return;
+          toolpath.get(KEY).onsuccess = data => {
+            if (data.target.result) {
+              metadata.put({...info, hasModel: Boolean(data.target.result?.context?.models?.length)}, info.id);
+              toolpath.put(data.target.result, info.id);
+              metadata.delete(KEY);
+              toolpath.delete(KEY);
+            }
+          };
+        };
+      }
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
@@ -45,36 +66,66 @@ export function saveLastSlice(info, gcode, context = null) {
   if (!isCurrent(info)) return Promise.reject(new Error("Invalid slice metadata"));
   if (!blob.size || blob.size > LIMIT) return Promise.reject(new Error("G-code exceeds local storage limit"));
   const modelBytes = context?.models?.reduce((sum, item) => sum + item.data.byteLength, 0) || 0;
-  if (modelBytes > 100 * 1024 * 1024) return Promise.reject(new Error("Model exceeds local storage limit"));
+  const bytes = blob.size + modelBytes;
+  if (!Number.isFinite(bytes) || bytes > MAX_BYTES) return Promise.reject(new Error("Slice exceeds local storage limit"));
   return transaction("readwrite", (metadata, toolpath) => {
-    const existing = metadata.get(KEY);
-    existing.onsuccess = () => {
-      if (isCurrent(existing.result) && existing.result.createdAt > info.createdAt) return;
-      metadata.put(info, KEY);
-      toolpath.put({gcode: blob, context}, KEY);
+    const request = metadata.getAll();
+    request.onsuccess = () => {
+      const entries = request.result.filter(item => item.id !== info.id && isCurrent(item));
+      entries.push({...info, bytes, hasModel: Boolean(context?.models?.length)});
+      entries.sort((a, b) => b.createdAt - a.createdAt);
+      let total = 0;
+      const keep = new Set();
+      for (const entry of entries) {
+        const size = Number.isFinite(entry.bytes) ? entry.bytes : LIMIT;
+        if (keep.size < MAX_ENTRIES && total + size <= MAX_BYTES) {
+          keep.add(entry.id);
+          total += size;
+        }
+      }
+      if (!keep.has(info.id)) {
+        request.transaction.abort(); // Do not falsely claim this tab saved a copy.
+        return;
+      }
+      for (const entry of request.result) {
+        if (!keep.has(entry.id)) {
+          metadata.delete(entry.id);
+          toolpath.delete(entry.id);
+        }
+      }
+      metadata.put({...info, bytes, hasModel: Boolean(context?.models?.length)}, info.id);
+      toolpath.put({gcode: blob, context}, info.id);
     };
   });
 }
 
-export function lastSliceInfo() {
+export function listSavedSlices() {
   return transaction("readwrite", (metadata, toolpath, done) => {
-    const request = metadata.get(KEY);
+    const request = metadata.getAll();
     request.onsuccess = () => {
-      if (isCurrent(request.result)) done(request.result);
-      else if (request.result) {
-        metadata.delete(KEY);
-        toolpath.delete(KEY);
+      const current = [];
+      for (const entry of request.result) {
+        if (isCurrent(entry)) current.push(entry);
+        else if (typeof entry.id === "string") {
+          metadata.delete(entry.id);
+          toolpath.delete(entry.id);
+        }
       }
+      done(current.sort((a, b) => b.createdAt - a.createdAt));
     };
   });
+}
+
+export async function lastSliceInfo() {
+  return (await listSavedSlices())[0];
 }
 
 export function readLastSlice(id) {
   return transaction("readonly", (metadata, toolpath, done) => {
-    const request = metadata.get(KEY);
+    const request = metadata.get(id);
     request.onsuccess = () => {
       if (!isCurrent(request.result) || request.result.id !== id) return;
-      const data = toolpath.get(KEY);
+      const data = toolpath.get(id);
       data.onsuccess = () => {
         const value = data.result;
         const gcode = value instanceof Blob ? value : value?.gcode;
@@ -93,11 +144,11 @@ async function sha256(data) {
 
 // A model + profile must reproduce the exact bytes sliced by CuraEngine.
 // A legacy G-code-only record remains available for read-only inspection.
-export async function restoreLastSlice(app, id) {
+export async function restoreLastSlice(app, id, {replace = false} = {}) {
   const saved = await readLastSlice(id);
   const context = saved?.context;
   if (!context || app.gui.slicer.cura_engine.active ||
-      Object.keys(app.gui.model_viewer.models).length ||
+      (Object.keys(app.gui.model_viewer.models).length && !replace) ||
       context.prefs?.printer_id !== "flashforge_adventurer4" ||
       !Array.isArray(context.models) || !context.models.length || context.models.length > 32 ||
       !/^[0-9a-f]{64}$/.test(context.stlHash || "") ||
@@ -112,6 +163,10 @@ export async function restoreLastSlice(app, id) {
   const settings = app.settings.active_containers;
   const original = settings.export_prefs();
   try {
+    if (replace) {
+      for (const id of Object.keys(app.gui.model_viewer.models)) app.gui.model_viewer.ad4_delete_model(id);
+      app.gui.actions.clear_slice_state();
+    }
     settings.import_prefs(context.prefs);
     settings.update_settings();
     if (JSON.stringify(settings.export_settings()) !== JSON.stringify(context.settings)) {
@@ -140,6 +195,7 @@ export async function restoreLastSlice(app, id) {
   } catch (error) {
     // Never mark stale geometry/profile printable. Keep the saved G-code for
     // read-only use, and restore the previous settings if we changed them.
+    for (const id of Object.keys(app.gui.model_viewer.models)) app.gui.model_viewer.ad4_delete_model(id);
     settings.import_prefs(original);
     settings.update_settings();
     console.warn("Saved slice could not be activated:", error);
@@ -155,11 +211,7 @@ function formatTime(seconds) {
 
 export function forgetLastSlice(id) {
   return transaction("readwrite", (metadata, toolpath) => {
-    const request = metadata.get(KEY);
-    request.onsuccess = () => {
-      if (request.result?.id !== id) return;
-      metadata.delete(KEY);
-      toolpath.delete(KEY);
-    };
+    metadata.delete(id);
+    toolpath.delete(id);
   });
 }

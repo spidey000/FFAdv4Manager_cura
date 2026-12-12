@@ -11,7 +11,7 @@ const root = document.body;
  * The build system replaces REVISION_UI with the exact frontend checkout hash.
  * Neither a GitHub Pages preview nor a failed API request may invent a backend version.
  */
-const VERSION_UI = "0.2.21";
+const VERSION_UI = "0.2.22";
 const REVISION_UI = "__AD4_FRONTEND_REV__";
 const validRevision = value => /^[0-9a-f]{7,40}$/i.test(value || "");
 const versionStamp = document.createElement("div");
@@ -82,7 +82,7 @@ let hideSliceHud, sliceElapsedTimer, lastSliceStartedAt = 0;
 const sliceStageNames = {
   "slice": "Generating layers", "layerparts": "Building layer contours",
   "inset+skin": "Walls and solid surfaces", "support": "Generating supports",
-  "export": "Writing G-code", "Engine running": "CuraEngine running · phase not yet reported",
+  "export": "Writing G-code", "Engine running": "Engine running · waiting for phase",
   "Waiting for CuraEngine": "Waiting for CuraEngine", "Uploading model": "Uploading model",
   "Downloading G-code": "Downloading G-code", "Preparing result": "Preparing result",
   "Saving browser copy": "Saving recovery copy in this browser",
@@ -315,7 +315,10 @@ function activate(name){
  }:null;
  closeStatusMenu();closeSheet();closeModelsMenu();
  current=name;
- if(name!=="sliced")savedPreviewOpen=false;
+ if(name!=="sliced"&&savedPreviewOpen){
+  globalThis.app?.gui?.saved_preview?.set_saved_preview(null);
+  savedPreviewOpen=false;
+ }
  root.dataset.ad4Screen=name;
  $("sidebar-container")?.setAttribute("aria-hidden",String(name!=="print"&&name!=="filament"));
  if(name==="print"||name==="filament"){
@@ -352,7 +355,7 @@ function activate(name){
  }
  if(name==="transform")setTransform("rotate");
  topActive();renderTools();refreshState();
- if(name==="app")document.dispatchEvent(new Event("ad4:observability-open"));
+ if(name==="app")loadRecoveredSlice();
  if(pose)requestAnimationFrame(()=>{
    cam.position.copy(pose.position);
    cam.quaternion.copy(pose.quaternion);
@@ -374,6 +377,8 @@ root.append(sliceInfo);
 if(!staticPreview){
  sliceInfo.querySelector(".ad4-v3-info-card").hidden=true;
  const panel=make("div","ad4-v3-info-card");panel.id="ad4-v3-recovered-panel";
+ panel.append(make("p",null,"No model is loaded. Browse saved jobs in App, or open a model to slice."));
+ const browse=make("button",null,"Open saved jobs");browse.type="button";browse.addEventListener("click",()=>activate("app"));panel.append(browse);
  sliceInfo.append(panel);
 }
 $("ad4-v3-return-preview").addEventListener("click",()=>activate("preview"));
@@ -1202,11 +1207,17 @@ handle?.addEventListener("pointerup",e=>{
 });
 const app=make("section","ad4-v3-app");app.id="ad4-v3-app";
 app.innerHTML='<h2>App settings</h2><p>AD4 Studio · FlashForge Adventurer 4</p>'+
-'<div class="ad4-v3-app-card"><strong>Slicing engine</strong><span>CuraEngine · Linux server only</span><small>GitHub Pages is a visual-only preview. Real slice, print and camera require your authenticated server.</small></div>'+
-'<div class="ad4-v3-app-card"><strong>Saved profiles</strong><span>Browser-local process and Artillery PLA settings</span><div class="ad4-v3-app-actions"><button id="ad4-v3-export-profiles">'+svg("upload")+' Export profiles</button><button id="ad4-v3-import-profiles">'+svg("file")+' Import profiles</button></div><input id="ad4-v3-profile-file" type="file" accept=".json,application/json" hidden></div>'+
-'<div class="ad4-v3-app-card ad4-observability" id="ad4-observability"><div class="ad4-obs-heading"><div><strong>Server activity</strong><small>Logs, errors and printer transactions</small></div><button type="button" id="ad4-obs-refresh">Refresh</button></div><p id="ad4-obs-status" role="status">Open this panel on the connected server.</p><div class="ad4-obs-metrics" id="ad4-obs-metrics"></div><div class="ad4-obs-chart" id="ad4-obs-chart" aria-label="Hourly activity"></div><div class="ad4-obs-filters"><label>Period<select id="ad4-obs-hours"><option value="1">1 hour</option><option value="24" selected>24 hours</option><option value="168">7 days</option><option value="720">30 days</option></select></label><label>Severity<select id="ad4-obs-level"><option value="">All</option><option value="error">Errors</option><option value="warning">Warnings</option><option value="info">Info</option></select></label><label>Event<input id="ad4-obs-event" placeholder="slice, upload, command…" maxlength="120"></label><label>Trace ID<input id="ad4-obs-trace" placeholder="Filter one operation" maxlength="120"></label><label class="ad4-obs-search">Search<input id="ad4-obs-query" type="search" placeholder="Filename, response, error…" maxlength="120"></label></div><div class="ad4-obs-list-head"><span id="ad4-obs-count">No events loaded</span><button type="button" id="ad4-obs-export">Export page</button></div><div id="ad4-obs-events" class="ad4-obs-events"></div><div class="ad4-obs-pages"><button type="button" id="ad4-obs-prev">Previous</button><span id="ad4-obs-page"></span><button type="button" id="ad4-obs-next">Next</button></div></div>'+
+'<div class="ad4-v3-app-card ad4-saved-library" id="ad4-saved-library"><div class="ad4-saved-heading"><div><strong>Saved jobs</strong><small>On this device · up to 7 days · up to 20 jobs / 250 MB</small></div><span id="ad4-saved-count" role="status">—</span></div><label class="ad4-saved-search">Find a job<input id="ad4-saved-search" type="search" placeholder="Model or G-code name" autocomplete="off"></label><div id="ad4-saved-list" class="ad4-saved-list" aria-live="polite"></div></div>'+
+'<div class="ad4-v3-app-card"><strong>Slicing engine</strong><span>CuraEngine · authenticated Linux server</span><small>The public demo cannot slice or control a printer.</small></div>'+
+'<div class="ad4-v3-app-card"><strong>Custom presets</strong><span>Your browser-local process and material presets</span><div class="ad4-v3-app-actions"><button id="ad4-v3-export-profiles">'+svg("upload")+' Export presets</button><button id="ad4-v3-import-profiles">'+svg("file")+' Import presets</button></div><input id="ad4-v3-profile-file" type="file" accept=".json,application/json" hidden></div>'+
+'<details class="ad4-v3-app-card ad4-observability" id="ad4-observability"><summary>Server activity <small>Logs, errors and printer transactions</small></summary><div class="ad4-obs-heading"><button type="button" id="ad4-obs-refresh">Refresh</button></div><p id="ad4-obs-status" role="status">Open this panel on the connected server.</p><div class="ad4-obs-metrics" id="ad4-obs-metrics"></div><div class="ad4-obs-chart" id="ad4-obs-chart" aria-label="Hourly activity"></div><div class="ad4-obs-filters"><label>Period<select id="ad4-obs-hours"><option value="1">1 hour</option><option value="24" selected>24 hours</option><option value="168">7 days</option><option value="720">30 days</option></select></label><label>Severity<select id="ad4-obs-level"><option value="">All</option><option value="error">Errors</option><option value="warning">Warnings</option><option value="info">Info</option></select></label><label>Event<input id="ad4-obs-event" placeholder="slice, upload, command…" maxlength="120"></label><label>Trace ID<input id="ad4-obs-trace" placeholder="Filter one operation" maxlength="120"></label><label class="ad4-obs-search">Search<input id="ad4-obs-query" type="search" placeholder="Filename, response, error…" maxlength="120"></label></div><div class="ad4-obs-list-head"><span id="ad4-obs-count">No events loaded</span><button type="button" id="ad4-obs-export">Export page</button></div><div id="ad4-obs-events" class="ad4-obs-events"></div><div class="ad4-obs-pages"><button type="button" id="ad4-obs-prev">Previous</button><span id="ad4-obs-page"></span><button type="button" id="ad4-obs-next">Next</button></div></details>'+
 '<div class="ad4-v3-app-card"><strong>Project</strong><a href="https://github.com/spidey000/FFAdv4Manager_cura" target="_blank" rel="noopener noreferrer">FFAdv4Manager_cura on GitHub</a></div>';
 root.append(app);
+if(staticPreview){
+ $("ad4-saved-search").disabled=true;
+ $("ad4-saved-count").textContent="—";
+ $("ad4-saved-list").textContent="Saved jobs are available only in the authenticated AD4 Studio on the same browser and site.";
+}
 let obsOffset=0,obsTotal=0,obsPage=[],obsRequest=0,obsTimer;
 const obs=id=>$("ad4-obs-"+id);
 function obsMetric(label,value){const box=make("div","ad4-obs-metric");const title=make("small"),number=make("b");title.textContent=label;number.textContent=value;box.append(title,number);return box}
@@ -1254,7 +1265,7 @@ async function loadObservability(){
   if(sequence===obsRequest)renderObservability(summary,result);
  }catch(error){if(sequence===obsRequest)obs("status").textContent="Could not load server activity: "+error.message}
 }
-document.addEventListener("ad4:observability-open",loadObservability);
+$("ad4-observability")?.addEventListener("toggle",()=>{if($("ad4-observability").open)loadObservability()});
 obs("refresh").addEventListener("click",loadObservability);
 for(const key of ["hours","level"]){obs(key).addEventListener("change",()=>{obsOffset=0;loadObservability()})}
 for(const key of ["event","trace","query"]){obs(key).addEventListener("input",()=>{clearTimeout(obsTimer);obsTimer=setTimeout(()=>{obsOffset=0;loadObservability()},350)})}
@@ -1463,10 +1474,37 @@ function updateLayerViewButton(){
 }
 updateLayerViewButton();
 const exportGcode=actionButton("ad4-v3-export","Export G-code",()=>$("export-gcode-button")?.click());
-const recoveredGcode=actionButton("ad4-v3-recovered-download","Download saved G-code",()=>downloadRecovered());
-const recoveredPreview=actionButton("ad4-v3-recovered-preview","View saved layers",()=>showRecovered());
-const forgetRecovered=actionButton("ad4-v3-recovered-forget","Forget saved slice",()=>forgetRecoveredSlice());
-let recoveredSlice=null,restoreAttempted=false,restoreRetries=0;
+const openLibrary=actionButton("ad4-v3-open-library","Saved jobs",()=>activate("app"));
+const SAVED_SELECTION="ad4-active-saved-slice";
+let recoveredSlice=null,savedEntries=[],restoreAttempted=false,restoreRetries=0;
+function selectedSavedId(){try{return localStorage.getItem(SAVED_SELECTION)}catch{return null}}
+function setSavedId(id){try{if(id)localStorage.setItem(SAVED_SELECTION,id);else localStorage.removeItem(SAVED_SELECTION)}catch{}}
+function savedButton(label,action){
+ const button=make("button",null,label);button.type="button";button.addEventListener("click",action);return button;
+}
+function renderSavedLibrary(){
+ const list=$("ad4-saved-list"),count=$("ad4-saved-count");if(!list)return;
+ list.replaceChildren();count.textContent=String(savedEntries.length);
+ const query=$("ad4-saved-search").value.trim().toLocaleLowerCase();
+ const visible=savedEntries.filter(entry=>entry.name.toLocaleLowerCase().includes(query));
+ if(!visible.length){list.append(make("p","ad4-saved-empty",savedEntries.length?"No saved jobs match.":"No saved jobs on this device yet. Completed slices appear here."));return}
+ for(const entry of visible){
+  const card=make("article","ad4-saved-job"),title=make("strong",null,entry.name);
+  const meta=make("small",null,new Date(entry.createdAt).toLocaleString()+" · "+
+   (Number.isFinite(entry.bytes)?(entry.bytes/1048576).toFixed(1)+" MB · ":"")+
+   (entry.hasModel?"Model + G-code":"G-code only"));
+  const buttons=make("div","ad4-saved-actions");
+  const restore=savedButton("Restore",()=>restoreSaved(entry.id));
+  restore.disabled=!entry.hasModel;
+  if(!entry.hasModel)restore.title="Only the G-code was saved; model and settings unavailable";
+  buttons.append(restore,
+   savedButton("View layers",()=>showRecovered(entry.id)),
+   savedButton("Download G-code",()=>downloadRecovered(entry.id)),
+   savedButton("Delete",()=>forgetRecoveredSlice(entry.id)));
+  card.append(title,meta,buttons);list.append(card);
+ }
+}
+$("ad4-saved-search")?.addEventListener("input",renderSavedLibrary);
 async function loadRecoveredSlice(){
  if(staticPreview)return;
  const gui=globalThis.app?.gui;
@@ -1475,63 +1513,74 @@ async function loadRecoveredSlice(){
   return;
  }
  try{
-  recoveredSlice=await gui.last_slice.lastSliceInfo();
+  savedEntries=await gui.last_slice.listSavedSlices();
+  recoveredSlice=savedEntries.find(entry=>entry.id===selectedSavedId())||savedEntries[0]||null;
+  renderSavedLibrary();
   if(recoveredSlice&&!restoreAttempted&&!gui.slicer.exported_gcode&&modelCount()===0){
    restoreAttempted=true;
    if(await gui.last_slice.restoreLastSlice(globalThis.app,recoveredSlice.id)){
-    refreshState();
-    activate("sliced");
-    notify("Last model and slice restored");
+    refreshState();activate("sliced");notify("Saved model and slice restored");
    }
   }
   renderTools();
  }catch(error){console.warn("Last slice recovery unavailable",error)}
 }
-async function downloadRecovered(){
- if(!recoveredSlice)return;
- const recovered=await globalThis.app.gui.last_slice.readLastSlice(recoveredSlice.id);
+async function downloadRecovered(id){
+ const recovered=await globalThis.app.gui.last_slice.readLastSlice(id);
  if(!recovered)return notify("Saved slice is no longer available");
  const url=URL.createObjectURL(recovered.data),a=document.createElement("a");a.href=url;a.download=recovered.info.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
-async function showRecovered(){
- if(!recoveredSlice)return;
- const recovered=await globalThis.app.gui.last_slice.readLastSlice(recoveredSlice.id);
+async function showRecovered(id){
+ const recovered=await globalThis.app.gui.last_slice.readLastSlice(id);
  if(!recovered)return notify("Saved slice is no longer available");
  const text=await recovered.data.text();
- if(recoveredSlice?.id!==recovered.info.id)return;
+ if(!savedEntries.some(entry=>entry.id===id))return;
+ recoveredSlice=recovered.info;
  globalThis.app.gui.saved_preview.set_saved_preview({...recovered.info,text});
  savedPreviewOpen=true;
  activate("sliced");
  notify("Saved layers · preview only. Printing disabled.");
 }
-async function forgetRecoveredSlice(){
- if(!recoveredSlice)return;
- if(savedPreviewOpen){
-  globalThis.app.gui.saved_preview.set_saved_preview(null);
-  activate("preview");
+async function restoreSaved(id){
+ const entry=savedEntries.find(item=>item.id===id);if(!entry)return;
+ const gui=globalThis.app.gui;
+ if(gui.slicer.cura_engine.active)return notify("Wait for the current slice to finish first.");
+ const saved=await gui.last_slice.readLastSlice(id);
+ if(!saved?.context)return notify("This older job has G-code only. Use View layers or Download G-code.");
+ const replace=modelCount()>0||Boolean(gui.slicer.exported_gcode);
+ if(replace&&!confirm("Replace the current workspace with this saved model, settings and G-code? Unsaved edits will be lost."))return;
+ if(!await gui.last_slice.restoreLastSlice(globalThis.app,id,{replace})){
+  notify("Model or Cura settings could not be verified. This job remains view-only.");
+  await loadRecoveredSlice();return;
  }
- await globalThis.app.gui.last_slice.forgetLastSlice(recoveredSlice.id);
- recoveredSlice=null;renderTools();notify("Saved slice removed");
+ setSavedId(id);recoveredSlice=entry;
+ gui.saved_preview.set_saved_preview(null);savedPreviewOpen=false;
+ refreshState();activate("sliced");
+ notify("Saved job restored. Model and Cura settings verified.");
 }
-document.addEventListener("ad4:last-slice-changed",loadRecoveredSlice);
+async function forgetRecoveredSlice(id){
+ if(!savedEntries.some(entry=>entry.id===id))return;
+ if(!confirm("Delete this saved job from this device? This cannot be undone."))return;
+ if(savedPreviewOpen&&recoveredSlice?.id===id){
+  globalThis.app.gui.saved_preview.set_saved_preview(null);activate("app");
+ }
+ await globalThis.app.gui.last_slice.forgetLastSlice(id);
+ if(selectedSavedId()===id)setSavedId(null);
+ await loadRecoveredSlice();notify("Saved job deleted");
+}
+document.addEventListener("ad4:last-slice-changed",async()=>{
+ await loadRecoveredSlice();if(savedEntries[0])setSavedId(savedEntries[0].id);
+});
 const upload=actionButton("ad4-v3-send","Send to printer",()=>{if(!staticPreview)globalThis.AD4Printer?.upload(false)});
 const print=actionButton("ad4-v3-print","Send and print now",()=>{if(!staticPreview)globalThis.AD4Printer?.upload(true)},true);
 const runSlice=actionButton("ad4-v3-run-slice","Slice model",()=>{if(!staticPreview)$("ad4-dock-slice")?.click();else notify("Slicing requires the private CuraEngine server")},true);
 function renderTools(){
  action.replaceChildren();
- const recoveredPanel=$("ad4-v3-recovered-panel");
- if(recoveredPanel){
-  recoveredPanel.replaceChildren();
-  if(recoveredSlice){
-   const age=new Date(recoveredSlice.createdAt).toLocaleString();
-   recoveredPanel.append(make("p","ad4-recovered-slice","Saved slice · "+recoveredSlice.name+" · "+age),
-     recoveredPreview,recoveredGcode,forgetRecovered);
-  }
- }
+ // Saved jobs are listed only in App, not duplicated in the Slice menu.
  if(current==="preview"){
   action.append(openModel,removeModel,...(staticPreview?[demoModel]:[]),...(staticPreview?[]:[runSlice]));
  }else if(current==="sliced"){
-  if(savedPreviewOpen)action.append(previewLayers,recoveredGcode,forgetRecovered);
+  if(savedPreviewOpen)action.append(previewLayers,openLibrary);
   else action.append(previewLayers,exportGcode,upload,print);
  }
  // Profile save/update actions live inside "Profiles & filters". Do not duplicate
