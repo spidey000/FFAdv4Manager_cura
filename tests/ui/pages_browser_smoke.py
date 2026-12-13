@@ -803,8 +803,14 @@ with sync_playwright() as p:
                     assert page.locator('#ad4-strip-feedback').is_hidden(), "Confirmed printing must clear waiting message"
                     page.evaluate('document.dispatchEvent(new CustomEvent("ad4:printer-state",{detail:{machine_status:"BUILDING_FROM_SD",progress_percent:42,stale:true}}))')
                     assert page.locator('#ad4-strip-percent').is_hidden(), "Stale status must hide progress"
-                    page.evaluate('document.getElementById("slice-export-container").dataset.active="true"')
+                    # Settings edits earlier invalidated the demo G-code. Use an isolated
+                    # synthetic slice only to inspect the read-only information dialog.
+                    page.evaluate('''() => {
+                      app.gui.slicer.load_demo_gcode(";LAYER_CHANGE\\n;LAYER_COUNT:100\\nG1 X1");
+                      document.getElementById("slice-export-container").dataset.active="true";
+                    }''')
                     page.locator('#ad4-v3-nav-slice').click()
+                    assert page.evaluate('document.body.dataset.ad4Screen')=='sliced'
                     page.locator('#ad4-v3-slice-details').click()
                     assert "Layer height" in page.locator('.ad4-slice-details').inner_text()
                     assert "estimated" in page.locator('.ad4-slice-details').inner_text()
