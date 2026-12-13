@@ -1654,11 +1654,28 @@ body[data-ad4-screen=printer] #ad4-v3-printer-page{
 #ad4-v3-printer-page #ad4-manager .ad4-printer-internal-view[data-printer-panel=diagnostics]>.ad4-section:first-child{
  grid-column:1/-1
 }
-#ad4-v3-printer-page #ad4-manager .ad4-diagnostics-tip{
- grid-column:1/-1;margin:0;padding:9px 12px;border:1px solid var(--printer-border);
- border-radius:8px;color:var(--v3-muted);line-height:1.45
+#ad4-v3-printer-page #ad4-manager .ad4-diagnostic-control{
+ position:relative;display:grid;min-width:0;align-content:start
 }
-#ad4-v3-printer-page #ad4-manager .ad4-diagnostics-tip[hidden]{display:none!important}
+#ad4-v3-printer-page #ad4-manager .ad4-diagnostic-control>button:first-child{
+ width:100%;min-width:0!important;padding-right:37px!important;overflow-wrap:anywhere
+}
+#ad4-v3-printer-page #ad4-manager .ad4-diagnostic-control>.ad4-diagnostic-explain{
+ position:absolute;right:5px;top:6px;min-width:32px!important;width:32px;
+ min-height:32px!important;height:32px;padding:0!important;border-radius:8px;
+ background:var(--v3-card)!important;border:1px solid var(--printer-border)!important;
+ color:var(--printer-accent)!important;font-size:15px!important;font-weight:800
+}
+#ad4-v3-printer-page #ad4-manager .ad4-diagnostic-control>.ad4-diagnostic-explain[aria-expanded=true]{
+ border-color:var(--printer-accent)!important;background:rgba(34,197,94,.12)!important
+}
+#ad4-v3-printer-page #ad4-manager .ad4-diagnostic-note{
+ display:block;min-width:0;padding:8px 10px;margin-top:5px;
+ border:1px solid var(--printer-border);border-left:2px solid var(--printer-accent);
+ border-radius:7px;background:var(--v3-card);color:var(--v3-muted);
+ font-size:11px;line-height:1.45;overflow-wrap:anywhere
+}
+#ad4-v3-printer-page #ad4-manager .ad4-diagnostic-note[hidden]{display:none!important}
 #ad4-v3-printer-page #ad4-manager [data-printer-panel=diagnostics] .ad4-tools button:focus-visible{
  outline:2px solid var(--printer-accent);outline-offset:2px
 }

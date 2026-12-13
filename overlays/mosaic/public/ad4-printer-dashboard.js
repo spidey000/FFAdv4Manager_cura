@@ -80,8 +80,8 @@
   add("diagnostics",advanced);
   const heading=tools.querySelector("h3");if(heading)heading.textContent="Upload & convert";
  }
- // Titles explain the effect before a diagnostic or connection action runs.
- // aria-description gives keyboard and assistive-technology users the same hint.
+ // Every action gets a separate help target. Native title tooltips are not
+ // exposed on touch screens, and disabled actions cannot receive keyboard focus.
  const diagnosticTips={
   "ad4-profile-use":"Select this saved network connection for future printer requests.",
   "ad4-profile-delete":"Delete this saved connection profile; does not change the printer.",
@@ -101,17 +101,55 @@
   "ad4-wait-start":"Start a non-motion wait for the chosen bed temperature or machine state.",
   "ad4-wait-stop":"Cancel the active server-side wait without changing printer state."
  };
- const diagnosticHelp=document.createElement("p");
- diagnosticHelp.className="ad4-help ad4-diagnostics-tip";
- diagnosticHelp.hidden=true;views.diagnostics.prepend(diagnosticHelp);
+ let activeHelp=null,pinnedHelp=false;
+ function hideHelp(){
+  if(!activeHelp)return;
+  activeHelp.note.hidden=true;activeHelp.trigger.setAttribute("aria-expanded","false");
+  activeHelp=null;pinnedHelp=false;
+ }
  for(const [id,tip] of Object.entries(diagnosticTips)){
   const action=$(id);if(!action)continue;
+  const wrapper=document.createElement("span");wrapper.className="ad4-diagnostic-control";
+  const trigger=document.createElement("button");trigger.type="button";
+  trigger.className="ad4-diagnostic-explain";trigger.textContent="?";
+  trigger.title=tip;trigger.setAttribute("aria-label","What does "+action.textContent.trim()+" do? "+tip);
+  trigger.setAttribute("aria-expanded","false");
+  const note=document.createElement("span");note.id="ad4-tip-"+id;
+  note.className="ad4-diagnostic-note";note.setAttribute("role","tooltip");
+  note.textContent=tip;note.hidden=true;
+  trigger.setAttribute("aria-controls",note.id);
   action.title=tip;action.setAttribute("aria-description",tip);
-  const show=()=>{diagnosticHelp.textContent=tip;diagnosticHelp.hidden=false};
+  action.before(wrapper);wrapper.append(action,trigger,note);
+  const show=()=>{
+   if(activeHelp?.note!==note)hideHelp();
+   note.hidden=false;trigger.setAttribute("aria-expanded","true");
+   activeHelp={note,trigger};
+  };
   action.addEventListener("focus",show);
-  action.addEventListener("click",show);
-  action.addEventListener("pointerenter",show);
+  action.addEventListener("pointerenter",event=>{if(event.pointerType==="mouse")show()});
+  action.addEventListener("pointerleave",event=>{
+   if(event.pointerType==="mouse"&&!pinnedHelp&&!wrapper.contains(document.activeElement))hideHelp()
+  });
+  trigger.addEventListener("pointerenter",event=>{if(event.pointerType==="mouse")show()});
+  trigger.addEventListener("pointerleave",event=>{
+   if(event.pointerType==="mouse"&&!pinnedHelp&&!wrapper.contains(document.activeElement))hideHelp()
+  });
+  wrapper.addEventListener("focusout",event=>{
+   if(!pinnedHelp&&!wrapper.contains(event.relatedTarget))hideHelp()
+  });
+  trigger.addEventListener("click",()=>{
+   if(activeHelp?.note===note&&pinnedHelp)hideHelp();
+   else{
+    show();pinnedHelp=true;
+    note.scrollIntoView({block:"nearest",behavior:"auto"});
+   }
+  });
  }
+ document.addEventListener("pointerdown",event=>{
+  if(activeHelp&&!activeHelp.trigger.closest(".ad4-diagnostic-control")?.contains(event.target))hideHelp();
+ });
+ document.addEventListener("keydown",event=>{if(event.key==="Escape")hideHelp()});
+ document.addEventListener("ad4:printer-view",event=>{if(event.detail?.view!=="diagnostics")hideHelp()});
  $("ad4-config-reset")?.classList.add("ad4-destructive");
  const live=section("live");
  if(live){
