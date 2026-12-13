@@ -789,6 +789,30 @@ with sync_playwright() as p:
                 # When present, Pages must still disable it.
                 if page.locator("#ad4-v3-print").count() and not page.locator("#ad4-v3-print").is_disabled():
                     failures.append("Public Pages exposed physical printing")
+                if width in (320,390):
+                    # Pure UI states: synthetic telemetry, never an actual printer request.
+                    page.evaluate('document.dispatchEvent(new CustomEvent("ad4:printer-state",{detail:{machine_status:"READY",progress_percent:80}}))')
+                    assert page.locator('#ad4-strip-percent').is_hidden(), "Idle progress must not show"
+                    page.evaluate('document.dispatchEvent(new CustomEvent("ad4:printer-state",{detail:{machine_status:"BUILDING_COMPLETED",progress_percent:100}}))')
+                    assert page.locator('#ad4-strip-percent').is_hidden(), "Completed is not an active print"
+                    page.evaluate('document.dispatchEvent(new CustomEvent("ad4:printer-state",{detail:{machine_status:"BUILDING_FROM_SD",progress_percent:42}}))')
+                    assert page.locator('#ad4-strip-percent').inner_text()=="42%"
+                    page.evaluate('document.dispatchEvent(new CustomEvent("ad4:printer-feedback",{detail:{phase:"success",message:"Print requested · awaiting printer status"}}))')
+                    assert page.locator('#ad4-strip-feedback').is_visible()
+                    page.evaluate('document.dispatchEvent(new CustomEvent("ad4:printer-state",{detail:{machine_status:"BUILDING_FROM_SD",progress_percent:42}}))')
+                    assert page.locator('#ad4-strip-feedback').is_hidden(), "Confirmed printing must clear waiting message"
+                    page.evaluate('document.dispatchEvent(new CustomEvent("ad4:printer-state",{detail:{machine_status:"BUILDING_FROM_SD",progress_percent:42,stale:true}}))')
+                    assert page.locator('#ad4-strip-percent').is_hidden(), "Stale status must hide progress"
+                    page.evaluate('document.getElementById("slice-export-container").dataset.active="true"')
+                    page.locator('#ad4-v3-nav-slice').click()
+                    page.locator('#ad4-v3-slice-details').click()
+                    assert "Layer height" in page.locator('.ad4-slice-details').inner_text()
+                    assert "estimated" in page.locator('.ad4-slice-details').inner_text()
+                    page.locator('.ad4-slice-details > button').click()
+                    assert page.locator('#ad4-v3-print').is_disabled(), "Demo must not enable printing"
+                    assert not page.evaluate('document.documentElement.scrollWidth>innerWidth+1'), "Feedback bar caused overflow"
+                    page.screenshot(path=f'/tmp/ad4-print-feedback-{width}.png')
+                    page.evaluate('document.getElementById("slice-export-container").dataset.active="false"')
             except Exception as error:
                 failures.append(f"{width}: V3 navigation failed: {error}")
         if width==1280 and not startup_error:

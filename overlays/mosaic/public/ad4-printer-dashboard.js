@@ -240,8 +240,8 @@
    const backend=Boolean(state);
    const connected=Boolean(state?.status_available!==false&&state?.machine_status&&!/OFFLINE|DISCONNECT|UNAVAILABLE|ERROR|UNKNOWN|NOT CONNECTED/i.test(String(state.machine_status)));
    const raw=fmt(state?.machine_status);
-   const active=connected&&/BUILDING|PRINTING|PAUSED/i.test(raw);
-   const paused=connected&&/PAUSED/i.test(raw);
+   const active=connected&&/^(BUILDING|BUILDING_FROM_SD|PRINTING|PAUSED|PAUSED_FROM_SD)$/i.test(raw);
+   const paused=active&&/^PAUSED/i.test(raw);
    $("ad4-v3-printer-page-state").textContent=connected?"Connected":state?.connection_status==="partial"?"Partial response · status unavailable":backend?"Printer status unavailable":"Server unavailable";
    page.dataset.printerConnection=connected?"connected":backend?"unavailable":"error";
    $("ad4-printer-machine").textContent=raw;
