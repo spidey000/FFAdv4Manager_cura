@@ -201,7 +201,7 @@ starting M24; if the uploaded file cannot be parsed, it explicitly falls back
 to a uniform height, not the previous job's source.
 
 The live view renders estimated completed layers opaque and the current and
-remaining layers at 28% opacity using the same deposited-bead geometry. Z-based
+remaining layers in neutral grey at 28% opacity using the same deposited-bead geometry. Z-based
 layer estimates cannot establish progress within the current layer. If no stable
 layer estimate exists yet, the entire path remains translucent rather than
 asserting that any part is printed.

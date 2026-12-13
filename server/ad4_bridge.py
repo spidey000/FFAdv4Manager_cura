@@ -497,22 +497,22 @@ def printer_file_details(force=False):
     metadata = _read_file_metadata().get(_metadata_scope(), {})
     from server import current_job
     scope, _ = current_job.connection(sys.modules[__name__])
-    retained = current_job._index(sys.modules[__name__])
+    source_index = current_job._index(sys.modules[__name__])
     result = []
     for name in names:
         if not isinstance(name, str):
             continue
         basename = name.rsplit('/', 1)[-1]
         fields = metadata.get(basename, {})
-        source = retained.get(scope + ':' + basename)
+        source = source_index.get(scope + ':' + basename)
         digest = source.get('sha256', '') if isinstance(source, dict) else ''
         valid_digest = (isinstance(digest, str) and len(digest) == 64
                         and all(c in '0123456789abcdef' for c in digest))
         local = current_job.archive_root(sys.modules[__name__]) / digest if valid_digest else None
-        retained = (isinstance(source, dict) and source.get('remote_file') == name
-                    and local is not None and local.is_file() and not local.is_symlink())
-        too_large = retained and local.stat().st_size > current_job.MAX_STORED_VIEW_BYTES
-        viewable = retained and not too_large
+        has_retained_source = (isinstance(source, dict) and source.get('remote_file') == name
+                               and local is not None and local.is_file() and not local.is_symlink())
+        too_large = has_retained_source and local.stat().st_size > current_job.MAX_STORED_VIEW_BYTES
+        viewable = has_retained_source and not too_large
         reason = None
         if too_large:
             reason = 'Retained source exceeds the 70 MiB safe preview limit'
