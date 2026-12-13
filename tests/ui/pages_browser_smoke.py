@@ -86,6 +86,23 @@ with sync_playwright() as p:
                     "app.gui.slicer.exported_gcode.includes(';LAYER:')"
                 )
                 print("AUTOMATIC REAL 3DBENCHY G-CODE READY",flush=True)
+                if width==320:
+                    trigger='document.dispatchEvent(new CustomEvent("ad4:viewer-error",{detail:{code:"PRINT_TRANSFER_TEST",message:"Synthetic warning"}}))'
+                    page.evaluate(trigger)
+                    alert=page.locator('#ad4-viewer-error')
+                    assert alert.is_visible()
+                    dismiss=page.locator('#ad4-viewer-error-dismiss')
+                    assert dismiss.is_visible() and dismiss.bounding_box()['width']>=44
+                    dismiss.click()
+                    assert alert.is_hidden(), "Manual dismissal failed"
+                    page.evaluate(trigger)
+                    assert alert.is_hidden(), "Identical dismissed warning immediately returned"
+                    page.evaluate('document.dispatchEvent(new CustomEvent("ad4:viewer-recovered",{detail:{code:"PRINT_TRANSFER_FAILED"}}))')
+                    page.evaluate(trigger)
+                    assert alert.is_visible(), "Recovered warning cannot recur"
+                    page.wait_for_function('document.getElementById("ad4-viewer-error").hidden',timeout=9500)
+                    page.evaluate(trigger)
+                    assert alert.is_hidden(), "Expired warning immediately returned"
                 assert count>=1
                 assert page.locator("#ad4-dock-demo").count()==1
                 if width == 390:

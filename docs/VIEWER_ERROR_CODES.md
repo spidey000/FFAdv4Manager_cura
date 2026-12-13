@@ -7,7 +7,9 @@ and red text communicate a blocking or actionable error, not normal status.
 The panel uses **textContent** (never HTML) for imported filenames and server
 responses. Source priorities: invalid plate > import errors > slicing failure >
 printer transfer > G-code preview failure > backend availability > rejected
-action. Safety errors stay visible until resolved. **Imports, cloning and transformations
+action. Viewer warnings disappear after eight seconds or when dismissed with the X;
+repeated identical warnings remain muted until the condition changes or recovers.
+The underlying safety check does **not** disappear with the warning: **imports, cloning and transformations
 are always editable**, including models outside the bed or colliding with each
 other. Only **Slice and STL export** are disabled until the authoritative
 Three.js model-viewer passes validation. This lets users correct oversized

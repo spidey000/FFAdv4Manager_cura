@@ -105,7 +105,7 @@ test("sampled preview retains the real start and extrusion of a move after skipp
   // Padding triggers the production size threshold without unrelated moves.
   const layers = await parse(moves + ";" + " ".repeat(14 * 1024 * 1024));
   assert.equal(layers.samplingStride, 2);
-  assert.equal(layers[0].length, 3);
+  assert.equal(layers[0].length, 4);
   const last = layers[0].at(-1);
   assert.equal(last.type, "print");
   assert.deepEqual(last.from, {x: 6, y: 4, z: 0.2, w: 0});
@@ -121,7 +121,7 @@ test("first extrusion on a sampled layer survives; its origin includes unrecorde
   assert.equal(layer.at(-1).vector.x, 2);
 });
 
-test("overview keeps more bridge and wall moves than fill or travel", async () => {
+test("large G-code preserves every deposited wall, skin and bridge move; only travels may be sampled", async () => {
   const lines=[";LAYER:0", "G0 Z0.2", "M83"];
   let x=0;
   for(const type of ["WALL-OUTER", "FILL", "BRIDGE INFILL"]){
@@ -133,9 +133,12 @@ test("overview keeps more bridge and wall moves than fill or travel", async () =
   const [layer]=await parse(text);
   const count=fn=>layer.filter(fn).length;
   assert.equal(count(p=>p.type==="print"&&p.subtype==="BRIDGE INFILL"),24);
-  assert.equal(count(p=>p.type==="print"&&p.subtype==="WALL-OUTER"),12);
-  assert.equal(count(p=>p.type==="print"&&p.subtype==="FILL"),6);
+  assert.equal(count(p=>p.type==="print"&&p.subtype==="WALL-OUTER"),24);
+  assert.equal(count(p=>p.type==="print"&&p.subtype==="FILL"),24);
   assert.equal(count(p=>p.type==="travel"),5);
+  const wall=layer.filter(p=>p.subtype==="WALL-OUTER");
+  for(let i=1;i<wall.length;i++)assert.equal(wall[i].from.x,wall[i-1].vector.x,
+    "Dropping a wall segment creates a visible hole in the preview");
 });
 
 test("layer window recovers every real move and the modal state at its offset", async () => {

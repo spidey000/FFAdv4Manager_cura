@@ -1219,23 +1219,26 @@ body[data-ad4-screen=sliced][data-ad4-layer-panel=types] #viewer{
  #ad4-v3-auto-arrange{margin-top:2px!important}
 }
 
-/* Shared model / layer-viewer error banner. Persistent while the plate is
-   unsafe, never covered by the translucent toolpath or model canvas. */
+/* Errors briefly overlay the viewer; safety checks remain active after dismissal. */
 #viewer #ad4-viewer-error{
  position:absolute;z-index:72;left:max(9px,env(safe-area-inset-left));
  bottom:max(9px,env(safe-area-inset-bottom));
- width:max-content;max-width:min(440px,calc(100% - 18px));
- box-sizing:border-box;padding:10px 12px 10px 13px;
+ width:max-content;max-width:min(440px,calc(100% - 18px));min-height:54px;
+ box-sizing:border-box;padding:10px 56px 10px 13px;
  background:#ffe083;color:#982013;border:1px solid #eab53c;
  border-left:4px solid #b52919;border-radius:10px;
- box-shadow:0 6px 20px #0007;pointer-events:none;
+ box-shadow:0 6px 20px #0007;pointer-events:auto;
  white-space:normal;overflow-wrap:anywhere;
 }
 #viewer #ad4-viewer-error[hidden]{display:none!important}
 #viewer #ad4-viewer-error-heading{display:block;color:#81150c;font-size:12px;font-weight:800;line-height:1.3}
 #viewer #ad4-viewer-error-message{font-size:11px;line-height:1.4;margin:3px 0 0;color:#982013;font-weight:650}
+#viewer #ad4-viewer-error-dismiss{position:absolute;right:5px;top:50%;transform:translateY(-50%);
+ display:grid;place-items:center;min-width:44px;min-height:44px;padding:0;border:1px solid #ad6d36;
+ border-radius:8px;background:#fff2ba;color:#80341a;font-size:23px;cursor:pointer}
+#viewer #ad4-viewer-error-dismiss:focus-visible{outline:2px solid #37210a;outline-offset:2px}
 @media(max-width:390px){
- #viewer #ad4-viewer-error{max-width:calc(100% - 16px);padding:7px 9px}
+ #viewer #ad4-viewer-error{max-width:calc(100% - 16px);padding:7px 54px 7px 9px}
  #viewer #ad4-viewer-error-heading{font-size:11px}
  #viewer #ad4-viewer-error-message{font-size:10px}
 }

@@ -18,12 +18,16 @@ def test_shared_lower_left_error_hud_is_safe_and_accessible():
         '$("viewer")?.append(viewerError)',
         'textContent=first[1].message',
         'const priorities={plate:100',
+        'id="ad4-viewer-error-dismiss"',
+        'setTimeout(()=>removeViewerError(channel,true),8000)',
+        'dismissedViewerErrors.get(channel)===signature',
     ):
         assert marker in SHELL
     assert '#viewer #ad4-viewer-error{' in STYLES
     assert 'background:#ffe083;color:#982013' in STYLES
     assert 'left:max(9px,env(safe-area-inset-left))' in STYLES
     assert 'bottom:max(9px,env(safe-area-inset-bottom))' in STYLES
+    assert '#viewer #ad4-viewer-error-dismiss{' in STYLES
 
 
 def test_primary_slice_is_fail_closed_when_invalid_or_unavailable():
