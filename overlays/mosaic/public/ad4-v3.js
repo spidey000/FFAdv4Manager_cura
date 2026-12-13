@@ -11,7 +11,7 @@ const root = document.body;
  * The build system replaces REVISION_UI with the exact frontend checkout hash.
  * Neither a GitHub Pages preview nor a failed API request may invent a backend version.
  */
-const VERSION_UI = "0.2.24";
+const VERSION_UI = "0.2.25";
 const REVISION_UI = "__AD4_FRONTEND_REV__";
 const validRevision = value => /^[0-9a-f]{7,40}$/i.test(value || "");
 const versionStamp = document.createElement("div");
@@ -149,7 +149,7 @@ printerStrip.setAttribute("role","status");printerStrip.setAttribute("aria-live"
 printerStrip.innerHTML='<span class="ad4-printer-strip-dot" aria-hidden="true"></span>'+
  '<strong id="ad4-strip-state">Printer · checking…</strong>'+
  '<strong id="ad4-strip-percent" aria-live="off" hidden></strong>'+
- '<span id="ad4-strip-times" aria-live="off" hidden></span>'+
+ '<span id="ad4-strip-times" role="timer" aria-live="off" hidden></span>'+
  '<span id="ad4-strip-feedback" hidden></span>';
 root.append(printerStrip);
 let feedbackTimer;
@@ -157,14 +157,16 @@ function clearPrinterFeedback(){
  clearTimeout(feedbackTimer);
  const field=$("ad4-strip-feedback");field.hidden=true;field.textContent="";delete field.dataset.awaitingPrint;
 }
-function formatPrinterTime(measured,estimate){
+function printerSeconds(measured,estimate){
  const valid=seconds=>typeof seconds==="number"&&Number.isFinite(seconds)&&seconds>=0&&seconds<=30*86400;
- const estimated=!valid(measured);
- const seconds=estimated?estimate:measured;
- if(!valid(seconds))return "—";
- const whole=Math.round(seconds),hours=Math.floor(whole/3600),minutes=Math.floor(whole%3600/60);
- return (estimated?"≈":"")+(hours?hours+":"+String(minutes).padStart(2,"0"):
-  String(minutes).padStart(2,"0"))+":"+String(whole%60).padStart(2,"0");
+ if(valid(measured))return {seconds:measured,estimated:false};
+ return valid(estimate)?{seconds:estimate,estimated:true}:null;
+}
+function compactPrintTime(seconds){
+ const minutes=Math.floor(seconds/60);
+ if(!minutes&&seconds>0)return "<1m";
+ const hours=Math.floor(minutes/60),remainder=minutes%60;
+ return hours?hours+"h"+(remainder?remainder+"m":""):minutes+"m";
 }
 function updatePrinterStrip(state){
  const machine=String(state?.machine_status||"");
@@ -184,10 +186,20 @@ function updatePrinterStrip(state){
  if(percentField.textContent!==value)percentField.textContent=value;
  const times=$("ad4-strip-times");times.hidden=!active;
  if(active){
-  const label="Elapsed "+formatPrinterTime(state.elapsed_seconds,state.elapsed_seconds_estimate)+
-   " · Remaining "+formatPrinterTime(state.remaining_seconds,state.remaining_seconds_estimate);
+  const elapsed=printerSeconds(state.elapsed_seconds,state.elapsed_seconds_estimate);
+  const remaining=printerSeconds(state.remaining_seconds,state.remaining_seconds_estimate);
+  const elapsedText=elapsed?(elapsed.estimated?"≈":"")+compactPrintTime(elapsed.seconds):"—";
+  let totalText="—";
+  if(elapsed&&remaining&&elapsed.seconds+remaining.seconds<=30*86400){
+   totalText=(elapsed.estimated||remaining.estimated?"≈":"")+
+    compactPrintTime(elapsed.seconds+remaining.seconds);
+  }
+  const label=elapsedText+" of "+totalText;
   if(times.textContent!==label)times.textContent=label;
-  times.title="≈ marks estimates from the file and reported SD progress; — means not reported";
+  const explanation="Elapsed "+elapsedText+" of total "+totalText+
+   "; remaining "+(remaining?(remaining.estimated?"≈":"")+compactPrintTime(remaining.seconds):"unavailable")+
+   ". ≈ means estimated from file and reported SD progress.";
+  times.title=explanation;times.setAttribute("aria-label",explanation);
  }else if(times.textContent)times.textContent="";
  if(active&&$("ad4-strip-feedback").dataset.awaitingPrint==="true")clearPrinterFeedback();
 }
@@ -199,6 +211,8 @@ document.addEventListener("ad4:printer-feedback",event=>{
  field.title=field.textContent;field.hidden=false;
  field.dataset.awaitingPrint=phase==="success"&&/Print requested/.test(message||"")?"true":"false";
  field.setAttribute("role",phase==="error"?"alert":"status");
+ if(innerWidth<=600&&["printing","paused"].includes(printerStrip.dataset.state))
+  notify(field.textContent,phase==="pending"?0:phase==="error"?8500:4200);
  if(phase!=="pending"&&field.dataset.awaitingPrint!=="true")feedbackTimer=setTimeout(clearPrinterFeedback,8500);
 });
 updatePrinterStrip(null);
@@ -299,9 +313,9 @@ sceneCanvas?.addEventListener("webglcontextlost",event=>{
    "3D renderer unavailable");
 });
 sceneCanvas?.addEventListener("webglcontextrestored",()=>clearViewerError("layers"));
-function notify(message){
+function notify(message,duration=4200){
  $("ad4-v3-toast-message").textContent=message;note.hidden=false;clearTimeout(noteHandle);
- noteHandle=setTimeout(()=>note.hidden=true,4200);
+ if(duration>0)noteHandle=setTimeout(()=>note.hidden=true,duration);
 }
 document.addEventListener("ad4:plate-arranged",event=>{
  notify(event.detail?.count===1?"Model positioned safely":"Models arranged without collisions");

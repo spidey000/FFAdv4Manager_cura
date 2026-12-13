@@ -679,7 +679,7 @@ body:is([data-ad4-screen=print],[data-ad4-screen=filament]) #sidebar .section .s
 
 
 /* Compact edge-to-edge mobile editor: browser toolbar is already the header. */
-:root{--v3-head:0px;--ad4-nav-height:65px;--v3-tabs:115px;--v3-bottom:64px;--v3-actions:62px}
+:root{--v3-head:0px;--ad4-nav-height:65px;--v3-tabs:99px;--v3-bottom:64px;--v3-actions:62px}
 #ad4-v3-header{display:none!important}
 #ad4-v3-top{top:calc(var(--v3-tabs) - var(--ad4-nav-height))!important;height:var(--ad4-nav-height)!important;grid-template-columns:repeat(5,minmax(0,1fr));border:0!important}
 #tab-strip{height:0!important;min-height:0!important;flex-basis:0!important}
@@ -739,12 +739,12 @@ body[data-ad4-screen=filament] #sidebar-container{
  top:var(--v3-tabs)!important
 }
 @media(max-width:767px){
- :root{--v3-head:0px;--ad4-nav-height:63px;--v3-tabs:113px;--v3-bottom:64px;--v3-actions:60px}
+ :root{--v3-head:0px;--ad4-nav-height:63px;--v3-tabs:97px;--v3-bottom:64px;--v3-actions:60px}
  #ad4-v3-top{padding:2px 4px!important}
  #viewer{height:calc(100dvh - var(--v3-tabs) - var(--v3-actions) - var(--v3-bottom))!important}
 }
 @media(max-height:620px){
- :root{--v3-bottom:56px;--v3-actions:54px;--ad4-nav-height:56px;--v3-tabs:106px}
+ :root{--v3-bottom:56px;--v3-actions:54px;--ad4-nav-height:56px;--v3-tabs:90px}
  #ad4-viewer-transform{top:5px;gap:2px}
  #ad4-viewer-transform .ad4-v3-icon-button{min-height:42px}
 }
@@ -2388,19 +2388,20 @@ body[data-ad4-screen=printer] #ad4-v3-printer-page{
 /* Instrument strip: always in view, but never invent progress during upload. */
 #ad4-printer-strip{position:fixed;z-index:74;top:0;left:0;right:0;
  height:calc(var(--v3-tabs) - var(--ad4-nav-height));box-sizing:border-box;
- display:grid;grid-template-columns:7px minmax(0,1fr) auto;grid-template-rows:repeat(3,14px);
- align-content:center;column-gap:7px;min-width:0;padding:2px max(12px,env(safe-area-inset-left));
+ display:flex;align-items:center;gap:7px;min-width:0;overflow:hidden;white-space:nowrap;
+ padding:0 max(12px,env(safe-area-inset-left));
  background:#131b18;color:#b8c9bd;border-bottom:1px solid #314238;font-size:11px;line-height:1.2}
-#ad4-printer-strip .ad4-printer-strip-dot{grid-column:1;grid-row:1;align-self:center;width:7px;height:7px;border-radius:50%;background:#7c9485}
+#ad4-printer-strip .ad4-printer-strip-dot{flex:none;width:7px;height:7px;border-radius:50%;background:#7c9485}
 #ad4-printer-strip[data-state=printing] .ad4-printer-strip-dot{background:#2dec79;box-shadow:0 0 0 3px #2dec7922}
 #ad4-printer-strip[data-state=paused] .ad4-printer-strip-dot{background:#edb86a}
-#ad4-strip-state{grid-column:2;grid-row:1;min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:11px;color:#e3eee6;white-space:nowrap}
-#ad4-strip-percent{grid-column:3;grid-row:1;color:#2dec79;font-size:12px;font-variant-numeric:tabular-nums}
-#ad4-strip-times{grid-column:2/-1;grid-row:2;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;font-variant-numeric:tabular-nums;color:#cbdad0}
-#ad4-strip-feedback{grid-column:2/-1;grid-row:3;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#c6dfcc}
+#ad4-strip-state{order:1;flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:11px;color:#e3eee6}
+#ad4-strip-feedback{order:2;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;color:#c6dfcc}
 #ad4-strip-feedback[role=alert]{color:#ffb5a5}
+#ad4-strip-times{order:3;flex:none;margin-left:auto;max-width:46%;overflow:hidden;text-overflow:ellipsis;font-size:11px;font-variant-numeric:tabular-nums;color:#cbdad0}
+#ad4-strip-percent{order:4;flex:none;color:#2dec79;font-size:12px;font-variant-numeric:tabular-nums}
 #ad4-strip-feedback[hidden],#ad4-strip-percent[hidden],#ad4-strip-times[hidden]{display:none!important}
-@media(max-width:370px){#ad4-printer-strip{column-gap:5px;padding-inline:8px}#ad4-strip-state{font-size:10px}}
+@media(max-width:600px){#ad4-printer-strip:is([data-state=printing],[data-state=paused]) #ad4-strip-feedback{display:none!important}}
+@media(max-width:370px){#ad4-printer-strip{gap:5px;padding-inline:8px}#ad4-strip-state{font-size:10px}}
 
 .ad4-slice-details{box-sizing:border-box;width:min(510px,calc(100vw - 20px));max-height:min(88dvh,780px);
  overflow:auto;padding:20px;background:#141d19;color:#ebf6ee;border:1px solid #4d7157;

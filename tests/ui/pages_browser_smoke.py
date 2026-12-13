@@ -797,6 +797,7 @@ with sync_playwright() as p:
                       return {top:strip.top,overlap:strip.bottom-nav.top};
                     }''')
                     assert abs(layout['top'])<1 and layout['overlap']<=1, f"Printer status is not first: {layout}"
+                    assert page.locator('#ad4-printer-strip').evaluate('(e)=>e.scrollHeight<=e.clientHeight+1'), "Banner wraps vertically"
                     page.evaluate('document.dispatchEvent(new CustomEvent("ad4:printer-state",{detail:{machine_status:"READY",progress_percent:80,elapsed_seconds:60}}))')
                     assert page.locator('#ad4-strip-percent').is_hidden(), "Idle progress must not show"
                     assert page.locator('#ad4-strip-times').is_hidden(), "Idle time must not show"
@@ -805,11 +806,24 @@ with sync_playwright() as p:
                     assert page.locator('#ad4-strip-times').is_hidden(), "Completed has no active timers"
                     page.evaluate('document.dispatchEvent(new CustomEvent("ad4:printer-state",{detail:{machine_status:"BUILDING_FROM_SD",progress_percent:42,elapsed_seconds:3661,remaining_seconds:89}}))')
                     assert page.locator('#ad4-strip-percent').inner_text()=="42%"
-                    assert page.locator('#ad4-strip-times').inner_text()=="Elapsed 1:01:01 · Remaining 01:29"
-                    page.evaluate('document.dispatchEvent(new CustomEvent("ad4:printer-state",{detail:{machine_status:"BUILDING_FROM_SD",progress_percent:42,elapsed_seconds_estimate:730,remaining_seconds_estimate:1810}}))')
-                    assert page.locator('#ad4-strip-times').inner_text()=="Elapsed ≈12:10 · Remaining ≈30:10"
+                    assert page.locator('#ad4-strip-times').inner_text()=="1h1m of 1h2m"
+                    assert "remaining 1m" in page.locator('#ad4-strip-times').get_attribute('aria-label')
+                    page.evaluate('document.dispatchEvent(new CustomEvent("ad4:printer-state",{detail:{machine_status:"BUILDING_FROM_SD",progress_percent:42,elapsed_seconds_estimate:840,remaining_seconds_estimate:40800}}))')
+                    assert page.locator('#ad4-strip-times').inner_text()=="≈14m of ≈11h34m"
+                    page.evaluate('document.dispatchEvent(new CustomEvent("ad4:printer-state",{detail:{machine_status:"BUILDING_FROM_SD",progress_percent:42,elapsed_seconds:840,remaining_seconds_estimate:40800}}))')
+                    assert page.locator('#ad4-strip-times').inner_text()=="14m of ≈11h34m"
+                    page.evaluate('document.dispatchEvent(new CustomEvent("ad4:printer-state",{detail:{machine_status:"BUILDING_FROM_SD",progress_percent:42,remaining_seconds:120}}))')
+                    assert page.locator('#ad4-strip-times').inner_text()=="— of —"
+                    assert page.locator('#ad4-printer-strip').evaluate('(e)=>e.scrollHeight<=e.clientHeight+1'), "Printing wrapped banner"
+                    page.evaluate('document.getElementById("ad4-printer-strip").dataset.state="printing"')
+                    page.evaluate('document.dispatchEvent(new CustomEvent("ad4:printer-feedback",{detail:{phase:"error",message:"Transfer failed · printer unavailable"}}))')
+                    assert page.locator('#ad4-strip-feedback').is_hidden(), "Mobile feedback must not crowd telemetry"
+                    assert "Transfer failed" in page.locator('#ad4-v3-toast').inner_text(), "Error feedback lost on mobile"
+                    page.locator('#ad4-v3-toast button').click()
                     page.evaluate('document.dispatchEvent(new CustomEvent("ad4:printer-feedback",{detail:{phase:"success",message:"Print requested · awaiting printer status"}}))')
-                    assert page.locator('#ad4-strip-feedback').is_visible()
+                    assert page.locator('#ad4-strip-feedback').is_hidden()
+                    assert "Print requested" in page.locator('#ad4-v3-toast').inner_text()
+                    page.locator('#ad4-v3-toast button').click()
                     page.evaluate('document.dispatchEvent(new CustomEvent("ad4:printer-state",{detail:{machine_status:"BUILDING_FROM_SD",progress_percent:42}}))')
                     assert page.locator('#ad4-strip-feedback').is_hidden(), "Confirmed printing must clear waiting message"
                     page.evaluate('document.dispatchEvent(new CustomEvent("ad4:printer-state",{detail:{machine_status:"BUILDING_FROM_SD",progress_percent:42,stale:true}}))')
@@ -828,7 +842,8 @@ with sync_playwright() as p:
                     assert "estimated" in page.locator('.ad4-slice-details').inner_text()
                     page.locator('.ad4-slice-details > button').click()
                     assert page.locator('#ad4-v3-print').is_disabled(), "Demo must not enable printing"
-                    page.evaluate('document.dispatchEvent(new CustomEvent("ad4:printer-state",{detail:{machine_status:"BUILDING_FROM_SD",progress_percent:42,elapsed_seconds_estimate:730,remaining_seconds_estimate:1810}}))')
+                    page.evaluate('document.dispatchEvent(new CustomEvent("ad4:printer-state",{detail:{machine_status:"BUILDING_FROM_SD",progress_percent:42,elapsed_seconds_estimate:840,remaining_seconds_estimate:40800}}))')
+                    assert page.locator('#ad4-printer-strip').evaluate('(e)=>e.scrollHeight<=e.clientHeight+1'), "Banner wrapped on sliced screen"
                     assert not page.evaluate('document.documentElement.scrollWidth>innerWidth+1'), "Feedback bar caused overflow"
                     page.screenshot(path=f'/tmp/ad4-pages-feedback-{width}.png')
                     page.evaluate('document.getElementById("slice-export-container").dataset.active="false"')
