@@ -2398,10 +2398,10 @@ body[data-ad4-screen=printer] #ad4-v3-printer-page{
 #ad4-printer-strip[data-state=printing] .ad4-printer-strip-dot{background:#2dec79;box-shadow:0 0 0 3px #2dec7922}
 #ad4-printer-strip[data-state=paused] .ad4-printer-strip-dot{background:#edb86a}
 #ad4-strip-state{order:1;flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:11px;color:#e3eee6}
-#ad4-strip-feedback{order:2;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;color:#c6dfcc}
+#ad4-strip-percent{order:2;flex:none;color:#2dec79;font-size:12px;font-variant-numeric:tabular-nums}
+#ad4-strip-feedback{order:3;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;color:#c6dfcc}
 #ad4-strip-feedback[role=alert]{color:#ffb5a5}
-#ad4-strip-times{order:3;flex:none;margin-left:auto;max-width:46%;overflow:hidden;text-overflow:ellipsis;font-size:11px;font-variant-numeric:tabular-nums;color:#cbdad0}
-#ad4-strip-percent{order:4;flex:none;color:#2dec79;font-size:12px;font-variant-numeric:tabular-nums}
+#ad4-strip-times{order:4;flex:none;margin-left:auto;max-width:46%;overflow:hidden;text-overflow:ellipsis;font-size:11px;font-variant-numeric:tabular-nums;color:#cbdad0}
 #ad4-strip-feedback[hidden],#ad4-strip-percent[hidden],#ad4-strip-times[hidden]{display:none!important}
 @media(max-width:600px){#ad4-printer-strip:is([data-state=printing],[data-state=paused]) #ad4-strip-feedback{display:none!important}}
 @media(max-width:370px){#ad4-printer-strip{gap:5px;padding-inline:8px}#ad4-strip-state{font-size:10px}}
