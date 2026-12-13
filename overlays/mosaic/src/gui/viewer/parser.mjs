@@ -5,8 +5,6 @@
 const PARAM = /(?:^|\s)([XYZEF])\s*(-?(?:\d+(?:\.\d*)?|\.\d+))/gi;
 const YIELD_EVERY = 6000;
 
-const FILL = /^(?:FILL|SKIN|.*\bINFILL|GAP FILL|IRONING)$/i;
-const BRIDGE = /BRIDGE|OVERHANG/i;
 const DETAIL_LIMIT = 32000;
 export const MAX_DETAIL_LAYERS = 12;
 
@@ -32,8 +30,7 @@ async function scan(gcode, stride, initial = {}, limit = gcode.length) {
   let {x=0, y=0, z=0, e=0, subtype="OTHER", absoluteXYZ=true, absoluteE=true} = initial;
   let cursor = initial.offset ?? 0, lineNumber = 0, moves = 0;
   let start = null;
-  const counts = [0, 0, 0, 0];
-  const steps = [stride * 3, Math.ceil(stride / 2), stride * 2, stride];
+  let travelCount = 0;
   function mark(offset) {
     if (layers.index) start = {offset, x, y, z, e, subtype, absoluteXYZ, absoluteE, firstMove: moves};
   }
@@ -86,16 +83,10 @@ async function scan(gcode, stride, initial = {}, limit = gcode.length) {
       if (op !== "G92" && moved) {
         const print = hasExtrusion && e > lastE + 1e-7;
         moves++;
-        let keep = true;
-        if (stride > 1) {
-          // Travels and fill give way to the shell; thin bridges are sampled least.
-          let kind = 0;
-          if (print) {
-            if (BRIDGE.test(subtype)) kind = 1;
-            else kind = FILL.test(subtype) ? 2 : 3;
-          }
-          keep = counts[kind]++ % steps[kind] === 0;
-        }
+        // Never skip deposited plastic: thinning even alternating wall moves
+        // creates false gaps around holes in large sliced models. Travels are
+        // non-extruding and hidden by default, so only those may be sampled.
+        const keep = print || stride === 1 || travelCount++ % (stride * 3) === 0;
         if (keep || layer.length === 0 || (print && !hasPrint)) {
           // Sample whole moves, never connect points across skipped commands.
           const previous = layer.at(-1)?.vector;

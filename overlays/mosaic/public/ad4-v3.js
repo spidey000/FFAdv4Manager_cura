@@ -11,7 +11,7 @@ const root = document.body;
  * The build system replaces REVISION_UI with the exact frontend checkout hash.
  * Neither a GitHub Pages preview nor a failed API request may invent a backend version.
  */
-const VERSION_UI = "0.2.25";
+const VERSION_UI = "0.2.26";
 const REVISION_UI = "__AD4_FRONTEND_REV__";
 const validRevision = value => /^[0-9a-f]{7,40}$/i.test(value || "");
 const versionStamp = document.createElement("div");
@@ -233,26 +233,44 @@ viewerError.hidden=true;
 viewerError.setAttribute("role","alert");
 viewerError.setAttribute("aria-live","assertive");
 viewerError.innerHTML='<strong id="ad4-viewer-error-heading">Cannot slice</strong>'+
- '<p id="ad4-viewer-error-message"></p>';
+ '<p id="ad4-viewer-error-message"></p>'+
+ '<button type="button" id="ad4-viewer-error-dismiss" aria-label="Dismiss viewer error">×</button>';
 $("viewer")?.append(viewerError);
-const viewerErrors=new Map();
+const viewerErrors=new Map(),viewerErrorTimers=new Map(),dismissedViewerErrors=new Map();
 const priorities={plate:100,model:80,slicer:70,transfer:65,layers:60,engine:50,operation:40};
-let plateErrorSignature="";
+let plateErrorSignature="",shownViewerChannel=null;
 function renderViewerError(){
  const candidates=[...viewerErrors.entries()]
   .sort((a,b)=>(priorities[b[0]]||0)-(priorities[a[0]]||0));
  const first=candidates[0];
+ shownViewerChannel=first?.[0]||null;
  if(!first){viewerError.hidden=true;return}
  viewerError.hidden=false;
  $("ad4-viewer-error-heading").textContent=first[1].heading;
  $("ad4-viewer-error-message").textContent=first[1].message;
  viewerError.dataset.errorCode=first[1].code;
 }
-function showViewerError(channel,code,message,heading="Editor error"){
- viewerErrors.set(channel,{code,heading,message:String(message||"Unknown error").slice(0,400)});
+function removeViewerError(channel,dismissed=false){
+ const entry=viewerErrors.get(channel);
+ clearTimeout(viewerErrorTimers.get(channel));viewerErrorTimers.delete(channel);
+ viewerErrors.delete(channel);
+ if(dismissed&&entry)dismissedViewerErrors.set(channel,entry.signature);
+ else dismissedViewerErrors.delete(channel);
  renderViewerError();
 }
-function clearViewerError(channel){viewerErrors.delete(channel);renderViewerError()}
+function showViewerError(channel,code,message,heading="Editor error"){
+ const text=String(message||"Unknown error").slice(0,400);
+ const signature=code+"|"+heading+"|"+text;
+ if(dismissedViewerErrors.get(channel)===signature||viewerErrors.get(channel)?.signature===signature)return;
+ clearTimeout(viewerErrorTimers.get(channel));
+ viewerErrors.set(channel,{code,heading,message:text,signature});
+ viewerErrorTimers.set(channel,setTimeout(()=>removeViewerError(channel,true),8000));
+ renderViewerError();
+}
+function clearViewerError(channel){removeViewerError(channel)}
+$("ad4-viewer-error-dismiss").addEventListener("click",()=>{
+ if(shownViewerChannel)removeViewerError(shownViewerChannel,true);
+});
 function currentPlateStatus(){
  const plate=globalThis.app?.gui?.model_viewer;
  if(!plate || modelCount()===0)return null;
@@ -521,8 +539,8 @@ function syncMoveScrub(force=false){
   lastMoveLayer=activeLayer;lastMoveTotal=total;lastMoveDetail=detailed;
   const sampled=globalThis.AD4GcodePreviewStats?.simplified===true&&!detailed;
   const label=$("ad4-v3-move-label");
-  label.textContent=detailed?"Move (detailed layers)":sampled?"Move (sampled preview)":"Move";
-  label.title=sampled?"Some moves are hidden to keep the preview responsive. Narrow the layer range for detail.":"";
+  label.textContent=detailed?"Move (detailed layers)":sampled?"Move (travel sampled)":"Move";
+  label.title=sampled?"All extrusion moves are shown. Some non-extruding travel moves are hidden; narrow the layer range for complete travels.":"";
   movePosition.max=String(Math.max(1,total));
   movePosition.value=String(Math.max(1,total));
   movePosition.disabled=total===0;
