@@ -121,7 +121,7 @@ cached observations; explicit Refresh bypasses browser and file-list caches.
 | Header printer status | Every 30 seconds while visible and Printer is closed |
 | Printer status | Every 10 seconds while open; 30 seconds when unavailable |
 | Initial background sample | A short follow-up while `refreshing` is true |
-| Live status/position | Every 3 seconds only after Start toolpath; slower when idle or failing |
+| Live status/position | Every 3 seconds while Toolpath is enabled on the visible Printer overview; slower when idle or failing |
 | Printer files | Opening Files, explicit refresh, or a completed upload while Files is visible |
 | Gallery | Opening Timelapses, explicit refresh, deletion, or recording completion |
 | Profiles | Opening Diagnostics or after editing a connection |
@@ -130,9 +130,10 @@ cached observations; explicit Refresh bypasses browser and file-list caches.
 | Backend version | Initially and on a later return to the tab, not periodically |
 | Slice progress | At most once a second while slicing and visible |
 
-Closed panels and hidden tabs stop automatic reads. Explicit browser desktop
-alerts retain their requested monitoring. Camera-only viewing does not start
-M114/toolpath sampling. Status included in live tracking also updates the header
+Closed panels and hidden tabs stop automatic reads. Entering the Printer overview
+enables both read-only camera and toolpath by default; their independent switches
+can stop either stream. Explicit browser desktop alerts retain their requested
+monitoring. Camera-only viewing does not start M114/toolpath sampling. Status included in live tracking also updates the header
 and dashboard, so they do not run additional status pollers. M114 is skipped
 when no active job exists or a status read is already in progress.
 
@@ -169,12 +170,16 @@ hardware check; the static Pages preview cannot verify them.
 
 ## Current print, live layers and camera
 
-Open **Printer → Current file → View current print** (or **Live print** inside
-the manager). This starts read-only status/M114 sampling and a second, independent
-Three.js scene next to the camera. Both remain side by side on mobile. The initial
-view looks from the bed's right wall (+X), with printer Z upright. Closing the
-manager or pressing Stop viewing closes the camera and releases the renderer.
-The existing editor model, slicing settings and exported G-code are not changed.
+Open **Printer**. The overview enables read-only toolpath status/M114 sampling
+and the camera by default, with separate switches above each preview. Both
+remain side by side on mobile. The 3D toolpath uses the same deposited-bead
+geometry and shader as the sliced-layer viewer, without omitting distant layers.
+The initial view looks from the bed's right wall (+X), with printer Z upright;
+small objects are framed to remain legible. Leaving the overview, hiding the tab
+or closing the manager stops automatic reads and closes the stream; switching
+off Toolpath releases its renderer without stopping the camera. An optional, configured printer-file download is **never automatic** on page
+entry; it requires pressing Fetch printer file. The existing editor model,
+slicing settings and exported G-code are not changed.
 
 The parser extracts deposited layer heights from G-code/GX, supports absolute and
 relative moves/extrusion, extrusion resets, FlashPrint A extrusion, and XY arcs.
@@ -190,10 +195,12 @@ use the exact uploaded G-code layer heights for automatic print sessions before
 starting M24; if the uploaded file cannot be parsed, it explicitly falls back
 to a uniform height, not the previous job's source.
 
-Large toolpaths use disclosed rendering sampling, retaining the complete layer
-height table. Non-planar jobs, more than one million lines/two million deposited
-segments, and non-XY arcs return an explicit preview limitation rather than
-inventing geometry. Source files are limited to 100 MB and retained in a bounded
+Printed segments are never sampled. A toolpath exceeding 320,000 deposited
+segments is not drawn at all: the full layer-height table remains available for
+estimation, and the preview reports its limit instead of fabricating gaps.
+Non-planar jobs, more than one million lines/two million deposited segments,
+and non-XY arcs return an explicit preview limitation rather than inventing
+geometry. Source files are limited to 100 MB and retained in a bounded
 20-entry/512 MiB server archive.
 
 ### File provenance and the AD4 download limitation

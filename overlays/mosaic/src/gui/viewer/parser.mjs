@@ -18,11 +18,14 @@ export async function parse(gcode) {
 export async function parseDetail(gcode, index, lo, hi) {
   if (hi - lo + 1 > MAX_DETAIL_LAYERS || !index?.[lo] || !index[hi]) return null;
   const first = index[lo], last = index[hi];
-  if (last.lastMove - first.firstMove > DETAIL_LIMIT) return null;
+  if (!Number.isSafeInteger(first.offset) || first.offset < 0 ||
+      !Number.isSafeInteger(last.end) || last.end > gcode.length ||
+      last.lastMove - first.firstMove > DETAIL_LIMIT) return null;
   return scan(gcode, 1, first, last.end);
 }
 
 async function scan(gcode, stride, initial = {}, limit = gcode.length) {
+  limit = Math.min(limit, gcode.length);
   const layers = [];
   layers.samplingStride = stride;
   layers.index = stride > 1 ? [] : null;
@@ -35,9 +38,13 @@ async function scan(gcode, stride, initial = {}, limit = gcode.length) {
     if (layers.index) start = {offset, x, y, z, e, subtype, absoluteXYZ, absoluteE, firstMove: moves};
   }
   function finish(end) {
-    if (!layer.length) return;
-    layers.push(layer);
-    if (start) layers.index.push({...start, end, lastMove: moves});
+    // A preamble (or a marker-only group) containing only travels is not a
+    // deposited layer. Otherwise its phantom slider step desynchronizes live
+    // physical layer estimates from the sliced preview.
+    if (hasPrint) {
+      layers.push(layer);
+      if (start) layers.index.push({...start, end, lastMove: moves});
+    }
     layer = [];
   }
   mark(cursor);

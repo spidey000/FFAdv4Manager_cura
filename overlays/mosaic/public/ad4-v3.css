@@ -2216,7 +2216,7 @@ body[data-ad4-screen=printer] #ad4-v3-printer-page{
  color:var(--v3-muted);font-size:11px!important
 }
 #ad4-v3-printer-page #ad4-manager #ad4-live-job .ad4-monitor-controls{
- display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:8px!important;
+ display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:8px!important;
  margin:0!important
 }
 #ad4-v3-printer-page #ad4-manager #ad4-live-job .ad4-monitor-controls button{
@@ -2289,7 +2289,7 @@ body[data-ad4-screen=printer] #ad4-v3-printer-page{
   height:94px!important
  }
  #ad4-v3-printer-page #ad4-manager #ad4-live-job .ad4-live-canvas:empty::after{
-  content:"Start toolpath to preview";display:grid;place-items:center;height:100%;
+  content:"Toolpath paused or unavailable";display:grid;place-items:center;height:100%;
   color:#b3c9bb;font-size:11px;text-align:center;padding:5px;box-sizing:border-box
  }
  #ad4-v3-printer-page #ad4-manager #ad4-live-job .ad4-monitor-metrics{
@@ -2340,27 +2340,18 @@ body[data-ad4-screen=printer] #ad4-v3-printer-page{
 }
 
 
+/* At 320–375px both switches stay in their header, not over the previews. */
 @media(max-width:375px){
- /* Reclaim one icon width instead of cutting "Live camera" to an ellipsis. */
- #ad4-v3-printer-page #ad4-manager #ad4-live-job #ad4-live-camera-expand>span:first-child{
+ #ad4-v3-printer-page #ad4-manager #ad4-live-job button.ad4-live-expand>span:first-child,
+ #ad4-v3-printer-page #ad4-manager #ad4-live-job button.ad4-live-expand>span:last-child{
   display:none!important
  }
-}
-
-
-/* At 320–375px, put the live switch over the viewer edge, keeping its
-   44px touch target and the full camera title. */
-@media(max-width:375px){
- #ad4-v3-printer-page #ad4-manager #ad4-live-job .ad4-live-visual-head{
-  position:relative
- }
- #ad4-v3-printer-page #ad4-manager #ad4-live-job #ad4-live-camera-expand>span:first-child{
-  display:inline-flex!important
+ #ad4-v3-printer-page #ad4-manager #ad4-live-job button.ad4-live-expand{
+  font-size:10px!important
  }
  #ad4-v3-printer-page #ad4-manager #ad4-live-job .ad4-live-visual-camera-switch{
-  position:absolute!important;top:49px;right:3px;z-index:5;
-  display:flex!important;min-width:44px!important;min-height:44px!important;
-  border-radius:10px;background:var(--v3-card)!important
+  position:static!important;min-width:44px!important;flex-basis:44px!important;
+  min-height:44px!important;background:transparent!important
  }
 }
 #ad4-v3-app .ad4-observability{gap:14px}

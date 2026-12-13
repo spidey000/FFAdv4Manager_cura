@@ -114,7 +114,8 @@ def snapshot(bridge, *, fresh=False, include_position=True):
             # Decorate locally, without a second printer read.
             status = bridge.with_estimated_print_times(status)
         try:
-            active = status.get('status_available') is not False and status.get('machine_status') in ('PRINTING', 'BUILDING', 'BUILDING_FROM_SD', 'PAUSED')
+            active = (status.get('status_available') is not False and not status.get('stale') and
+                      status.get('machine_status') in ('PRINTING', 'BUILDING', 'BUILDING_FROM_SD', 'PAUSED', 'PAUSED_FROM_SD'))
             position = _read(bridge, argv, 'position', '--json') if include_position and active and not fresh and not status.get('refreshing') else {}
         except (RuntimeError, OSError, ValueError, subprocess.TimeoutExpired):
             position = {}
@@ -124,7 +125,8 @@ def snapshot(bridge, *, fresh=False, include_position=True):
                 if k.upper() in ('X', 'Y', 'Z') and isinstance(v, (int, float)) and math.isfinite(v)}
     name = status.get('current_file') or ''
     machine = str(status.get('machine_status', '')).upper()
-    active = status.get('status_available') is not False and machine in ('PRINTING', 'BUILDING', 'BUILDING_FROM_SD', 'PAUSED')
+    active = (status.get('status_available') is not False and not status.get('stale') and
+              machine in ('PRINTING', 'BUILDING', 'BUILDING_FROM_SD', 'PAUSED', 'PAUSED_FROM_SD'))
     source = _index(bridge).get(scope + ':' + name.rsplit('/', 1)[-1]) if name else None
     result = {'status': status, 'position': position, 'active': active, 'source': source,
               'job_token': None, 'layer_current': None, 'layer_total': None,
@@ -134,6 +136,10 @@ def snapshot(bridge, *, fresh=False, include_position=True):
         result['download_supported'] = download_command() is not None
     except ValueError as error:
         result['download_error'] = str(error)
+    if not active:
+        result['source'] = None
+        result['source_error'] = 'No fresh, confirmed active print is available for live monitoring.'
+        return result
     if not source:
         result['source_error'] = 'No G-code source is available for this current file. Associate the exact file or configure a verified downloader.'
         return result
@@ -141,14 +147,17 @@ def snapshot(bridge, *, fresh=False, include_position=True):
     result['job_token'] = token
     try:
         toolpath = cached_toolpath(archive_root(bridge) / source['sha256'], source['sha256'], source['name'])
-        result['geometry_available'] = True
+        result['geometry_available'] = toolpath['preview_available']
+        if not result['geometry_available']:
+            result['source_error'] = ('Full toolpath exceeds the safe preview limit; '
+                                      'no printed segments were skipped. Layer estimates remain available.')
         result['layer_total'] = toolpath['layer_total']
         with LOCK:
             if scope not in TRACKERS:
                 TRACKERS[scope] = LayerTracker()
             tracker = TRACKERS[scope]
             result['layer_current'] = tracker.update(token, toolpath['layers'], position, active=active,
-                                                     printing=machine != 'PAUSED',
+                                                     printing=machine not in ('PAUSED', 'PAUSED_FROM_SD'),
                                                      progress=status.get('progress_percent'))
             TRACKERS.move_to_end(scope)
             while len(TRACKERS) > 8:
@@ -160,7 +169,7 @@ def snapshot(bridge, *, fresh=False, include_position=True):
 
 def known_layer_heights(bridge):
     state = snapshot(bridge, include_position=False)
-    if not state['geometry_available']:
+    if not state['source'] or state['layer_total'] is None:
         return None
     source = state['source']
     path = cached_toolpath(archive_root(bridge) / source['sha256'], source['sha256'], source['name'])

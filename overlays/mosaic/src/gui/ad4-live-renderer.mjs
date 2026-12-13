@@ -1,6 +1,11 @@
-/* Independent, read-only printer-job renderer. Never changes the editor scene. */
+/* Read-only live view using the SAME deposited-bead geometry as the layer viewer. */
 import * as THREE from "three";
 import {OrbitControls} from "three/examples/jsm/controls/OrbitControls.js";
+import {buildSegmentData} from "./viewer/ad4-three-slicer/core/toolpath_segments.mjs";
+import {ROLE} from "./viewer/ad4-three-slicer/core/toolpath_encoding.mjs";
+import {makeToolpath} from "./viewer/ad4-three-slicer/scene/toolpath_mesh.mjs";
+
+const LINE_WIDTH=0.42;
 
 export function createLiveRenderer(container){
  const scene=new THREE.Scene();scene.background=new THREE.Color(0x10181c);
@@ -13,43 +18,70 @@ export function createLiveRenderer(container){
  const plate=new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints([
   new THREE.Vector3(-110,0,-100),new THREE.Vector3(110,0,-100),new THREE.Vector3(110,0,100),new THREE.Vector3(-110,0,100)]),new THREE.LineBasicMaterial({color:0x79978c}));scene.add(plate);
  const nozzleGeometry=new THREE.ConeGeometry(4,12,18);
- // A cone normally points upward. Flip it so its red tip is exactly at M114 XYZ.
  nozzleGeometry.rotateZ(Math.PI);nozzleGeometry.translate(0,6,0);
  const marker=new THREE.Mesh(nozzleGeometry,new THREE.MeshBasicMaterial({color:0xff3344,depthTest:false,depthWrite:false}));
  marker.renderOrder=20;marker.visible=false;scene.add(marker);
- const paths=new THREE.Group();scene.add(paths);
- let layers=[],offsets=[],meshes=[],disposed=false,raf=null,center=new THREE.Vector3(0,30,0);
+ let toolpath=null,layerCount=0,disposed=false,raf=null,center=new THREE.Vector3(0,30,0),viewDistance=350;
  const render=()=>renderer.render(scene,camera);
- const reset=()=>{controls.target.copy(center);camera.position.copy(center).add(new THREE.Vector3(350,140,0));controls.update();render()};
+ const reset=()=>{controls.target.copy(center);camera.position.copy(center).add(new THREE.Vector3(viewDistance,viewDistance*.4,0));controls.update();render()};
  function resize(){const r=container.getBoundingClientRect();if(!r.width||!r.height)return;renderer.setSize(r.width,r.height,false);camera.aspect=r.width/r.height;camera.updateProjectionMatrix();render()}
  const observer=new ResizeObserver(resize);observer.observe(container);
- function clear(){for(const mesh of meshes){paths.remove(mesh);mesh.geometry.dispose();mesh.material.dispose()}meshes=[]}
+ function clear(){if(toolpath){scene.remove(toolpath.mesh);toolpath.dispose();toolpath=null}layerCount=0;marker.visible=false}
  function load(data){
-  clear();layers=data.layers;offsets=[];const coordinates=[];
-  for(const layer of layers){offsets.push(coordinates.length/3);for(let i=0;i<layer.segments.length;i+=3)coordinates.push(layer.segments[i],layer.segments[i+2],-layer.segments[i+1])}
-  offsets.push(coordinates.length/3);
-  const attribute=new THREE.Float32BufferAttribute(coordinates,3);
-  for(const [color,opacity] of [[0x5ad3ae,.48],[0xffd977,1],[0xa0b4bd,.12]]){
-   const geometry=new THREE.BufferGeometry();geometry.setAttribute("position",attribute);
-   const material=new THREE.LineBasicMaterial({color,transparent:true,opacity,depthWrite:false});
-   const mesh=new THREE.LineSegments(geometry,material);meshes.push(mesh);paths.add(mesh);
+  clear();
+  if(!data?.preview_available||!Array.isArray(data.layers)||!data.layers.length)
+   throw Error("No complete deposited toolpath available");
+  if(!Number.isSafeInteger(data.segment_count)||data.segment_count<1||data.segment_count>320000||
+     data.rendered_segment_count!==data.segment_count||data.layer_total!==data.layers.length)
+   throw Error("Incomplete or oversized deposited toolpath rejected");
+  let converted=0;
+  const layers=data.layers.map(layer=>{
+   const segments=layer.segments;
+   if(!Number.isFinite(layer.z)||!Array.isArray(segments)||segments.length%6)
+    throw Error("Invalid live toolpath segments");
+   const count=segments.length/6;
+   converted+=count;
+   if(converted>data.segment_count)throw Error("Live toolpath segment count mismatch");
+   const paths=new Float32Array(count*8),widths=new Float32Array(count);
+   widths.fill(LINE_WIDTH);
+   for(let s=0;s<count;s++){
+    const i=s*6,j=s*8;
+    for(let n=0;n<6;n++)if(!Number.isFinite(segments[i+n]))throw Error("Non-finite live toolpath coordinate");
+    for(let n=0;n<3;n++)paths[j+n]=segments[i+n];
+    paths[j+3]=ROLE.WALL;
+    for(let n=0;n<3;n++)paths[j+4+n]=segments[i+3+n];
+    paths[j+7]=ROLE.WALL;
+   }
+   return {z:layer.z,paths,widths};
+  });
+  if(converted!==data.segment_count)throw Error("Live toolpath segment count mismatch");
+  const geometry=buildSegmentData(layers,LINE_WIDTH);
+  if(geometry.hasNaN||geometry.nSeg!==data.segment_count)throw Error("Live toolpath geometry is incomplete");
+  const next=makeToolpath(THREE,geometry,{lod:false});
+  next.mesh.rotation.x=-Math.PI/2;scene.add(next.mesh);
+  toolpath=next;layerCount=layers.length;
+  const box=geometry.bbox;
+  if(box){
+   center.set((box.min[0]+box.max[0])/2,(box.min[2]+box.max[2])/2,-(box.min[1]+box.max[1])/2);
+   viewDistance=Math.max(55,1.8*Math.max(box.max[0]-box.min[0],box.max[1]-box.min[1],box.max[2]-box.min[2]));
   }
-  const height=layers.at(-1)?.z||.2;center.set(0,Math.min(100,height/2),0);reset();update({layer_current:null,position:{}});
+  reset();update({layer_current:null,position:{}});
  }
  function update(state){
-  const number=state.layer_current,valid=Number.isInteger(number)&&number>=1&&number<=layers.length;
-  const index=valid?number-1:0,last=offsets.at(-1)||0;
-  if(meshes.length){
-   meshes[0].geometry.setDrawRange(0,valid?offsets[index]:0);
-   meshes[1].geometry.setDrawRange(valid?offsets[index]:0,valid?offsets[index+1]-offsets[index]:0);
-   meshes[2].geometry.setDrawRange(valid?offsets[index+1]:0,valid?last-offsets[index+1]:last);
+  if(toolpath){
+   const number=state.layer_current;
+   const last=Number.isInteger(number)&&number>=1&&number<=layerCount?number-1:layerCount-1;
+   toolpath.setLayerRange(0,last);
   }
   const p=Object.fromEntries(Object.entries(state.position||{}).map(([k,v])=>[k.toUpperCase(),v]));
-  marker.visible=state.active!==false&&[p.X,p.Y,p.Z].every(Number.isFinite);
+  marker.visible=state.active===true&&!state.status?.stale&&[p.X,p.Y,p.Z].every(Number.isFinite);
   if(marker.visible)marker.position.set(p.X,p.Z,-p.Y);
   render();
  }
- function animate(){if(disposed)return;controls.update();raf=requestAnimationFrame(animate);render()}
+ function animate(){if(disposed)return;
+  if(!document.hidden&&container.isConnected&&container.getClientRects().length){controls.update();render()}
+  raf=requestAnimationFrame(animate);
+ }
  reset();resize();animate();
  return {load,update,reset,dispose(){disposed=true;cancelAnimationFrame(raf);observer.disconnect();controls.dispose();clear();
   grid.geometry.dispose();grid.material.dispose();plate.geometry.dispose();plate.material.dispose();marker.geometry.dispose();marker.material.dispose();renderer.dispose();renderer.domElement.remove()}};

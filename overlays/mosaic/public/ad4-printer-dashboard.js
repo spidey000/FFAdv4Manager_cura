@@ -84,14 +84,7 @@
  if(live){
   const printSummary=page.querySelector(".ad4-printer-current");
   if(printSummary)live.prepend(printSummary);
-  const start=$("ad4-live-consult");if(start)start.textContent="Start toolpath";
-  // Preserve the Lucide Eye element supplied by the Monitoring header.
-  const canvas=$("ad4-live-canvas");
-  if(canvas){
-   canvas.tabIndex=0;canvas.setAttribute("role","button");canvas.setAttribute("aria-label","Open live toolpath monitoring");
-   canvas.addEventListener("click",()=>{if(!demo)start?.click()});
-   canvas.addEventListener("keydown",e=>{if(e.target===canvas&&(e.key==="Enter"||e.key===" ")){e.preventDefault();if(!demo)start?.click()}});
-  }
+  // Both streams are controlled by their switches, never by the canvas itself.
   const actions=live.querySelector(".ad4-tools");
   if(actions){const heading=document.createElement("h4");heading.textContent="Visual controls";actions.before(heading)}
  }
@@ -192,14 +185,10 @@
  $("ad4-live-toolpath-expand")?.addEventListener("click",()=>expandMonitor("toolpath"));
  $("ad4-live-camera-expand")?.addEventListener("click",()=>expandMonitor("camera"));
  manager.addEventListener("close",closeMonitor);
- const activeView=()=>page.dataset.printerView||"overview";
  function navigate(view,{scroll=true}={}){
   if(!views[view])view="overview";
   closeMonitor();
   if(view==="overview")printerShell.open=false;
-  const previous=activeView();
-  // No background MJPEG or 3D polling after leaving a monitoring view.
-  if(previous==="overview"&&view!=="overview")$("ad4-live-stop")?.click();
   page.dataset.printerView=view;
   for(const [key,node] of Object.entries(views))node.hidden=key!==view;
   for(const link of page.querySelectorAll("[data-printer-go]")){

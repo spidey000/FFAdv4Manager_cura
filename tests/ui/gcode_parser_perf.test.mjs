@@ -121,6 +121,18 @@ test("first extrusion on a sampled layer survives; its origin includes unrecorde
   assert.equal(layer.at(-1).vector.x, 2);
 });
 
+test("travel-only preamble is not a physical layer or a live-monitor mismatch", async () => {
+  const code="G0 X20\n;LAYER:0\nM83\nG0 Z0.2\nG1 X21 E0.5\n";
+  const source=code+";"+" ".repeat(14*1024*1024);
+  const parsed=await parse(source);
+  assert.equal(parsed.length,1);
+  assert.equal(parsed.index.length,1);
+  assert.equal(getLayerStack(parsed)[0].top,0.2);
+  assert.equal(parsed[0].filter(move=>move.type==="print").length,1);
+  assert.equal((await parseDetail(source,parsed.index,0,0))[0].filter(move=>move.type==="print").length,1);
+  assert.equal(await parseDetail(code,parsed.index,0,0),null,"Stale offsets must not loop past EOF");
+});
+
 test("large G-code preserves every deposited wall, skin and bridge move; only travels may be sampled", async () => {
   const lines=[";LAYER:0", "G0 Z0.2", "M83"];
   let x=0;

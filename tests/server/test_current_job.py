@@ -58,14 +58,21 @@ def test_duplicate_markers_at_same_z_are_one_physical_layer():
     assert parsed['layer_total'] == 1
 
 
-def test_large_toolpaths_preserve_layer_count_and_disclose_render_sampling(monkeypatch):
+def test_live_toolpath_never_displays_sampled_walls(monkeypatch):
     monkeypatch.setattr(tracking, 'MAX_SEGMENTS', 10)
     code = 'M83\nG1 Z.2\n' + ''.join(f'G1 X{i} E1\n' for i in range(1, 40))
+    complete = tracking.parse_toolpath(('M83\nG1 Z.2\n' + ''.join(f'G1 X{i} E1\n' for i in range(1, 11))).encode(), 'part.gcode')
+    assert complete['preview_available'] is True
+    assert complete['rendered_segment_count'] == complete['segment_count'] == 10
+    assert len(complete['layers'][0]['segments']) == 60
     parsed = tracking.parse_toolpath(code.encode(), 'part.gcode')
-    assert parsed['simplified'] is True
+    assert parsed['preview_available'] is False
+    assert parsed['simplified'] is False
     assert parsed['segment_count'] == 39
-    assert parsed['rendered_segment_count'] <= 10
+    assert parsed['rendered_segment_count'] == 0
     assert parsed['layer_total'] == 1
+    assert parsed['layers'][0]['z'] == .2
+    assert parsed['layers'][0]['segments'] == []
 
 
 def test_layer_tracker_requires_separated_stable_observations_and_resets_job(monkeypatch):
@@ -156,6 +163,36 @@ def test_archived_copy_is_scoped_and_never_claims_remote_download(setup_job, mon
     assert state['layer_total'] == 3
     monkeypatch.setattr(bridge, 'SELECTED', {'host': '192.168.1.43', 'profile': None})
     assert jobs.snapshot(bridge)['source'] is None
+
+
+def test_stale_status_never_associates_an_old_file_with_a_live_print(setup_job, monkeypatch):
+    scope, _ = jobs.connection(bridge)
+    jobs.remember(bridge, scope, '/data/test.gx', GCODE, 'original.gcode')
+    setup_job['stale'] = True
+    state = jobs.snapshot(bridge, fresh=True)
+    assert state['active'] is False
+    assert state['source'] is None
+    assert state['job_token'] is None
+    assert state['geometry_available'] is False
+    monkeypatch.setattr(bridge, 'cached_status', lambda *args, **kwargs: dict(setup_job))
+    assert jobs.known_layer_heights(bridge) is None
+
+
+def test_oversized_live_preview_is_unavailable_without_losing_layer_heights(setup_job, monkeypatch):
+    from collections import OrderedDict
+    monkeypatch.setattr(tracking, 'MAX_SEGMENTS', 1)
+    monkeypatch.setattr(tracking, 'CACHE', OrderedDict())
+    scope, _ = jobs.connection(bridge)
+    jobs.remember(bridge, scope, '/data/test.gx', GCODE, 'original.gcode')
+    state = jobs.snapshot(bridge)
+    assert state['geometry_available'] is False
+    assert state['layer_total'] == 3
+    assert 'no printed segments were skipped' in state['source_error']
+    assert jobs.known_layer_heights(bridge) == [.3, .5, .8]
+    handler = Mock()
+    jobs.get(handler, '/api/printer/current-job/toolpath',
+             urlsplit('/?token=' + state['job_token']), bridge)
+    assert handler.json.call_args.args[0] == 422
 
 
 def test_download_without_transport_explicitly_returns_501(setup_job):
