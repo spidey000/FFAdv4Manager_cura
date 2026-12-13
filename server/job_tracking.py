@@ -17,7 +17,8 @@ from ffadv4manager.core.job_file import executable_gcode
 NUMBER = r'[-+]?(?:\d+(?:\.\d*)?|\.\d+)'
 WORD = re.compile(r'([A-Z])\s*(' + NUMBER + ')', re.I)
 MAX_LAYERS = 10000
-MAX_SEGMENTS = 120000
+# Never silently remove deposited segments: a partial wall looks like a real gap.
+MAX_SEGMENTS = 320000
 # Reject brief travel/Z-hop observations before committing a higher layer.
 STABLE_LAYER_SECONDS = 2.5
 CACHE = OrderedDict()
@@ -73,8 +74,8 @@ def parse_toolpath(payload, filename):
     current_marker = object()
     layers = []
     deposited = 0
-    stride = 1
     rendered = 0
+    preview_available = True
     # First collect real layer heights; z-hop travel is never a deposited layer.
     for line_number, raw in enumerate(code.splitlines(), 1):
         if line_number > 1000000:
@@ -150,14 +151,12 @@ def parse_toolpath(payload, filename):
             deposited += 1
             if deposited > 2000000:
                 raise ValueError('Toolpath exceeds two million deposited segments')
-            if rendered >= MAX_SEGMENTS:
-                stride *= 2
+            if preview_available and deposited > MAX_SEGMENTS:
+                preview_available = False
                 rendered = 0
                 for existing in layers:
-                    points = existing['segments']
-                    existing['segments'] = [v for i in range(0, len(points), 12) for v in points[i:i + 6]]
-                    rendered += len(existing['segments']) // 6
-            if deposited % stride == 0 or not layer['segments']:
+                    existing['segments'] = []
+            if preview_available:
                 layer['segments'].extend(round(v, 4) for point in (start, end) for v in point)
                 rendered += 1
     if not layers:
@@ -166,8 +165,8 @@ def parse_toolpath(payload, filename):
     if any(b < a - .025 for a, b in zip(heights, heights[1:])):
         raise ValueError('Non-planar/lowering layer order is not supported')
     return {'layers': layers, 'segment_count': deposited, 'layer_total': len(layers),
-            'rendered_segment_count': rendered, 'simplified': rendered < deposited,
-            'coordinate_system': 'printer_xyz', 'estimated': True}
+            'rendered_segment_count': rendered, 'preview_available': preview_available,
+            'simplified': False, 'coordinate_system': 'printer_xyz', 'estimated': True}
 
 
 def cached_toolpath(path, digest, name):
@@ -183,7 +182,9 @@ def cached_toolpath(path, digest, name):
     result = parse_toolpath(payload, name)
     with LOCK:
         CACHE[digest] = result
-        while len(CACHE) > 3:
+        # Complete 320k-segment paths are larger than the former sampled ones.
+        # Only the current source stays in memory; archived G-code remains on disk.
+        while len(CACHE) > 1:
             CACHE.popitem(last=False)
     return result
 

@@ -20,11 +20,12 @@ def run():
     source = {'kind': 'server_upload', 'sha256': 'a' * 64, 'remote_verified': False, 'name': 'part.gcode'}
     state = {'status': {'machine_status': 'BUILDING_FROM_SD', 'current_file': '/data/part.gx', 'progress_percent': 42},
              'position': {'X': 10, 'Y': 0, 'Z': .5}, 'active': True, 'source': source, 'job_token': 'fixture',
-             'layer_current': 2, 'layer_total': 3, 'layer_estimated': True, 'geometry_available': True, 'download_supported': False}
+             'layer_current': 2, 'layer_total': 3, 'layer_estimated': True, 'geometry_available': True, 'download_supported': True}
     geometry = {**parse_toolpath(CODE, 'part.gcode'), 'job_token': 'fixture', 'source': source}
     live_renderer_source = (ROOT / 'overlays/mosaic/src/gui/ad4-live-renderer.mjs').read_text()
     assert 'new THREE.ConeGeometry(4,12,18)' in live_renderer_source
     assert 'color:0xff3344,depthTest:false' in live_renderer_source
+    assert 'buildSegmentData' in live_renderer_source and 'makeToolpath' in live_renderer_source
     picture = io.BytesIO()
     Image.new('RGB', (320, 240), (33, 63, 51)).save(picture, 'JPEG')
     requests = []
@@ -49,14 +50,14 @@ def run():
     try:
         with sync_playwright() as p:
             browser = p.chromium.launch(headless=True, executable_path=os.environ.get("CHROME_BIN") or shutil.which("google-chrome") or shutil.which("chromium") or None, args=['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'])
-            for width in (390, 1280):
+            for width in (320, 390, 1280):
                 request_start = len(requests)
                 page = browser.new_page(viewport={'width': width, 'height': 1000})
                 errors = []
                 page.on('pageerror', lambda error: errors.append(str(error)))
                 page.route('**/api/printer/**', printer)
                 page.route('**/api/slice/engine', lambda route: route.fulfill(status=503, content_type='application/json', body='{"available":false}'))
-                page.goto('http://127.0.0.1:' + str(server.server_port), wait_until='networkidle')
+                page.goto('http://127.0.0.1:' + str(server.server_port), wait_until='domcontentloaded')
                 page.wait_for_function('globalThis.AD4LiveRenderer && globalThis.app?.gui?.slicer', timeout=30000)
                 original = page.evaluate('globalThis.app.gui.slicer.exported_gcode')
                 page.locator('#ad4-v3-top [data-route="printer"]').click()
@@ -65,16 +66,28 @@ def run():
                 assert page.locator("#ad4-printer-job-name").inner_text()=="/data/part.gx"
                 assert page.locator("#ad4-printer-progress-track").get_attribute("aria-valuenow")=="42"
                 assert page.locator("#ad4-live-camera-toggle").locator("xpath=ancestor::*[contains(@class,'ad4-live-visual-head')]").count()==1
-                page.wait_for_function('!document.querySelector("#ad4-live-consult").disabled', timeout=15000)
+                assert page.locator("#ad4-live-toolpath-toggle").locator("xpath=ancestor::*[contains(@class,'ad4-live-visual-head')]").count()==1
+                assert page.locator('#ad4-live-consult, #ad4-live-stop').count()==0
+                page.wait_for_function('document.querySelector("#ad4-live-canvas canvas") !== null && document.querySelector("#ad4-live-camera").naturalWidth > 0',timeout=15000)
+                assert page.locator('#ad4-live-toolpath-toggle').is_checked()
+                assert page.locator('#ad4-live-camera-toggle').is_checked()
+                for switch,viewer in (('ad4-live-toolpath-toggle','ad4-live-canvas'),('ad4-live-camera-toggle','ad4-live-camera')):
+                    header=page.locator('#'+switch).locator('xpath=ancestor::*[contains(@class,"ad4-live-visual-head")]').bounding_box()
+                    toggle=page.locator('#'+switch).bounding_box()
+                    visual=page.locator('#'+viewer).locator('xpath=ancestor::*[contains(@class,"ad4-live-visual")][1]').locator('.ad4-live-canvas, .ad4-live-camera-wrap').bounding_box()
+                    assert toggle['x']>=header['x']-1 and toggle['x']+toggle['width']<=header['x']+header['width']+1
+                    assert toggle['y']+toggle['height']<=visual['y']+1, f'{switch} overlaps its preview at {width}px'
                 assert not any(path.startswith('/files') or path in ('/profiles', '/timelapses', '/tools/telemetry') for path in requests[request_start:]), 'Overview must not fetch hidden resources'
-                tracked_before = requests.count('/current-job')
-                with page.expect_response('**/api/printer/camera/live'):
-                    page.locator('#ad4-live-camera-toggle').check()
-                page.wait_for_function('document.querySelector("#ad4-live-camera").naturalWidth > 0')
-                assert requests.count('/current-job') == tracked_before, 'Camera-only mode must not start position/toolpath polling'
+                page.locator('#ad4-live-toolpath-toggle').uncheck()
+                page.wait_for_function('document.querySelector("#ad4-live-canvas canvas") === null')
+                assert page.locator('#ad4-live-camera').get_attribute('src') is not None, 'Turning off toolpath must not stop camera'
                 page.locator('#ad4-live-camera-toggle').uncheck()
-                page.locator('#ad4-live-consult').click()
-                page.wait_for_function('document.querySelector("#ad4-live-canvas canvas") !== null', timeout=15000)
+                assert page.locator('#ad4-live-camera').get_attribute('src') is None
+                tracked_before=requests.count('/current-job')
+                page.wait_for_timeout(3300)
+                assert requests.count('/current-job')==tracked_before, 'Hidden toolpath still polls printer position'
+                page.locator('#ad4-live-toolpath-toggle').check()
+                page.wait_for_function('document.querySelector("#ad4-live-canvas canvas") !== null',timeout=15000)
                 assert not page.locator('#ad4-live-camera-toggle').is_checked()
                 assert page.locator('#ad4-live-camera').get_attribute('src') is None
                 with page.expect_response('**/api/printer/camera/live') as requested:
@@ -92,7 +105,8 @@ def run():
                 assert page.locator('#ad4-live-camera-toggle').is_checked()
                 page.wait_for_function('document.querySelector("#ad4-live-position").textContent.includes("2 / 3")')
                 assert page.locator('#ad4-live-source').inner_text().startswith('Source: retained copy')
-                assert page.locator('#ad4-live-fetch').is_disabled()
+                assert page.locator('#ad4-live-fetch').is_enabled()
+                assert not any('/current-job/fetch' in path for path in requests[request_start:]), 'Entering Printer must not automatically download from hardware'
                 box = page.locator('.ad4-live-pair').evaluate('(e)=>({width:e.clientWidth,overflow:e.scrollWidth,cols:getComputedStyle(e).gridTemplateColumns})')
                 assert box['overflow'] <= box['width'] + 1
                 assert len(box['cols'].split()) == 2, box
@@ -123,19 +137,32 @@ def run():
                 page.locator('#ad4-live-right').click()
                 assert page.evaluate('globalThis.app.gui.slicer.exported_gcode') == original
                 assert page.evaluate('document.body.dataset.ad4Screen') == 'printer'
+                image=Image.open(io.BytesIO(page.screenshot()))
+                bounds=page.locator('#ad4-live-canvas').bounding_box()
+                crop=image.crop((int(bounds['x']),int(bounds['y']),int(bounds['x']+bounds['width']),int(bounds['y']+bounds['height']))).convert('RGB')
+                orange=sum(r>130 and g>75 and r>g*1.4 and b<100 for r,g,b in crop.getdata())
+                assert orange>8, f'Shared bead renderer drew no deposited toolpath: {orange} pixels'
                 page.screenshot(path=f'/tmp/ad4-current-job-{width}.png')
+                page.locator('#ad4-printer-shell').click()
+                page.locator('[data-printer-go="files"]').click()
+                page.wait_for_function('document.querySelector("#ad4-live-canvas canvas") === null')
+                assert page.locator('#ad4-live-camera').get_attribute('src') is None
+                page.locator('[data-printer-go="overview"]').click()
+                page.wait_for_function('document.querySelector("#ad4-live-canvas canvas") !== null && document.querySelector("#ad4-live-camera").naturalWidth > 0',timeout=15000)
+                assert page.locator('#ad4-live-toolpath-toggle').is_checked() and page.locator('#ad4-live-camera-toggle').is_checked()
                 page.locator('#ad4-v3-top [data-route="preview"]').click()
                 page.wait_for_function('document.querySelector("#ad4-live-canvas canvas") === null')
                 assert page.locator('#ad4-live-camera').get_attribute('src') is None
                 assert not errors, errors
                 page.close()
+                print(f'Simulated live job verified at {width}px',flush=True)
             browser.close()
     finally:
         server.shutdown()
         server.server_close()
         thread.join(timeout=3)
     assert '/current-job' in requests
-    print('Actual bundled 3D live job and side-by-side camera passed at 390 and 1280 px; editor state unchanged')
+    print('Actual bundled 3D live job and side-by-side camera passed at 320, 390 and 1280 px; editor state unchanged')
 
 
 if __name__ == '__main__':

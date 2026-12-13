@@ -94,7 +94,8 @@ export async function buildGcodeLayers(parsedData,stack=getLayerStack(parsedData
   const data=buildSegmentData(layers,EXTRUSION_WIDTH_MM);
   if(data.hasNaN)throw Error("Invalid non-finite print geometry");
   if(data.nSeg!==types.length)throw Error("G-code category/segment synchronization failed");
-  const handle=makeToolpath(THREE,data);
+  // Preserve every deposited bead even at distant camera positions.
+  const handle=makeToolpath(THREE,data,{lod:false});
   // ThreeSlicer uses shader-expanded vertices (tpl, not "position"), so
   // Three.js cannot infer the model bounds from the template. Supply them.
   if(data.bbox){

@@ -36,7 +36,7 @@ export const VERTEX_DATA = (() => {
  * endpoints of segment s. Height, width, orientation and colour are constant along a segment, so they come
  * from the first of the pair; the joined heading is per endpoint, so it is packed from both.
  */
-export function makeToolpath(THREE, data) {
+export function makeToolpath(THREE, data, { lod = true } = {}) {
   const { nSeg, nV, position, hwa, travelPos, travelPrefix, layerCount, meta } = data
 
   const iStart = new Float32Array(nSeg * 3)
@@ -89,7 +89,7 @@ export function makeToolpath(THREE, data) {
   //  `mesh` to its scene has them too. They stay hidden until updateLod picks one; the full mesh then draws no
   //  instances (three.js skips a draw of 0 instances) rather than being hidden, which would hide its children.
   const baseTop = baseLayerTop(meta.vType, meta.vLayer)
-  const levels = LOD_LEVELS.map((k) => {
+  const levels = (lod ? LOD_LEVELS : []).map((k) => {
     const { source } = decimateLayers(s => iLayer[s], nSeg, k, baseTop)
     const n = source.length
     const lStart = new Float32Array(n * 3), lEnd = new Float32Array(n * 3), lHW = new Float32Array(n * 2)
@@ -134,7 +134,7 @@ export function makeToolpath(THREE, data) {
   /** Picks the level for this frame from how tall one layer is on screen at the plate's NEAREST point, so a plate
    *  the camera is close to anywhere stays detailed there. A cut layer range always draws full detail. */
   const updateLod = (camera, viewportPixels) => {
-    if (!fullRange || !localBox || !camera?.isPerspectiveCamera) { showLevel(1); return }
+    if (!lod || !fullRange || !localBox || !camera?.isPerspectiveCamera) { showLevel(1); return }
     worldBox.copy(localBox).applyMatrix4(mesh.matrixWorld)
     showLevel(chooseLevel(projectedPixels(layerHeight, worldBox.distanceToPoint(camera.position), camera.fov, viewportPixels)))
   }
