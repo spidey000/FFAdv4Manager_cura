@@ -9,6 +9,7 @@ let lastPrinterState=null, hardwareConnected=false, printerReady=false, activeJo
 const encode=encodeURIComponent;
 function say(msg,isError=false){
  status.textContent=msg;status.dataset.error=String(isError);
+ if(isError)emit("ad4:printer-feedback",{phase:"error",message:String(msg)});
  // Upload/print actions originate in the layer viewport as well as the
  // manager. Surface their failure where the user initiated the action.
  if(document.body?.dataset?.ad4Screen==="sliced"){
@@ -70,15 +71,21 @@ async function post(path,data){return api(path,{method:"POST",headers:{"Content-
 async function task(label,fn){
  if(busy)return;
  busy=true;setHardwareAvailability(hardwareConnected);say(label+"…");
+ emit("ad4:printer-feedback",{phase:"pending",message:label+"…"});
  try{
   const result=await fn();
-  say(result?.timelapse_error?"Print started; recording failed: "+result.timelapse_error:label+" completed",!!result?.timelapse_error);
+  const printRequested=label==="Sending and printing"||label==="Starting stored print";
+  const message=result?.timelapse_error?
+   "Request accepted · recording failed: "+result.timelapse_error:
+   printRequested?"Print requested · awaiting printer status":label+" completed";
+  say(message,!!result?.timelapse_error);
+  if(!result?.timelapse_error)emit("ad4:printer-feedback",{phase:"success",message});
   if(!document.hidden)await refresh().catch(()=>{});
   return result;
  }catch(e){say(e.message,true)}
  finally{busy=false;setHardwareAvailability(hardwareConnected);renderFiles()}
 }
-const isPrinting=s=>/BUILDING|PRINTING|PAUSED/i.test(s||"");
+const isPrinting=s=>/^(BUILDING|BUILDING_FROM_SD|PRINTING|PAUSED|PAUSED_FROM_SD)$/i.test(s||"");
 const printerIsAvailable=s=>Boolean(s?.status_available!==false&&s?.machine_status&&!/OFFLINE|DISCONNECT|UNAVAILABLE|ERROR|UNKNOWN|NOT CONNECTED/i.test(String(s.machine_status)));
 const printerCanStart=s=>printerIsAvailable(s)&&s?.ready_to_print!==false&&/^(READY|IDLE)$/i.test(String(s.machine_status));
 const printerStateLabel=s=>s?.connection_status==="partial"?"Partial response · status unavailable":
@@ -560,6 +567,26 @@ el("ad4-send-print").addEventListener("click",()=>upload(true));
 globalThis.AD4Printer={upload,refresh,loadVisibleData,api,post,task,confirmPrint,say,closeVideo,
  get busy(){return busy},get status(){return lastPrinterState},
  setFileSearch:()=>{page=0;renderFiles()}};
+// One status reader when the manager is closed. The manager's own poller owns
+// status while open; never compete with it, preflight, or a mutation. No camera,
+// M114 or other printer command is issued by the global status strip.
+let bannerPoll=null;
+function scheduleBannerPoll(delay){
+ clearTimeout(bannerPoll);
+ if(document.hidden||globalThis.__AD4_STATIC_PREVIEW__===true)return;
+ bannerPoll=setTimeout(async()=>{
+  if(!dialog.open&&!busy&&!refreshPromise&&!globalThis.AD4PreflightOpen)await api("/status").catch(()=>{});
+  const state=lastPrinterState;
+  scheduleBannerPoll(dialog.open?20000:
+   printerIsAvailable(state)&&isPrinting(state.machine_status)?12000:
+   printerIsAvailable(state)?45000:60000);
+ },delay);
+}
+scheduleBannerPoll(1500);
+document.addEventListener("visibilitychange",()=>{
+ if(document.hidden)clearTimeout(bannerPoll);
+ else scheduleBannerPoll(0);
+});
 async function loadProfiles(force=false){
  const [profiles,session]=await Promise.all([api("/profiles",{force}),api("/session",{force})]);
  const select=el("ad4-connection-profiles");select.replaceChildren();

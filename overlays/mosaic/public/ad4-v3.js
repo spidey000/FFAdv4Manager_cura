@@ -11,7 +11,7 @@ const root = document.body;
  * The build system replaces REVISION_UI with the exact frontend checkout hash.
  * Neither a GitHub Pages preview nor a failed API request may invent a backend version.
  */
-const VERSION_UI = "0.2.22";
+const VERSION_UI = "0.2.23";
 const REVISION_UI = "__AD4_FRONTEND_REV__";
 const validRevision = value => /^[0-9a-f]{7,40}$/i.test(value || "");
 const versionStamp = document.createElement("div");
@@ -143,6 +143,47 @@ const header=make("header","ad4-v3-header");header.id="ad4-v3-header";
 // Compact layout: no branded secondary header.
 const top=make("nav","ad4-v3-top");top.id="ad4-v3-top";top.setAttribute("aria-label","Main sections");
 root.append(header,top);
+// Read-only printer telemetry. A successful request is not a confirmed print.
+const printerStrip=make("section","ad4-printer-strip");printerStrip.id="ad4-printer-strip";
+printerStrip.setAttribute("role","status");printerStrip.setAttribute("aria-live","polite");
+printerStrip.innerHTML='<span class="ad4-printer-strip-dot" aria-hidden="true"></span>'+
+ '<strong id="ad4-strip-state">Printer · checking…</strong>'+
+ '<span id="ad4-strip-feedback" hidden></span><strong id="ad4-strip-percent" hidden></strong>';
+root.append(printerStrip);
+let feedbackTimer;
+function clearPrinterFeedback(){
+ clearTimeout(feedbackTimer);
+ const field=$("ad4-strip-feedback");field.hidden=true;field.textContent="";delete field.dataset.awaitingPrint;
+}
+function updatePrinterStrip(state){
+ const machine=String(state?.machine_status||"");
+ const available=state?.status_available!==false&&!state?.stale&&machine&&
+  !/OFFLINE|DISCONNECT|UNAVAILABLE|ERROR|UNKNOWN|NOT CONNECTED/i.test(machine);
+ const active=available&&/^(BUILDING|BUILDING_FROM_SD|PRINTING|PAUSED|PAUSED_FROM_SD)$/i.test(machine);
+ const paused=active&&/^PAUSED/i.test(machine);
+ const label=staticPreview?"Printer · public preview":
+  !available?"Printer · status unavailable":paused?"Printer · paused":
+  active?"Printer · printing":"Printer · "+machine.toLowerCase();
+ const field=$("ad4-strip-state");if(field.textContent!==label)field.textContent=label;
+ printerStrip.dataset.state=staticPreview?"offline":!available?"offline":paused?"paused":active?"printing":"idle";
+ const raw=state?.progress_percent,percent=Number(raw);
+ const valid=active&&raw!==null&&raw!==undefined&&raw!==""&&Number.isFinite(percent)&&percent>=0&&percent<=100;
+ const value=valid?Math.round(percent)+"%":"";
+ const percentField=$("ad4-strip-percent");percentField.hidden=!valid;
+ if(percentField.textContent!==value)percentField.textContent=value;
+ if(active&&$("ad4-strip-feedback").dataset.awaitingPrint==="true")clearPrinterFeedback();
+}
+document.addEventListener("ad4:printer-state",event=>updatePrinterStrip(event.detail));
+document.addEventListener("ad4:printer-feedback",event=>{
+ const {phase,message}=event.detail||{},field=$("ad4-strip-feedback");
+ clearTimeout(feedbackTimer);
+ field.textContent=String(message||"Printer action unavailable").slice(0,200);
+ field.title=field.textContent;field.hidden=false;
+ field.dataset.awaitingPrint=phase==="success"&&/Print requested/.test(message||"")?"true":"false";
+ field.setAttribute("role",phase==="error"?"alert":"status");
+ if(phase!=="pending"&&field.dataset.awaitingPrint!=="true")feedbackTimer=setTimeout(clearPrinterFeedback,8500);
+});
+updatePrinterStrip(null);
 function closeStatusMenu(){}
 const bottom=make("nav","ad4-v3-bottom");bottom.id="ad4-v3-bottom";bottom.setAttribute("aria-label","Editor tools");
 root.append(bottom);
@@ -1474,6 +1515,51 @@ function updateLayerViewButton(){
 }
 updateLayerViewButton();
 const exportGcode=actionButton("ad4-v3-export","Export G-code",()=>$("export-gcode-button")?.click());
+const sliceDetails=actionButton("ad4-v3-slice-details","Print info",()=>{
+ if(!sliceReady())return notify("Slice the model to view its print information");
+ const gcode=globalThis.app?.gui?.slicer?.exported_gcode||"";
+ const settings=globalThis.app?.settings?.active_containers?.export_settings?.()||{};
+ const setting=key=>[settings.global||{},settings["extruder.0"]||{}]
+  .map(values=>values[key]).find(value=>value!==undefined);
+ const value=(key,unit="")=>{
+  const item=setting(key);
+  return item===undefined||item===null||item===""?"Not reported":
+   item===true||item==="true"?"Enabled":item===false||item==="false"?"Disabled":String(item)+unit;
+ };
+ const details=[
+  ["Model",globalThis.app?.gui?.file?.stl_file_name||"Not reported"],
+  ["Layer height",value("layer_height"," mm")],
+  ["Initial layer",value("layer_height_0"," mm")],
+  ["Line width",value("line_width"," mm")],
+  ["Walls",value("wall_line_count")],
+  ["Infill",value("infill_sparse_density"," %")],
+  ["Material / nozzle",value("material_print_temperature"," °C")],
+  ["Bed",value("material_bed_temperature"," °C")],
+  ["Print speed",value("speed_print"," mm/s")],
+  ["Supports",value("support_enable")],
+  ["Build plate adhesion",value("adhesion_type")],
+  ["Retraction",value("retraction_enable")],
+  ["Time · estimated",$("gcode-time-estimate")?.textContent?.trim()||"Not reported"],
+  ["Filament · estimated",$("material-estimate")?.textContent?.trim()||"Not reported"]
+ ];
+ const layerCount=gcode.slice(0,65536).match(/(?:^|\n);\s*LAYER_COUNT\s*:\s*(\d+)/)?.[1]||
+  globalThis.AD4GCodePreview?.count;
+ if(Number(layerCount)>0)details.splice(4,0,["Layers",String(layerCount)]);
+ const panel=document.createElement("dialog");panel.className="ad4-slice-details";
+ panel.setAttribute("aria-label","Print information from the current slice");
+ const heading=make("h2",null,"Print information");
+ const note=make("p",null,staticPreview?"Public demo · not printable":
+  "Current completed slice · estimates are not live printer measurements");
+ const list=document.createElement("dl");
+ for(const [label,text] of details){list.append(make("dt",null,label),make("dd",null,String(text)))}
+ const close=make("button",null,"Close");close.type="button";
+ close.addEventListener("click",()=>panel.close());
+ panel.append(heading,note,list,close);document.body.append(panel);
+ const stale=()=>panel.close();document.addEventListener("ad4:gcode-stale",stale);
+ panel.addEventListener("close",()=>{document.removeEventListener("ad4:gcode-stale",stale);panel.remove()},{once:true});
+ panel.showModal();
+});
+sliceDetails.innerHTML='<span class="ad4-action-icon" aria-hidden="true">'+svg("info")+'</span><span class="ad4-action-text">Print info</span>';
 const openLibrary=actionButton("ad4-v3-open-library","Saved jobs",()=>activate("app"));
 const SAVED_SELECTION="ad4-active-saved-slice";
 let recoveredSlice=null,savedEntries=[],restoreAttempted=false,restoreRetries=0;
@@ -1571,8 +1657,10 @@ async function forgetRecoveredSlice(id){
 document.addEventListener("ad4:last-slice-changed",async()=>{
  await loadRecoveredSlice();if(savedEntries[0])setSavedId(savedEntries[0].id);
 });
-const upload=actionButton("ad4-v3-send","Send to printer",()=>{if(!staticPreview)globalThis.AD4Printer?.upload(false)});
-const print=actionButton("ad4-v3-print","Send and print now",()=>{if(!staticPreview)globalThis.AD4Printer?.upload(true)},true);
+const upload=actionButton("ad4-v3-send","Send only",()=>{if(!staticPreview)globalThis.AD4Printer?.upload(false)});
+upload.setAttribute("aria-label","Send to printer without printing");
+const print=actionButton("ad4-v3-print","Send + print",()=>{if(!staticPreview)globalThis.AD4Printer?.upload(true)},true);
+print.setAttribute("aria-label","Send to printer and start printing");
 const runSlice=actionButton("ad4-v3-run-slice","Slice model",()=>{if(!staticPreview)$("ad4-dock-slice")?.click();else notify("Slicing requires the private CuraEngine server")},true);
 function renderTools(){
  action.replaceChildren();
@@ -1581,7 +1669,7 @@ function renderTools(){
   action.append(openModel,removeModel,...(staticPreview?[demoModel]:[]),...(staticPreview?[]:[runSlice]));
  }else if(current==="sliced"){
   if(savedPreviewOpen)action.append(previewLayers,openLibrary);
-  else action.append(previewLayers,exportGcode,upload,print);
+  else action.append(previewLayers,sliceDetails,exportGcode,upload,print);
  }
  // Profile save/update actions live inside "Profiles & filters". Do not duplicate
  // them as a large green action that only toggles the panel (and can close it).
