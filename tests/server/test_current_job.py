@@ -1,5 +1,6 @@
 import io
 import json
+from pathlib import Path
 from unittest.mock import Mock
 from urllib.parse import urlsplit
 import pytest
@@ -56,6 +57,13 @@ def test_full_circle_arcs_retain_geometry_and_layer_heights(direction, extruder)
 def test_duplicate_markers_at_same_z_are_one_physical_layer():
     parsed = tracking.parse_toolpath(b'M83\nG1 Z.2\n;LAYER:-1\nG1 X10 E1\n;LAYER:0\nG1 Y10 E1\n', 'part.gcode')
     assert parsed['layer_total'] == 1
+
+
+def test_current_shelf_preview_fits_matching_server_and_browser_limits():
+    assert tracking.MAX_SEGMENTS >= 359336
+    renderer = (Path(__file__).resolve().parents[2] /
+                'overlays/mosaic/src/gui/ad4-live-renderer.mjs').read_text()
+    assert f'const MAX_LIVE_SEGMENTS={tracking.MAX_SEGMENTS};' in renderer
 
 
 def test_live_toolpath_never_displays_sampled_walls(monkeypatch):
@@ -187,7 +195,9 @@ def test_oversized_live_preview_is_unavailable_without_losing_layer_heights(setu
     state = jobs.snapshot(bridge)
     assert state['geometry_available'] is False
     assert state['layer_total'] == 3
-    assert 'no printed segments were skipped' in state['source_error']
+    assert '3 deposited segments' in state['source_error']
+    assert 'preview limit is 1' in state['source_error']
+    assert 'No printed segments were skipped' in state['source_error']
     assert jobs.known_layer_heights(bridge) == [.3, .5, .8]
     handler = Mock()
     jobs.get(handler, '/api/printer/current-job/toolpath',

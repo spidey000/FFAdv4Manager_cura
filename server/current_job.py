@@ -149,8 +149,9 @@ def snapshot(bridge, *, fresh=False, include_position=True):
         toolpath = cached_toolpath(archive_root(bridge) / source['sha256'], source['sha256'], source['name'])
         result['geometry_available'] = toolpath['preview_available']
         if not result['geometry_available']:
-            result['source_error'] = ('Full toolpath exceeds the safe preview limit; '
-                                      'no printed segments were skipped. Layer estimates remain available.')
+            result['source_error'] = (f"Toolpath has {toolpath['segment_count']:,} deposited segments; "
+                                      f"preview limit is {toolpath['preview_limit']:,}. "
+                                      'No printed segments were skipped; layer estimates remain available.')
         result['layer_total'] = toolpath['layer_total']
         with LOCK:
             if scope not in TRACKERS:
