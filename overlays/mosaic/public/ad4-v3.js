@@ -1524,7 +1524,7 @@ const sliceDetails=actionButton("ad4-v3-slice-details","Print info",()=>{
  const value=(key,unit="")=>{
   const item=setting(key);
   return item===undefined||item===null||item===""?"Not reported":
-   typeof item==="boolean"?(item?"Enabled":"Disabled"):String(item)+unit;
+   item===true||item==="true"?"Enabled":item===false||item==="false"?"Disabled":String(item)+unit;
  };
  const details=[
   ["Model",globalThis.app?.gui?.file?.stl_file_name||"Not reported"],
