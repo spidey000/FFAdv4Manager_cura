@@ -52,6 +52,9 @@ The existing Printer manager now includes:
   retained upload warns that printer bytes cannot be verified. Stored-print
   confirmation may still request a single on-demand thumbnail.
 - Read the raw M661 listing, rename the physical printer and open the CLI guide.
+  Every Diagnostics action has a separate ? explanation button, including
+  disabled actions. Tapping the ? shows an inline tooltip without running the
+  action; keyboard focus and desktop hover also expose explanations.
 - Start/stop a bounded one-hour status history and download JSONL. Browser alerts
   require the browser's notification permission and an open page. Linux desktop
   alerts use the existing CLI `notify` and require `notify-send` on the server.

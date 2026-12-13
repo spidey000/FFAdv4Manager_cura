@@ -687,14 +687,31 @@ with sync_playwright() as p:
                 if connection.get_attribute("open") is not None:
                     failures.append(f"{width}: diagnostics accordion unexpectedly expanded")
                 connection.locator(":scope > summary").click()
+                if page.locator('[data-printer-panel="diagnostics"] .ad4-diagnostic-control > .ad4-diagnostic-explain').count()!=17:
+                    failures.append(f"{width}: not every diagnostics action has an explanation button")
                 if not page.locator("#ad4-profile-add").is_visible():
                     failures.append(f"{width}: connection profile management inaccessible")
                 for id in ("ad4-diagnostic-doctor","ad4-diagnostic-info","ad4-diagnostic-position"):
                     if not page.locator("#"+id).is_visible():
                         failures.append(f"{width}: missing diagnostics action {id}")
-                    if not page.locator("#"+id).get_attribute("title") or not page.locator("#"+id).get_attribute("aria-description"):
-                        failures.append(f"{width}: diagnostic action {id} lacks tooltip")
+                    if not page.locator("#"+id).get_attribute("aria-description"):
+                        failures.append(f"{width}: diagnostic action {id} lacks explanation")
+                    help_button=page.locator("#"+id).locator("xpath=..").locator(".ad4-diagnostic-explain")
+                    if not help_button.is_enabled():
+                        failures.append(f"{width}: explanation inaccessible beside disabled {id}")
+                doctor_help=page.locator("#ad4-diagnostic-doctor").locator("xpath=..").locator(".ad4-diagnostic-explain")
+                doctor_help.click()
+                if not page.locator("#ad4-tip-ad4-diagnostic-doctor").is_visible():
+                    failures.append(f"{width}: help does not open on touch/click")
+                if doctor_help.get_attribute("aria-expanded")!="true":
+                    failures.append(f"{width}: help does not expose expanded state")
+                help_bounds=page.locator("#ad4-tip-ad4-diagnostic-doctor").bounding_box()
+                if help_bounds and help_bounds["y"]+help_bounds["height"]>height+1:
+                    failures.append(f"{width}: opened help is below the visible viewport")
                 page.screenshot(path=f"/tmp/ad4-pages-printer-diagnostics-{width}.png",full_page=False)
+                doctor_help.click()
+                if not page.locator("#ad4-tip-ad4-diagnostic-doctor").is_hidden():
+                    failures.append(f"{width}: help did not close")
                 if page.locator("#ad4-v3-printer-page").evaluate("(e)=>e.scrollWidth>e.clientWidth+1"):
                     failures.append(f"{width}: Printer horizontal overflow")
                 # Re-enter Printer from the primary nav: return to overview and top.
