@@ -66,6 +66,15 @@ def test_current_shelf_preview_fits_matching_server_and_browser_limits():
     assert f'const MAX_LIVE_SEGMENTS={tracking.MAX_SEGMENTS};' in renderer
 
 
+def test_live_future_beads_use_grey_translucent_material():
+    renderer = (Path(__file__).resolve().parents[2] /
+                'overlays/mosaic/src/gui/ad4-live-renderer.mjs').read_text()
+    assert 'vec4(vec3(0.72) * (0.55 + 0.45 * lambert), 0.28)' in renderer
+    assert 'material.transparent=true;material.depthWrite=false;' in renderer
+    assert 'pendingMesh.material.uniforms.uLayerLo.value=firstPending' in renderer
+    assert 'toolpath.mesh.material.uniforms.uLayerHi.value=firstPending-1' in renderer
+
+
 def test_live_toolpath_never_displays_sampled_walls(monkeypatch):
     monkeypatch.setattr(tracking, 'MAX_SEGMENTS', 10)
     code = 'M83\nG1 Z.2\n' + ''.join(f'G1 X{i} E1\n' for i in range(1, 40))
@@ -194,6 +203,18 @@ def test_retained_file_view_is_read_only_scoped_and_checksum_verified(setup_job,
     monkeypatch.setattr(bridge, 'SELECTED', {'host': '192.168.1.43', 'profile': None})
     jobs.stored_source(handler, '/data/test.gx', bridge)
     assert handler.json.call_args.args[0] == 409
+
+
+def test_file_details_with_multiple_stored_files_keeps_retained_index(setup_job, monkeypatch):
+    monkeypatch.setattr(bridge, 'listed_files',
+                        lambda force=False: ['/data/test.gx', '/data/unknown.gx', '/data/second.gx'])
+    scope, _ = jobs.connection(bridge)
+    jobs.remember(bridge, scope, '/data/test.gx', GCODE, 'original.gcode')
+    jobs.remember(bridge, scope, '/data/second.gx', GCODE, 'second.gcode')
+    files = bridge.printer_file_details()
+    assert [file['path'] for file in files] == ['/data/test.gx', '/data/unknown.gx', '/data/second.gx']
+    assert [file['viewable'] for file in files] == [True, False, True]
+    assert files[1]['view_reason'] == 'No retained source; printer GX download is unverified'
 
 
 def test_stale_status_never_associates_an_old_file_with_a_live_print(setup_job, monkeypatch):

@@ -74,7 +74,7 @@ export function createLiveRenderer(container){
    material.dispose();scene.remove(next.mesh);next.dispose();throw Error('Live bead shader changed')
   }
   material.fragmentShader=material.fragmentShader.replace(opaque,
-   'fragColor = vec4(vColor * (0.55 + 0.45 * lambert), 0.28);');
+   'fragColor = vec4(vec3(0.72) * (0.55 + 0.45 * lambert), 0.28);');
   material.transparent=true;material.depthWrite=false;
   pendingMesh=new THREE.Mesh(next.mesh.geometry,material);
   pendingMesh.rotation.copy(next.mesh.rotation);pendingMesh.frustumCulled=false;
