@@ -23,12 +23,16 @@ export function createLiveRenderer(container){
  nozzleGeometry.rotateZ(Math.PI);nozzleGeometry.translate(0,6,0);
  const marker=new THREE.Mesh(nozzleGeometry,new THREE.MeshBasicMaterial({color:0xff3344,depthTest:false,depthWrite:false}));
  marker.renderOrder=20;marker.visible=false;scene.add(marker);
- let toolpath=null,layerCount=0,disposed=false,raf=null,center=new THREE.Vector3(0,30,0),viewDistance=350;
+ let toolpath=null,pendingMesh=null,layerCount=0,disposed=false,raf=null,center=new THREE.Vector3(0,30,0),viewDistance=350;
  const render=()=>renderer.render(scene,camera);
  const reset=()=>{controls.target.copy(center);camera.position.copy(center).add(new THREE.Vector3(viewDistance,viewDistance*.4,0));controls.update();render()};
  function resize(){const r=container.getBoundingClientRect();if(!r.width||!r.height)return;renderer.setSize(r.width,r.height,false);camera.aspect=r.width/r.height;camera.updateProjectionMatrix();render()}
  const observer=new ResizeObserver(resize);observer.observe(container);
- function clear(){if(toolpath){scene.remove(toolpath.mesh);toolpath.dispose();toolpath=null}layerCount=0;marker.visible=false}
+ function clear(){
+  if(pendingMesh){scene.remove(pendingMesh);pendingMesh.material.dispose();pendingMesh=null}
+  if(toolpath){scene.remove(toolpath.mesh);toolpath.dispose();toolpath=null}
+  layerCount=0;marker.visible=false
+ }
  function load(data){
   clear();
   if(!data?.preview_available||!Array.isArray(data.layers)||!data.layers.length)
@@ -61,6 +65,20 @@ export function createLiveRenderer(container){
   if(geometry.hasNaN||geometry.nSeg!==data.segment_count)throw Error("Live toolpath geometry is incomplete");
   const next=makeToolpath(THREE,geometry,{lod:false});
   next.mesh.rotation.x=-Math.PI/2;scene.add(next.mesh);
+  // Reuse the exact deposited-bead geometry. Only the estimated completed
+  // layers are opaque; the current layer and all future layers remain visible
+  // as a transparent plan. Never claim a precise within-layer completion.
+  const material=next.mesh.material.clone();
+  const opaque='fragColor = vec4(vColor * (0.55 + 0.45 * lambert), 1.0);';
+  if(!material.fragmentShader.includes(opaque)){
+   material.dispose();scene.remove(next.mesh);next.dispose();throw Error('Live bead shader changed')
+  }
+  material.fragmentShader=material.fragmentShader.replace(opaque,
+   'fragColor = vec4(vColor * (0.55 + 0.45 * lambert), 0.28);');
+  material.transparent=true;material.depthWrite=false;
+  pendingMesh=new THREE.Mesh(next.mesh.geometry,material);
+  pendingMesh.rotation.copy(next.mesh.rotation);pendingMesh.frustumCulled=false;
+  pendingMesh.renderOrder=1;scene.add(pendingMesh);
   toolpath=next;layerCount=layers.length;
   const box=geometry.bbox;
   if(box){
@@ -72,8 +90,9 @@ export function createLiveRenderer(container){
  function update(state){
   if(toolpath){
    const number=state.layer_current;
-   const last=Number.isInteger(number)&&number>=1&&number<=layerCount?number-1:layerCount-1;
-   toolpath.setLayerRange(0,last);
+   const firstPending=Number.isInteger(number)&&number>=1&&number<=layerCount?number-1:0;
+   toolpath.mesh.material.uniforms.uLayerHi.value=firstPending-1;
+   pendingMesh.material.uniforms.uLayerLo.value=firstPending;
   }
   const p=Object.fromEntries(Object.entries(state.position||{}).map(([k,v])=>[k.toUpperCase(),v]));
   marker.visible=state.active===true&&!state.status?.stale&&[p.X,p.Y,p.Z].every(Number.isFinite);

@@ -17,6 +17,7 @@ from .job_tracking import cached_toolpath, LayerTracker
 
 LOCK = threading.RLock()
 TRACKERS = OrderedDict()
+MAX_STORED_VIEW_BYTES = 70 * 1024 * 1024  # Bound full-text browser previews.
 
 
 def connection(bridge):
@@ -175,6 +176,31 @@ def known_layer_heights(bridge):
     source = state['source']
     path = cached_toolpath(archive_root(bridge) / source['sha256'], source['sha256'], source['name'])
     return [layer['z'] for layer in path['layers']]
+
+
+def stored_source(handler, remote, bridge):
+    """View a retained local source; never imply M662 downloaded a printer GX."""
+    from ffadv4manager.core.job_file import executable_gcode
+    from server.manager_tools import reply_bytes
+
+    if not remote or remote not in bridge.listed_files():
+        raise ValueError('File is not in the current printer listing')
+    scope, _ = connection(bridge)
+    source = _index(bridge).get(scope + ':' + remote.rsplit('/', 1)[-1])
+    if not isinstance(source, dict) or source.get('remote_file') != remote:
+        return handler.json(409, {'error': 'No retained G-code source for this printer file; printer GX download is not verified'})
+    digest = source.get('sha256', '')
+    if not isinstance(digest, str) or len(digest) != 64 or any(c not in '0123456789abcdef' for c in digest):
+        raise ValueError('Invalid retained source digest')
+    path = archive_root(bridge) / digest
+    if not path.is_file() or path.is_symlink() or path.stat().st_size > MAX_STORED_VIEW_BYTES:
+        raise ValueError('Retained source is unavailable')
+    payload = path.read_bytes()
+    if hashlib.sha256(payload).hexdigest() != digest:
+        raise ValueError('Retained source failed checksum verification')
+    text = executable_gcode(payload, source['name'])
+    text.decode('utf-8')  # Never silently corrupt binary G-code in the viewer.
+    return reply_bytes(handler, text, 'text/plain; charset=utf-8')
 
 
 def get(handler, path, url, bridge):
