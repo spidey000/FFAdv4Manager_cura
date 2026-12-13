@@ -18,7 +18,7 @@ NUMBER = r'[-+]?(?:\d+(?:\.\d*)?|\.\d+)'
 WORD = re.compile(r'([A-Z])\s*(' + NUMBER + ')', re.I)
 MAX_LAYERS = 10000
 # Never silently remove deposited segments: a partial wall looks like a real gap.
-MAX_SEGMENTS = 320000
+MAX_SEGMENTS = 500000
 # Reject brief travel/Z-hop observations before committing a higher layer.
 STABLE_LAYER_SECONDS = 2.5
 CACHE = OrderedDict()
@@ -166,6 +166,7 @@ def parse_toolpath(payload, filename):
         raise ValueError('Non-planar/lowering layer order is not supported')
     return {'layers': layers, 'segment_count': deposited, 'layer_total': len(layers),
             'rendered_segment_count': rendered, 'preview_available': preview_available,
+            'preview_limit': MAX_SEGMENTS,
             'simplified': False, 'coordinate_system': 'printer_xyz', 'estimated': True}
 
 

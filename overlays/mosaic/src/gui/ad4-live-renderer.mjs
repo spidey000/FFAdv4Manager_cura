@@ -6,6 +6,8 @@ import {ROLE} from "./viewer/ad4-three-slicer/core/toolpath_encoding.mjs";
 import {makeToolpath} from "./viewer/ad4-three-slicer/scene/toolpath_mesh.mjs";
 
 const LINE_WIDTH=0.42;
+// Must match the server's hard limit: never accept a partially sampled path.
+const MAX_LIVE_SEGMENTS=500000;
 
 export function createLiveRenderer(container){
  const scene=new THREE.Scene();scene.background=new THREE.Color(0x10181c);
@@ -31,7 +33,7 @@ export function createLiveRenderer(container){
   clear();
   if(!data?.preview_available||!Array.isArray(data.layers)||!data.layers.length)
    throw Error("No complete deposited toolpath available");
-  if(!Number.isSafeInteger(data.segment_count)||data.segment_count<1||data.segment_count>320000||
+  if(!Number.isSafeInteger(data.segment_count)||data.segment_count<1||data.segment_count>MAX_LIVE_SEGMENTS||
      data.rendered_segment_count!==data.segment_count||data.layer_total!==data.layers.length)
    throw Error("Incomplete or oversized deposited toolpath rejected");
   let converted=0;

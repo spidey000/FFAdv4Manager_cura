@@ -195,7 +195,7 @@ use the exact uploaded G-code layer heights for automatic print sessions before
 starting M24; if the uploaded file cannot be parsed, it explicitly falls back
 to a uniform height, not the previous job's source.
 
-Printed segments are never sampled. A toolpath exceeding 320,000 deposited
+Printed segments are never sampled. A toolpath exceeding 500,000 deposited
 segments is not drawn at all: the full layer-height table remains available for
 estimation, and the preview reports its limit instead of fabricating gaps.
 Non-planar jobs, more than one million lines/two million deposited segments,
