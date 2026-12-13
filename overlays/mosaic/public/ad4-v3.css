@@ -1668,8 +1668,7 @@ body[data-ad4-screen=printer] #ad4-v3-printer-page{
  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px
 }
 #ad4-v3-printer-page #ad4-manager .ad4-printer-fan-controls button{width:100%}
-#ad4-v3-printer-page #ad4-manager .ad4-printer-subheading,
-#ad4-v3-printer-page #ad4-manager .ad4-live-job h4{
+#ad4-v3-printer-page #ad4-manager .ad4-printer-subheading{
  color:var(--v3-muted);font-size:12px;font-weight:650;margin:12px 0 6px
 }
 #ad4-v3-printer-page #ad4-manager .ad4-printer-search{
@@ -1816,12 +1815,6 @@ body[data-ad4-screen=printer] #ad4-v3-printer-page{
 #ad4-v3-printer-page #ad4-manager #ad4-live-job>.ad4-printer-current .ad4-printer-job-metrics{
  grid-template-columns:repeat(2,minmax(0,1fr))
 }
-#ad4-v3-printer-page #ad4-manager #ad4-live-job>.ad4-section-title{
- padding-top:2px
-}
-#ad4-v3-printer-page #ad4-manager #ad4-live-job>.ad4-section-title h3{
- font-size:14px!important;margin:0!important
-}
 #ad4-v3-printer-page #ad4-manager #ad4-live-job .ad4-live-pair{
  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
  gap:10px;margin:0!important;min-width:0
@@ -1874,7 +1867,6 @@ body[data-ad4-screen=printer] #ad4-v3-printer-page{
 #ad4-v3-printer-page #ad4-manager #ad4-live-job .ad4-monitor-controls label:has(input[role=switch]){
  min-width:0!important;grid-column:auto!important
 }
-#ad4-v3-printer-page #ad4-manager #ad4-live-job #ad4-live-source{margin:0;max-width:100%}
 #ad4-v3-printer-page #ad4-manager #ad4-live-job #ad4-live-status{margin:0;color:var(--v3-muted)}
 .ad4-printer-monitor-modal{
  position:fixed;inset:0;box-sizing:border-box;
@@ -2079,8 +2071,7 @@ body[data-ad4-screen=printer] #ad4-v3-printer-page{
  padding:0 0 14px!important;
  border-bottom:1px solid var(--v3-border)!important
 }
-#ad4-v3-printer-page .ad4-printer-section-title h3,
-#ad4-v3-printer-page #ad4-manager .ad4-monitoring-heading h3{
+#ad4-v3-printer-page .ad4-printer-section-title h3{
  font-size:16px!important;font-weight:750!important;
  color:var(--v3-ink)!important
 }
@@ -2148,16 +2139,6 @@ body[data-ad4-screen=printer] #ad4-v3-printer-page{
 #ad4-v3-printer-page .ad4-printer-print-time strong{
  font-size:16px!important;font-variant-numeric:tabular-nums;
  color:var(--v3-ink)
-}
-#ad4-v3-printer-page #ad4-live-job .ad4-monitoring-heading{
- margin:0!important;display:flex!important;align-items:center;justify-content:space-between;
- gap:8px;min-height:44px
-}
-#ad4-v3-printer-page #ad4-live-job .ad4-monitoring-heading h3{
- display:flex;align-items:center;gap:9px;margin:0!important
-}
-#ad4-v3-printer-page #ad4-live-job .ad4-monitoring-heading h3 svg{
- width:21px;height:21px
 }
 #ad4-v3-printer-page #ad4-manager #ad4-live-job .ad4-live-pair{
  gap:10px!important;margin:0!important
@@ -2326,12 +2307,13 @@ body[data-ad4-screen=printer] #ad4-v3-printer-page{
 }
 
 
-/* Compact camera title: preserve the complete text beside the 44px switch. */
+/* Preserve complete preview titles beside their 44px switches. */
 @media(max-width:690px){
  #ad4-v3-printer-page #ad4-manager #ad4-live-job #ad4-live-camera-expand{
   font-size:11px!important;gap:4px!important
  }
- #ad4-v3-printer-page #ad4-manager #ad4-live-job #ad4-live-camera-expand>span:last-child{
+ #ad4-v3-printer-page #ad4-manager #ad4-live-job #ad4-live-camera-expand>span:last-child,
+ #ad4-v3-printer-page #ad4-manager #ad4-live-job #ad4-live-toolpath-expand>span:last-child{
   display:none!important
  }
  #ad4-v3-printer-page #ad4-manager #ad4-live-job .ad4-live-visual-camera-switch{

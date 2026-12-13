@@ -212,7 +212,10 @@ G-code. References examined:
 - https://github.com/Parallel-7/flashforge-api-docs/wiki/Adventurer-4-Series
 - https://github.com/Parallel-7/flashforge-api-docs/wiki/TCP-Protocol
 
-The viewer therefore identifies its source at all times:
+The backend records source provenance in `/api/printer/current-job`; the compact
+Printer overview does not repeat file names, hashes or provenance text available
+from that API. A retained local source does not prove that the
+printer's remote file is byte-identical:
 
 1. **Retained server upload:** actual source bytes used for a successful transfer;
    not a printer readback, and not proof that another application has not later
