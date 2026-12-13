@@ -11,7 +11,7 @@ const root = document.body;
  * The build system replaces REVISION_UI with the exact frontend checkout hash.
  * Neither a GitHub Pages preview nor a failed API request may invent a backend version.
  */
-const VERSION_UI = "0.2.26";
+const VERSION_UI = "0.2.27";
 const REVISION_UI = "__AD4_FRONTEND_REV__";
 const validRevision = value => /^[0-9a-f]{7,40}$/i.test(value || "");
 const versionStamp = document.createElement("div");
@@ -189,16 +189,11 @@ function updatePrinterStrip(state){
   const elapsed=printerSeconds(state.elapsed_seconds,state.elapsed_seconds_estimate);
   const remaining=printerSeconds(state.remaining_seconds,state.remaining_seconds_estimate);
   const elapsedText=elapsed?(elapsed.estimated?"≈":"")+compactPrintTime(elapsed.seconds):"—";
-  let totalText="—";
-  if(elapsed&&remaining&&elapsed.seconds+remaining.seconds<=30*86400){
-   totalText=(elapsed.estimated||remaining.estimated?"≈":"")+
-    compactPrintTime(elapsed.seconds+remaining.seconds);
-  }
-  const label=elapsedText+" of "+totalText;
+  const remainingText=remaining?(remaining.estimated?"≈":"")+compactPrintTime(remaining.seconds):"—";
+  const label=elapsedText+" rem "+remainingText;
   if(times.textContent!==label)times.textContent=label;
-  const explanation="Elapsed "+elapsedText+" of total "+totalText+
-   "; remaining "+(remaining?(remaining.estimated?"≈":"")+compactPrintTime(remaining.seconds):"unavailable")+
-   ". ≈ means estimated from file and reported SD progress.";
+  const explanation="Elapsed "+elapsedText+"; remaining "+remainingText+
+   ". ≈ means estimated from file and reported SD progress; — means unavailable.";
   times.title=explanation;times.setAttribute("aria-label",explanation);
  }else if(times.textContent)times.textContent="";
  if(active&&$("ad4-strip-feedback").dataset.awaitingPrint==="true")clearPrinterFeedback();
