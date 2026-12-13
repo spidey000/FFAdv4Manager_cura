@@ -1,12 +1,12 @@
-/* Read-only monitoring runs on the Printer overview; source provenance stays visible. */
+/* Read-only monitoring runs on the Printer overview; diagnostics appear only when needed. */
 (() => {
  "use strict";
  const $=id=>document.getElementById(id),manager=$("ad4-manager"),P=globalThis.AD4Printer;
  if(!manager||!P)return;
  const demo=globalThis.__AD4_STATIC_PREVIEW__===true;
  const section=document.createElement("section");section.className="ad4-section ad4-live-job";section.id="ad4-live-job";
- section.innerHTML=`<div class="ad4-section-title ad4-monitoring-heading"><h3><span data-ad4-icon="eye" aria-hidden="true"></span>Monitoring</h3></div>
- <p id="ad4-live-status" role="status">Monitoring starts when you open the Printer overview.</p>
+ section.dataset.printerFeature="live";
+ section.innerHTML=`<p id="ad4-live-status" role="status" hidden></p>
  <div class="ad4-live-pair">
   <div class="ad4-live-visual"><div class="ad4-live-visual-head"><button id="ad4-live-toolpath-expand" type="button" class="ad4-live-caption ad4-live-expand" aria-haspopup="dialog" aria-label="Expand Toolpath visualization"><span data-ad4-icon="box" aria-hidden="true"></span><span>Toolpath</span><span data-ad4-icon="chevron-right" aria-hidden="true"></span></button><label class="ad4-live-visual-camera-switch" title="Enable toolpath"><input id="ad4-live-toolpath-toggle" type="checkbox" role="switch" aria-label="Enable toolpath"></label></div><div id="ad4-live-canvas" class="ad4-live-canvas"></div></div>
   <div class="ad4-live-visual"><div class="ad4-live-visual-head"><button id="ad4-live-camera-expand" type="button" class="ad4-live-caption ad4-live-expand" aria-haspopup="dialog" aria-label="Expand Live preview visualization"><span data-ad4-icon="camera" aria-hidden="true"></span><span>Camera</span><span data-ad4-icon="chevron-right" aria-hidden="true"></span></button><label class="ad4-live-visual-camera-switch" title="Enable live camera"><input id="ad4-live-camera-toggle" type="checkbox" role="switch" aria-label="Enable live camera"></label></div><div class="ad4-live-camera-wrap"><img id="ad4-live-camera" alt="Physical print from the Adventurer 4 camera" hidden><span id="ad4-live-camera-state">Camera stopped</span></div></div>
@@ -18,7 +18,6 @@
   <div><span>Estimated layer</span><strong id="ad4-live-layer">—</strong></div>
  </div>
  <p id="ad4-live-position" role="status" class="ad4-live-position-text">XYZ — · Estimated layer —</p>
- <p id="ad4-live-source" class="ad4-help">G-code source not loaded</p>
  <div class="ad4-tools ad4-monitor-controls">
   <button id="ad4-live-right" type="button">Right wall view</button>
   <button id="ad4-live-fetch" type="button" disabled>Fetch printer file</button>
@@ -57,9 +56,7 @@
     globalThis.AD4LayerEstimate={file:state.status.current_file,layer:state.layer_current,total:state.layer_total,stamp:Date.now()};
     $("ad4-layer").textContent=state.layer_current+" / "+state.layer_total+" (estimated)";
    }
-   text("ad4-live-status",(state.active?"Printing: ":"Printer state: ")+(state.status.current_file||state.status.machine_status||"Unknown")+" · "+new Date().toLocaleTimeString());
-   const source=state.source;
-   text("ad4-live-source",source?({server_upload:"Source: retained copy sent by this server; remote contents not re-read",user_association:"Source: file associated by the user; remote contents not verified",printer_download:"Source: downloaded through the configured printer transport"}[source.kind]||"Unknown source")+" · SHA-256 "+(source.sha256?.slice(0,12)||"unknown"):state.source_error);
+   $("ad4-live-status").hidden=true;
    $("ad4-live-fetch").disabled=!state.active||!state.download_supported;
    $("ad4-live-fetch").title=state.download_supported?"Download the current file using the configured transport":"No verified AD4 G-code download transport is configured";
    const position=Object.fromEntries(Object.entries(state.position||{}).map(([axis,value])=>[axis.toUpperCase(),value]));
@@ -82,7 +79,11 @@
     }
     renderer.update(state);
    }
-  }catch(error){if(error.name!=="AbortError"){nextReadAt=Date.now()+15000;text("ad4-live-status","Tracking unavailable: "+error.message)}}
+  }catch(error){if(error.name!=="AbortError"){
+   nextReadAt=Date.now()+15000;
+   text("ad4-live-status","Tracking unavailable: "+error.message);
+   $("ad4-live-status").hidden=false;
+  }}
   finally{if(activeController===controller)inFlight=false}
  }
  function start(){
@@ -94,7 +95,7 @@
   viewing=false;manager.dataset.liveViewing="false";clearInterval(timer);timer=null;
   controller?.abort();controller=null;
   if(renderer){renderer.dispose();renderer=null}token=null;inFlight=false;
-  text("ad4-live-status","Toolpath paused");
+  $("ad4-live-status").hidden=true;
  }
  $("ad4-live-toolpath-toggle").onchange=()=>{$("ad4-live-toolpath-toggle").checked?start():stop()};
  $("ad4-live-right").onclick=()=>renderer?.reset();
@@ -108,6 +109,6 @@
  manager.addEventListener("close",()=>{stop();camera()});
  for(const id of ["ad4-live-toggle","ad4-snapshot"])$(id).addEventListener("click",()=>{$("ad4-live-camera-toggle").checked=false;camera()});
  document.addEventListener("visibilitychange",()=>{camera();if(document.hidden)controller?.abort();else if(viewing){controller=new AbortController();inFlight=false;nextReadAt=0;refresh()}});
- if(demo){$("ad4-live-toolpath-toggle").disabled=true;$("ad4-live-camera-toggle").disabled=true;text("ad4-live-status","Live tracking requires the printer server")}
+ if(demo){$("ad4-live-toolpath-toggle").disabled=true;$("ad4-live-camera-toggle").disabled=true}
 })();
 

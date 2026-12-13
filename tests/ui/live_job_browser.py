@@ -58,7 +58,7 @@ def run():
                 page.route('**/api/printer/**', printer)
                 page.route('**/api/slice/engine', lambda route: route.fulfill(status=503, content_type='application/json', body='{"available":false}'))
                 page.goto('http://127.0.0.1:' + str(server.server_port), wait_until='domcontentloaded')
-                page.wait_for_function('globalThis.AD4LiveRenderer && globalThis.app?.gui?.slicer', timeout=30000)
+                page.wait_for_function('globalThis.AD4LiveRenderer && globalThis.app?.gui?.slicer && document.querySelector("#ad4-v3-top [data-route=printer]") && getComputedStyle(document.getElementById("loading")).display==="none"', timeout=45000)
                 original = page.evaluate('globalThis.app.gui.slicer.exported_gcode')
                 page.locator('#ad4-v3-top [data-route="printer"]').click()
                 assert page.locator("#ad4-printer-shell").get_attribute("open") is None
@@ -71,6 +71,8 @@ def run():
                 page.wait_for_function('document.querySelector("#ad4-live-canvas canvas") !== null && document.querySelector("#ad4-live-camera").naturalWidth > 0',timeout=15000)
                 assert page.locator('#ad4-live-toolpath-toggle').is_checked()
                 assert page.locator('#ad4-live-camera-toggle').is_checked()
+                assert page.locator('#ad4-live-job > .ad4-section-title, #ad4-live-job h4, #ad4-live-source').count()==0
+                assert page.locator('#ad4-live-status').is_hidden(), 'Routine telemetry should not repeat the current print'
                 for switch,viewer in (('ad4-live-toolpath-toggle','ad4-live-canvas'),('ad4-live-camera-toggle','ad4-live-camera')):
                     header=page.locator('#'+switch).locator('xpath=ancestor::*[contains(@class,"ad4-live-visual-head")]').bounding_box()
                     toggle=page.locator('#'+switch).bounding_box()
@@ -104,7 +106,7 @@ def run():
                 assert requests.count('/camera/live') > cameras_before
                 assert page.locator('#ad4-live-camera-toggle').is_checked()
                 page.wait_for_function('document.querySelector("#ad4-live-position").textContent.includes("2 / 3")')
-                assert page.locator('#ad4-live-source').inner_text().startswith('Source: retained copy')
+                assert page.locator('#ad4-live-status').is_hidden()
                 assert page.locator('#ad4-live-fetch').is_enabled()
                 assert not any('/current-job/fetch' in path for path in requests[request_start:]), 'Entering Printer must not automatically download from hardware'
                 box = page.locator('.ad4-live-pair').evaluate('(e)=>({width:e.clientWidth,overflow:e.scrollWidth,cols:getComputedStyle(e).gridTemplateColumns})')

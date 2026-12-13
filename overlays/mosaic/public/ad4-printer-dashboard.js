@@ -85,8 +85,6 @@
   const printSummary=page.querySelector(".ad4-printer-current");
   if(printSummary)live.prepend(printSummary);
   // Both streams are controlled by their switches, never by the canvas itself.
-  const actions=live.querySelector(".ad4-tools");
-  if(actions){const heading=document.createElement("h4");heading.textContent="Visual controls";actions.before(heading)}
  }
  const control=section("controls");
  if(control){
