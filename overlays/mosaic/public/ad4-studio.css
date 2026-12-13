@@ -156,6 +156,7 @@ body.ad4-has-model #ad4-empty-hint {display:none;}
   margin-top:11px;border:1px solid #3c5663;border-radius:10px;background:#111a21;}
 
 #ad4-manager-status {display:block;min-height:20px;}
+#ad4-manager-status[hidden] {display:none;}
 #notifications {bottom:calc(var(--ad4-dock) + 8px);z-index:140;}
 #notifications .notification {background:#26343b;border:1px solid #536357;color:#ecf4f6;}
 

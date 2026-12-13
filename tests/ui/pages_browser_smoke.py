@@ -669,6 +669,10 @@ with sync_playwright() as p:
                     failures.append(f"{width}: file filter input not editable")
                 if not page.locator("#ad4-file-sort").is_visible() or not page.locator("#ad4-page-size").is_visible():
                     failures.append(f"{width}: file sorting or pagination missing")
+                if page.locator("#ad4-file-sort").input_value()!="date":
+                    failures.append(f"{width}: printer files must default to newest recorded uploads")
+                if page.get_by_text("Tap a stored filename to load its printer thumbnail.").count():
+                    failures.append(f"{width}: obsolete thumbnail instruction")
                 if not page.locator("#ad4-upload-job").is_visible() or not page.locator("#ad4-upload-job").is_disabled():
                     failures.append(f"{width}: upload action missing or enabled in demo")
                 page.screenshot(path=f"/tmp/ad4-pages-printer-files-{width}.png",full_page=False)
@@ -688,6 +692,8 @@ with sync_playwright() as p:
                 for id in ("ad4-diagnostic-doctor","ad4-diagnostic-info","ad4-diagnostic-position"):
                     if not page.locator("#"+id).is_visible():
                         failures.append(f"{width}: missing diagnostics action {id}")
+                    if not page.locator("#"+id).get_attribute("title") or not page.locator("#"+id).get_attribute("aria-description"):
+                        failures.append(f"{width}: diagnostic action {id} lacks tooltip")
                 page.screenshot(path=f"/tmp/ad4-pages-printer-diagnostics-{width}.png",full_page=False)
                 if page.locator("#ad4-v3-printer-page").evaluate("(e)=>e.scrollWidth>e.clientWidth+1"):
                     failures.append(f"{width}: Printer horizontal overflow")

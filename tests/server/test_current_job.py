@@ -173,6 +173,29 @@ def test_archived_copy_is_scoped_and_never_claims_remote_download(setup_job, mon
     assert jobs.snapshot(bridge)['source'] is None
 
 
+def test_retained_file_view_is_read_only_scoped_and_checksum_verified(setup_job, monkeypatch):
+    monkeypatch.setattr(bridge, 'listed_files', lambda force=False: ['/data/test.gx'])
+    scope, _ = jobs.connection(bridge)
+    source = jobs.remember(bridge, scope, '/data/test.gx', GCODE, 'original.gcode')
+    details = bridge.printer_file_details()
+    assert details[0]['viewable'] is True
+    assert details[0]['source_downloaded'] is False
+    handler = Mock()
+    handler.wfile = io.BytesIO()
+    jobs.stored_source(handler, '/data/test.gx', bridge)
+    assert handler.wfile.getvalue() == GCODE
+    assert handler.send_header.call_args_list[0].args[0] == 'Content-Type'
+    with pytest.raises(ValueError, match='not in the current printer listing'):
+        jobs.stored_source(handler, '/data/missing.gx', bridge)
+    path = jobs.archive_root(bridge) / source['sha256']
+    path.write_bytes(b'changed source')
+    with pytest.raises(ValueError, match='checksum'):
+        jobs.stored_source(handler, '/data/test.gx', bridge)
+    monkeypatch.setattr(bridge, 'SELECTED', {'host': '192.168.1.43', 'profile': None})
+    jobs.stored_source(handler, '/data/test.gx', bridge)
+    assert handler.json.call_args.args[0] == 409
+
+
 def test_stale_status_never_associates_an_old_file_with_a_live_print(setup_job, monkeypatch):
     scope, _ = jobs.connection(bridge)
     jobs.remember(bridge, scope, '/data/test.gx', GCODE, 'original.gcode')

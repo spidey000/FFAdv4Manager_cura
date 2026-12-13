@@ -8,7 +8,7 @@ let lastPrinterReceivedAt=0;
 let lastPrinterState=null, hardwareConnected=false, printerReady=false, activeJob=false, recordingState=null, refreshPromise=null;
 const encode=encodeURIComponent;
 function say(msg,isError=false){
- status.textContent=msg;status.dataset.error=String(isError);
+ status.textContent=msg;status.hidden=!msg;status.dataset.error=String(isError);
  if(isError)emit("ad4:printer-feedback",{phase:"error",message:String(msg)});
  // Upload/print actions originate in the layer viewport as well as the
  // manager. Surface their failure where the user initiated the action.
@@ -136,29 +136,30 @@ function renderFiles(){
  const holder=el("ad4-file-list");holder.replaceChildren();
  for(const file of list.slice(page*size,(page+1)*size)){
   const line=document.createElement("div");line.className="ad4-file-row";
-  line.dataset.remotePath=file.path;line.tabIndex=0;line.setAttribute("role","group");line.title="Select "+file.name+" to load its thumbnail";
-  line.addEventListener("keydown",event=>{
-   if(event.target===line&&(event.key==="Enter"||event.key===" ")){
-    event.preventDefault();line.click();
-   }
-  });
+  line.dataset.remotePath=file.path;line.setAttribute("role","group");
   const meta=document.createElement("div");meta.className="ad4-file-meta";
   const title=document.createElement("strong");title.textContent=file.name;title.title=file.name;
   const small=document.createElement("small");
-  small.textContent=[duration(file.estimated_seconds),file.hotend!=null?file.hotend+"°C / "+fmt(file.bed,"°C"):"",date(file.uploaded_at)].filter(x=>x&&x!=="—").join(" · ")||"Stored on printer";
+  small.textContent=[file.estimated_seconds!=null?"≈"+duration(file.estimated_seconds):"",file.hotend!=null?file.hotend+"°C / "+fmt(file.bed,"°C"):"",date(file.uploaded_at)].filter(x=>x&&x!=="—").join(" · ")||"Stored on printer";
   meta.append(title,small);
+  const view=document.createElement("button");view.type="button";view.textContent="View";
+  view.disabled=!file.viewable;
+  view.title=file.viewable?"Open the retained G-code in the read-only sliced viewer" :
+   file.view_reason||"No retained source: the printer can list files and return thumbnails, but GX download is unverified";
+  view.setAttribute("aria-label","View "+file.name+" — "+view.title);
+  view.addEventListener("click",async()=>{
+   try{
+    const selection=JSON.stringify(await api("/session"));
+    const blob=await api("/files/source?file="+encode(file.path));
+    if(selection!==JSON.stringify(await api("/session")))throw Error("Printer selection changed while opening the file");
+    document.dispatchEvent(new CustomEvent("ad4:stored-file-preview",{detail:{file,text:await blob.text(),selection}}));
+   }catch(error){say("Cannot view stored file: "+error.message,true)}
+  });
   const start=document.createElement("button");start.textContent="Print";start.disabled=busy||!hardwareConnected||!printerReady||activeJob;
   const reason=busy?"Another printer action is running":!hardwareConnected?"Printer disconnected":activeJob?"A print is already running":"Review and start this stored file";
   start.title=reason;start.setAttribute("aria-label","Print "+file.name+" — "+reason);
-  start.addEventListener("click",async()=>{
-   const selection=await confirmPrint({filename:file.name,time:file.estimated_seconds!=null?duration(file.estimated_seconds):null,
-    nozzle:file.hotend,bed:file.bed,remoteFile:file.path,start:true});
-   if(selection)await task("Starting stored print",()=>post("/actions",{
-    action:"print",file:file.path,timelapse:selection.timelapse,timelapse_mode:selection.mode,
-    timelapse_interval:selection.interval,timelapse_fps:selection.fps
-   }));
-  });
-  line.append(meta,start);holder.append(line);
+  start.addEventListener("click",()=>printStored(file));
+  line.append(meta,view,start);holder.append(line);
  }
  if(!list.length){const p=document.createElement("p");p.className="ad4-help";
   p.textContent=!hardwareConnected?"Files unavailable · Printer disconnected":files.length?"No files match your search":"No files stored on the printer";
@@ -166,6 +167,22 @@ function renderFiles(){
  el("ad4-files-page").textContent="Page "+(page+1)+" / "+pages;
  el("ad4-files-prev").disabled=page===0;
  el("ad4-files-next").disabled=page>=pages-1;
+}
+async function printStored(file,expectedSession=null){
+ try{
+  if(!file?.path||!files.some(item=>item.path===file.path))return say("Refresh the printer file list before printing",true);
+  if(expectedSession&&JSON.stringify(await api("/session"))!==expectedSession)
+   return say("Printer selection changed; reopen the stored file",true);
+  const selection=await confirmPrint({filename:file.name,time:file.estimated_seconds!=null?"≈"+duration(file.estimated_seconds):null,
+   nozzle:file.hotend,bed:file.bed,remoteFile:file.path,start:true,
+   remoteWarning:true});
+  if(selection&&expectedSession&&JSON.stringify(await api("/session"))!==expectedSession)
+   return say("Printer selection changed during confirmation; nothing was sent",true);
+  if(selection)await task("Starting stored print",()=>post("/actions",{
+   action:"print",file:file.path,timelapse:selection.timelapse,timelapse_mode:selection.mode,
+   timelapse_interval:selection.interval,timelapse_fps:selection.fps
+  }));
+ }catch(error){say(error.message,true)}
 }
 function renderGallery(){
  const holder=el("ad4-gallery");holder.replaceChildren();
@@ -303,7 +320,7 @@ function openManagerPanel(){
   say("Public preview · Open the authenticated server to use printer controls");
   return;
  }
- say("Loading printer status…");
+ say("");
  refresh().then(()=>schedulePoll(lastPrinterState?.refreshing?1500:10000)).catch(e=>{say(e.message,true);schedulePoll(30000)});
  loadVisibleData();api("/session").catch(()=>{});
 }
@@ -375,13 +392,15 @@ function videoLength(seconds){
 async function confirmPrint({
  filename,material="Artillery PLA Basic",nozzle=null,bed=null,time=null,
  filament=null,layers=null,layerHeight=null,speed=null,support=null,adhesion=null,
- bytes=null,remoteFile=null,gcode=null,start=true
+ bytes=null,remoteFile=null,remoteWarning=false,gcode=null,start=true
 }){
  const dlg=document.createElement("dialog");dlg.className="ad4-print-confirm";
  dlg.setAttribute("aria-label",start?"Review print job":"Review printer upload");
  const heading=document.createElement("h3");heading.textContent=start?"Review before printing":"Review before upload";
  const subtitle=document.createElement("p");subtitle.className="ad4-preflight-subtitle";
- subtitle.textContent=start?"Confirm the actual sliced job, printer and recording settings.":"The file will be uploaded but not started.";
+ subtitle.textContent=remoteWarning?
+  "Retained G-code is a local copy; the printer's stored GX contents cannot be verified. Confirm the printer file before starting.":
+  start?"Confirm the actual sliced job, printer and recording settings.":"The file will be uploaded but not started.";
  const details=document.createElement("dl");details.className="ad4-preflight-details";
  const value=v=>v===null||v===undefined||v===""||v==="—"?"Not reported":String(v);
  function detail(label,text,optionalClass){
@@ -564,7 +583,7 @@ async function upload(start){
 }
 el("ad4-upload").addEventListener("click",()=>upload(false));
 el("ad4-send-print").addEventListener("click",()=>upload(true));
-globalThis.AD4Printer={upload,refresh,loadVisibleData,api,post,task,confirmPrint,say,closeVideo,
+globalThis.AD4Printer={upload,refresh,loadVisibleData,api,post,task,confirmPrint,printStored,say,closeVideo,
  get busy(){return busy},get status(){return lastPrinterState},
  setFileSearch:()=>{page=0;renderFiles()}};
 // One status reader when the manager is closed. The manager's own poller owns

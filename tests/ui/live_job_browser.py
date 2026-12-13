@@ -34,10 +34,14 @@ def run():
         requests.append(path)
         if path == '/camera/live':
             return route.fulfill(status=200, content_type='image/jpeg', headers={'Cache-Control': 'no-store'}, body=picture.getvalue())
+        if path.startswith('/files/source?'):
+            return route.fulfill(status=200, content_type='text/plain', body=CODE)
         if path.startswith('/current-job/toolpath'): data = geometry
         elif path == '/current-job': data = state
         elif path == '/status': data = state['status']
-        elif path.startswith('/files'): data = []
+        elif path.startswith('/files?'): data = [{'path':'/data/part.gx','name':'part.gx','viewable':True,'source_downloaded':False,
+                                                    'uploaded_at':'2026-12-13T10:00:00+00:00','estimated_seconds':500}]
+        elif path == '/files': data = ['/data/part.gx']
         elif path == '/profiles': data = []
         elif path == '/session': data = {'profile': None, 'notifying': False}
         elif path == '/timelapse': data = {'running': False, 'encoding': False}
@@ -55,6 +59,7 @@ def run():
                 page = browser.new_page(viewport={'width': width, 'height': 1000})
                 errors = []
                 page.on('pageerror', lambda error: errors.append(str(error)))
+                page.on('dialog', lambda dialog: dialog.accept())
                 page.route('**/api/printer/**', printer)
                 page.route('**/api/slice/engine', lambda route: route.fulfill(status=503, content_type='application/json', body='{"available":false}'))
                 page.goto('http://127.0.0.1:' + str(server.server_port), wait_until='domcontentloaded')
@@ -152,8 +157,19 @@ def run():
                 page.locator('[data-printer-go="overview"]').click()
                 page.wait_for_function('document.querySelector("#ad4-live-canvas canvas") !== null && document.querySelector("#ad4-live-camera").naturalWidth > 0',timeout=15000)
                 assert page.locator('#ad4-live-toolpath-toggle').is_checked() and page.locator('#ad4-live-camera-toggle').is_checked()
+                page.locator('#ad4-printer-shell').click()
+                page.locator('[data-printer-go="files"]').click()
+                page.wait_for_function('document.querySelector("#ad4-file-list button") !== null')
+                page.locator('#ad4-file-list button',has_text='View').click()
+                page.wait_for_function('document.body.dataset.ad4Screen === "sliced"',timeout=15000)
+                assert page.locator('#ad4-v3-stored-print').is_visible()
+                assert page.locator('#ad4-v3-stored-info').is_visible()
+                assert page.locator('#ad4-v3-send').count()==0
+                assert page.evaluate('globalThis.app.gui.slicer.exported_gcode') == original
+                assert page.evaluate('globalThis.AD4StoredPreview?.file?.name') == 'part.gx'
+                assert not any('/tools/preview?' in path for path in requests), 'View must not substitute a thumbnail for G-code'
                 page.locator('#ad4-v3-top [data-route="preview"]').click()
-                page.wait_for_function('document.querySelector("#ad4-live-canvas canvas") === null')
+                assert page.evaluate('globalThis.AD4StoredPreview') is None
                 assert page.locator('#ad4-live-camera').get_attribute('src') is None
                 assert not errors, errors
                 page.close()

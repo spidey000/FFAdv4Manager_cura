@@ -755,7 +755,7 @@ export function ad4_delete_model(uuid) {
   <section class="ad4-section">
     <div class="ad4-section-title"><h3>Printer files</h3><button id="ad4-refresh-files">Refresh files</button></div>
     <div class="ad4-file-filters">
-      <label>Sort <select id="ad4-file-sort"><option value="name">Name</option><option value="duration">Duration</option><option value="date">Upload date</option></select></label>
+      <label>Sort <select id="ad4-file-sort"><option value="date" selected>Upload date · newest first</option><option value="name">Name</option><option value="duration">Duration</option></select></label>
       <label>Per page <select id="ad4-page-size"><option>5</option><option selected>10</option><option>20</option></select></label>
     </div>
     <div id="ad4-file-list" class="ad4-file-list" aria-label="Stored printer files"></div>

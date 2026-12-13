@@ -1637,6 +1637,7 @@ body[data-ad4-screen=printer] #ad4-v3-printer-page{
 #ad4-v3-printer-page #ad4-manager>.ad4-head,
 #ad4-v3-printer-page #ad4-manager>.ad4-grid{display:none!important}
 #ad4-v3-printer-page #ad4-manager-status{margin:0 0 12px!important;min-height:0}
+#ad4-v3-printer-page #ad4-manager-status[hidden]{display:none!important}
 #ad4-v3-printer-page #ad4-manager .ad4-printer-internal-view>.ad4-section{
  min-width:0!important;width:100%!important;margin:0!important;padding:14px!important;
  background:var(--printer-surface)!important;
@@ -1652,6 +1653,14 @@ body[data-ad4-screen=printer] #ad4-v3-printer-page{
 }
 #ad4-v3-printer-page #ad4-manager .ad4-printer-internal-view[data-printer-panel=diagnostics]>.ad4-section:first-child{
  grid-column:1/-1
+}
+#ad4-v3-printer-page #ad4-manager .ad4-diagnostics-tip{
+ grid-column:1/-1;margin:0;padding:9px 12px;border:1px solid var(--printer-border);
+ border-radius:8px;color:var(--v3-muted);line-height:1.45
+}
+#ad4-v3-printer-page #ad4-manager .ad4-diagnostics-tip[hidden]{display:none!important}
+#ad4-v3-printer-page #ad4-manager [data-printer-panel=diagnostics] .ad4-tools button:focus-visible{
+ outline:2px solid var(--printer-accent);outline-offset:2px
 }
 #ad4-v3-printer-page #ad4-manager .ad4-tools{
  display:grid!important;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr))!important;

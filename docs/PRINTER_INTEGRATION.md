@@ -43,9 +43,14 @@ The existing Printer manager now includes:
   separately from the selected in-memory connection.
 - Upload an external GX/G-code, inspect its metadata and SHA-256, convert G-code
   to a downloadable GX, or export the current server slice as GX.
-- Tap a stored filename to request its M662 thumbnail. Stored-print confirmation
-  requests the thumbnail too. Firmware/file names that do not support M662
-  display an unavailable preview without preventing other file operations.
+- Printer files default to newest recorded upload date first (undated files follow).
+  Tapping the filename no longer requests an M662 thumbnail. **View** opens
+  retained executable G-code in the read-only sliced viewer, where layers,
+  file metadata and a separate **Print stored file** action are available.
+  It is disabled when the server has no source for that printer filename; M661
+  and M662 cannot supply the GX contents. The confirmation before printing a
+  retained upload warns that printer bytes cannot be verified. Stored-print
+  confirmation may still request a single on-demand thumbnail.
 - Read the raw M661 listing, rename the physical printer and open the CLI guide.
 - Start/stop a bounded one-hour status history and download JSONL. Browser alerts
   require the browser's notification permission and an open page. Linux desktop
@@ -195,6 +200,12 @@ use the exact uploaded G-code layer heights for automatic print sessions before
 starting M24; if the uploaded file cannot be parsed, it explicitly falls back
 to a uniform height, not the previous job's source.
 
+The live view renders estimated completed layers opaque and the current and
+remaining layers at 28% opacity using the same deposited-bead geometry. Z-based
+layer estimates cannot establish progress within the current layer. If no stable
+layer estimate exists yet, the entire path remains translucent rather than
+asserting that any part is printed.
+
 Printed segments are never sampled. A toolpath exceeding 500,000 deposited
 segments is not drawn at all: the full layer-height table remains available for
 estimation, and the preview reports its limit instead of fabricating gaps.
@@ -211,6 +222,16 @@ G-code. References examined:
 
 - https://github.com/Parallel-7/flashforge-api-docs/wiki/Adventurer-4-Series
 - https://github.com/Parallel-7/flashforge-api-docs/wiki/TCP-Protocol
+
+`/api/printer/files/source?file=...` serves only a SHA-256-checked, locally
+retained executable source scoped to the current connection and still listed on
+that printer. It does not retrieve a remote GX. View availability in the Files
+list means the retained source can be read, **not** that the printer file's bytes
+have been verified. The sliced viewer remains read-only without an STL: it cannot
+re-slice or change Cura parameters. Starting a stored print uses the listed
+printer filename, subject to the live-status confirmation, not the browser's
+retained G-code bytes. Files without a retained source cannot be viewed until
+an independently verified download transport exists.
 
 The backend records source provenance in `/api/printer/current-job`; the compact
 Printer overview does not repeat file names, hashes or provenance text available

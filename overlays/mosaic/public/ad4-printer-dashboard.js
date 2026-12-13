@@ -80,6 +80,39 @@
   add("diagnostics",advanced);
   const heading=tools.querySelector("h3");if(heading)heading.textContent="Upload & convert";
  }
+ // Titles explain the effect before a diagnostic or connection action runs.
+ // aria-description gives keyboard and assistive-technology users the same hint.
+ const diagnosticTips={
+  "ad4-profile-use":"Select this saved network connection for future printer requests.",
+  "ad4-profile-delete":"Delete this saved connection profile; does not change the printer.",
+  "ad4-profile-add":"Save the entered printer address as a new connection profile.",
+  "ad4-diagnostic-doctor":"Run the CLI connection and configuration checks; does not move the printer.",
+  "ad4-diagnostic-info":"Read the printer's reported model and firmware information.",
+  "ad4-diagnostic-position":"Read the firmware-reported X/Y/Z position (M114); does not move the printer.",
+  "ad4-profile-detail":"Load the selected profile into the editable connection fields.",
+  "ad4-profile-update":"Save edited address and ports to the selected connection profile.",
+  "ad4-config-show":"Read persistent CLI/server connection defaults into the fields.",
+  "ad4-config-save":"Replace persistent CLI/server connection defaults after confirmation.",
+  "ad4-config-reset":"Clear persistent CLI/server connection defaults after confirmation.",
+  "ad4-raw-list":"Read the printer's unformatted file listing; does not download GX data.",
+  "ad4-rename-machine":"Rename the physical printer after confirmation; network connection may reset.",
+  "ad4-monitor-start":"Record status snapshots to a server log for up to one hour.",
+  "ad4-monitor-stop":"Stop recording new status snapshots; keep the existing log.",
+  "ad4-wait-start":"Start a non-motion wait for the chosen bed temperature or machine state.",
+  "ad4-wait-stop":"Cancel the active server-side wait without changing printer state."
+ };
+ const diagnosticHelp=document.createElement("p");
+ diagnosticHelp.className="ad4-help ad4-diagnostics-tip";
+ diagnosticHelp.hidden=true;views.diagnostics.prepend(diagnosticHelp);
+ for(const [id,tip] of Object.entries(diagnosticTips)){
+  const action=$(id);if(!action)continue;
+  action.title=tip;action.setAttribute("aria-description",tip);
+  const show=()=>{diagnosticHelp.textContent=tip;diagnosticHelp.hidden=false};
+  action.addEventListener("focus",show);
+  action.addEventListener("click",show);
+  action.addEventListener("pointerenter",show);
+ }
+ $("ad4-config-reset")?.classList.add("ad4-destructive");
  const live=section("live");
  if(live){
   const printSummary=page.querySelector(".ad4-printer-current");

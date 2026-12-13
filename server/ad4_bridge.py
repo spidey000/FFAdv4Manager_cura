@@ -495,15 +495,35 @@ def printer_file_details(force=False):
     if not isinstance(names, list):
         raise ValueError('Invalid printer file listing')
     metadata = _read_file_metadata().get(_metadata_scope(), {})
+    from server import current_job
+    scope, _ = current_job.connection(sys.modules[__name__])
+    retained = current_job._index(sys.modules[__name__])
     result = []
     for name in names:
         if not isinstance(name, str):
             continue
-        fields = metadata.get(name.rsplit('/', 1)[-1], {})
-        result.append({'path': name, 'name': name.rsplit('/', 1)[-1],
+        basename = name.rsplit('/', 1)[-1]
+        fields = metadata.get(basename, {})
+        source = retained.get(scope + ':' + basename)
+        digest = source.get('sha256', '') if isinstance(source, dict) else ''
+        valid_digest = (isinstance(digest, str) and len(digest) == 64
+                        and all(c in '0123456789abcdef' for c in digest))
+        local = current_job.archive_root(sys.modules[__name__]) / digest if valid_digest else None
+        retained = (isinstance(source, dict) and source.get('remote_file') == name
+                    and local is not None and local.is_file() and not local.is_symlink())
+        too_large = retained and local.stat().st_size > current_job.MAX_STORED_VIEW_BYTES
+        viewable = retained and not too_large
+        reason = None
+        if too_large:
+            reason = 'Retained source exceeds the 70 MiB safe preview limit'
+        elif not viewable:
+            reason = 'No retained source; printer GX download is unverified'
+        result.append({'path': name, 'name': basename,
                        'estimated_seconds': fields.get('estimated_seconds'),
                        'hotend': fields.get('hotend'), 'bed': fields.get('bed'),
-                       'uploaded_at': fields.get('uploaded_at')})
+                       'uploaded_at': fields.get('uploaded_at'),
+                       'viewable': viewable, 'view_reason': reason,
+                       'source_downloaded': viewable and source.get('remote_verified') is True})
     return result
 
 
@@ -751,6 +771,9 @@ class Handler(SimpleHTTPRequestHandler):
                 if parse_qs(url.query).get('details') == ['1']:
                     return self.json(200, printer_file_details(force=self.headers.get('X-AD4-Refresh') == '1'))
                 return self.json(200, listed_files(force=self.headers.get('X-AD4-Refresh') == '1'))
+            if path == '/api/printer/files/source':
+                from server import current_job
+                return current_job.stored_source(self, parse_qs(url.query).get('file', [''])[0], sys.modules[__name__])
             if path == '/api/printer/profiles':
                 return self.json(200, json.loads(command('profiles', 'list', selected=False)))
             if path == '/api/printer/diagnostics':

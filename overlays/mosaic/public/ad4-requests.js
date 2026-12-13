@@ -28,7 +28,9 @@
   if(mutates)invalidate();
   const controller=new AbortController(),generation=epoch;
   const item={controller,users:0,promise:null};
-  const timer=read?setTimeout(()=>controller.abort(),15000):null;
+  // A retained toolpath can be tens of MiB; only this read needs more than
+  // the normal fast printer-status deadline. Never retry a partial transfer.
+  const timer=read?setTimeout(()=>controller.abort(),/\/files\/source\?/.test(key)?60000:15000):null;
   item.promise=(async()=>{
    try{
     const response=await fetch(url,{cache:"no-store",credentials:"same-origin",...fetchOptions,

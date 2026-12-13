@@ -11,7 +11,7 @@ const root = document.body;
  * The build system replaces REVISION_UI with the exact frontend checkout hash.
  * Neither a GitHub Pages preview nor a failed API request may invent a backend version.
  */
-const VERSION_UI = "0.2.30";
+const VERSION_UI = "0.2.31";
 const REVISION_UI = "__AD4_FRONTEND_REV__";
 const validRevision = value => /^[0-9a-f]{7,40}$/i.test(value || "");
 const versionStamp = document.createElement("div");
@@ -350,7 +350,7 @@ function closeSheet(){
 function ensureSheet(){
  if(innerWidth<=767&&!root.classList.contains("ad4-sheet-open"))$("ad4-dock-settings")?.click();
 }
-function sliceReady(){return $("slice-export-container")?.dataset.active==="true" && typeof globalThis.app?.gui?.slicer?.exported_gcode==="string";}
+function sliceReady(){return !savedPreviewOpen && $("slice-export-container")?.dataset.active==="true" && typeof globalThis.app?.gui?.slicer?.exported_gcode==="string";}
 function hasModel(){return Boolean(globalThis.app?.gui?.file?.stl_file_name) && modelCount()>0;}
 function refreshState(){
  updatePlateError();
@@ -370,7 +370,7 @@ function refreshState(){
  const slice=$("ad4-dock-slice");
  if(slice)slice.disabled=staticPreview || !model || !plateValid || $("slice-progress-container")?.dataset.active==="true";
  const newPreview=$("ad4-v3-preview-status");
- if(newPreview)newPreview.textContent=savedPreviewOpen?"Saved G-code · preview only":sliced?(staticPreview?"Demo G-code · preview only":"Real G-code ready"):"Slice a model to preview layers";
+ if(newPreview)newPreview.textContent=savedPreviewOpen?(globalThis.AD4StoredPreview?"Retained printer-file source · review only":"Saved G-code · preview only"):sliced?(staticPreview?"Demo G-code · preview only":"Real G-code ready"):"Slice a model to preview layers";
  const navSlice=$("ad4-v3-nav-slice");if(navSlice)navSlice.classList.toggle("ready",sliced);
  const slicingBusy=$("slice-progress-container")?.dataset.active==="true";
  const start=$("ad4-v3-run-slice");if(start){start.hidden=staticPreview||!model||sliced;start.disabled=staticPreview||slicingBusy||!plateValid}
@@ -404,6 +404,7 @@ function activate(name){
  if(name!=="sliced"&&savedPreviewOpen){
   globalThis.app?.gui?.saved_preview?.set_saved_preview(null);
   savedPreviewOpen=false;
+  globalThis.AD4StoredPreview=null;
  }
  root.dataset.ad4Screen=name;
  $("sidebar-container")?.setAttribute("aria-hidden",String(name!=="print"&&name!=="filament"));
@@ -1667,6 +1668,7 @@ async function showRecovered(id){
  const text=await recovered.data.text();
  if(!savedEntries.some(entry=>entry.id===id))return;
  recoveredSlice=recovered.info;
+ globalThis.AD4StoredPreview=null;
  globalThis.app.gui.saved_preview.set_saved_preview({...recovered.info,text});
  savedPreviewOpen=true;
  activate("sliced");
@@ -1685,7 +1687,7 @@ async function restoreSaved(id){
   await loadRecoveredSlice();return;
  }
  setSavedId(id);recoveredSlice=entry;
- gui.saved_preview.set_saved_preview(null);savedPreviewOpen=false;
+ gui.saved_preview.set_saved_preview(null);savedPreviewOpen=false;globalThis.AD4StoredPreview=null;
  refreshState();activate("sliced");
  notify("Saved job restored. Model and Cura settings verified.");
 }
@@ -1702,6 +1704,37 @@ async function forgetRecoveredSlice(id){
 document.addEventListener("ad4:last-slice-changed",async()=>{
  await loadRecoveredSlice();if(savedEntries[0])setSavedId(savedEntries[0].id);
 });
+document.addEventListener("ad4:stored-file-preview",event=>{
+ const {file,text,selection}=event.detail||{};
+ const gui=globalThis.app?.gui;
+ if(!file?.path||!text||!gui?.saved_preview||gui.slicer.cura_engine.active)return notify("Stored source is unavailable or slicing is in progress");
+ if((modelCount()>0||savedPreviewOpen||sliceReady())&&
+    !confirm("Open the retained printer-file source for review? This replaces the current viewer preview, not your model or saved jobs."))return;
+ globalThis.AD4StoredPreview={file,selection};
+ gui.saved_preview.set_saved_preview({name:file.name,text});
+ savedPreviewOpen=true;
+ activate("sliced");refreshState();renderTools();
+ notify(file.source_downloaded?"Previously downloaded source · current GX may differ":"Retained upload copy · printer GX contents unverified");
+});
+const storedDetails=actionButton("ad4-v3-stored-info","File info",()=>{
+ const file=globalThis.AD4StoredPreview?.file;if(!file)return;
+ const panel=document.createElement("dialog");panel.className="ad4-slice-details";
+ panel.setAttribute("aria-label","Stored file information");
+ const heading=make("h2",null,"Stored file · review only");
+ const note=make("p",null,file.source_downloaded?"Previously downloaded source · current GX may differ":"Retained server upload · printer GX contents unverified");
+ const list=document.createElement("dl");
+ for(const [label,value] of [["File",file.name],["Upload date",file.uploaded_at?new Date(file.uploaded_at).toLocaleString():"Not reported"],
+  ["Print time · estimate",file.estimated_seconds!=null?"≈"+Math.round(file.estimated_seconds/60)+" min":"Not reported"],
+  ["Nozzle",file.hotend!=null?file.hotend+" °C":"Not reported"],["Bed",file.bed!=null?file.bed+" °C":"Not reported"]])list.append(make("dt",null,label),make("dd",null,String(value)));
+ const close=make("button",null,"Close");close.type="button";close.onclick=()=>panel.close();
+ panel.append(heading,note,list,close);document.body.append(panel);
+ panel.addEventListener("close",()=>panel.remove(),{once:true});panel.showModal();
+});
+const storedPrint=actionButton("ad4-v3-stored-print","Print stored file",()=>{
+ const record=globalThis.AD4StoredPreview;
+ if(record)globalThis.AD4Printer?.printStored(record.file,record.selection);
+},true);
+storedPrint.title="Review status and start the listed printer file; a retained upload copy does not verify its GX contents";
 const upload=actionButton("ad4-v3-send","Send only",()=>{if(!staticPreview)globalThis.AD4Printer?.upload(false)});
 upload.setAttribute("aria-label","Send to printer without printing");
 const print=actionButton("ad4-v3-print","Send + print",()=>{if(!staticPreview)globalThis.AD4Printer?.upload(true)},true);
@@ -1713,7 +1746,8 @@ function renderTools(){
  if(current==="preview"){
   action.append(openModel,removeModel,...(staticPreview?[demoModel]:[]),...(staticPreview?[]:[runSlice]));
  }else if(current==="sliced"){
-  if(savedPreviewOpen)action.append(previewLayers,openLibrary);
+  if(globalThis.AD4StoredPreview)action.append(previewLayers,storedDetails,storedPrint);
+  else if(savedPreviewOpen)action.append(previewLayers,openLibrary);
   else action.append(previewLayers,sliceDetails,exportGcode,upload,print);
  }
  // Profile save/update actions live inside "Profiles & filters". Do not duplicate

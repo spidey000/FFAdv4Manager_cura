@@ -1,7 +1,6 @@
 """Exercise the actual manager controllers with a simulated API, never hardware."""
 import ast
 import functools
-import io
 import json
 import os
 from pathlib import Path
@@ -9,7 +8,6 @@ import shutil
 import tempfile
 import threading
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
-from PIL import Image
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -21,21 +19,17 @@ def run():
                   if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == 'dialog' for t in node.targets))
     markup = markup[:markup.index('<script')]
     calls = []
-    preview_requests = []
     session = {'profile': 'AD4', 'host': None, 'notifying': False}
     state = {'machine_status': 'READY', 'bed_current': 25}
     record = {'running': False, 'encoding': False}
-    bitmap = io.BytesIO()
-    Image.new('RGB', (80, 60), 'gray').save(bitmap, 'BMP')
     def api(route):
         req = route.request
         path = req.url.split('/api/printer', 1)[1]
         calls.append((req.method, path, req.post_data))
-        if path.startswith('/tools/preview'):
-            preview_requests.append(route)
-            return
+        if path == '/files/source?file=%2Fdata%2Ftest.gx':
+            return route.fulfill(status=200, content_type='text/plain', body=';LAYER:0\nG1 X1 Y2 E1\n')
         if path == '/status': data = state
-        elif path.startswith('/files?'): data = [{'path': '/data/test.gx', 'name': 'test.gx', 'estimated_seconds': 120}]
+        elif path.startswith('/files?'): data = [{'path': '/data/test.gx', 'name': 'test.gx', 'estimated_seconds': 120, 'viewable': True, 'source_downloaded': False}]
         elif path == '/files': data = ['/data/test.gx']
         elif path == '/timelapse': data = record
         elif path == '/timelapses': data = []
@@ -66,7 +60,6 @@ def run():
                 browser = p.chromium.launch(headless=True, executable_path=os.environ.get("CHROME_BIN") or shutil.which("google-chrome") or shutil.which("chromium") or None, args=['--no-sandbox'])
                 for width in (390, 1280):
                     session['profile'] = 'AD4'
-                    preview_requests.clear()
                     page = browser.new_page(viewport={'width': width, 'height': 900})
                     errors = []
                     page.on('pageerror', lambda error: errors.append(str(error)))
@@ -76,6 +69,7 @@ def run():
                     page.wait_for_function('globalThis.AD4Tools !== undefined')
                     page.locator('#ad4-open-manager').click()
                     page.wait_for_function('document.getElementById("ad4-machine").textContent === "READY"')
+                    assert page.locator('#ad4-manager-status').is_hidden(), 'Routine loading banner must not persist'
                     assert page.locator('#ad4-timelapse-stop').is_disabled()
                     page.locator('#ad4-discover').click()
                     page.get_by_role('button', name='AD4 · 192.168.1.42 · Connect').click()
@@ -86,22 +80,13 @@ def run():
                     page.wait_for_function('document.getElementById("ad4-manager-status").textContent.includes("completed")')
                     page.locator('#ad4-config-show').click()
                     page.wait_for_function('document.getElementById("ad4-conn-timeout").value === "9"')
-                    with page.expect_request('**/tools/preview?*'):
-                        page.locator('#ad4-file-list strong').click()
-                    # Refresh replaces the requested row before its preview returns.
-                    page.evaluate('globalThis.AD4Printer.refresh()')
-                    assert len(preview_requests) == 1
-                    preview_requests[0].fulfill(status=200, content_type='image/bmp', body=bitmap.getvalue())
-                    page.wait_for_function('document.querySelector("#ad4-file-list img")?.naturalWidth > 0')
-                    page.evaluate('globalThis.AD4Printer.refresh()')
-                    page.wait_for_function('document.querySelector("#ad4-file-list img")?.naturalWidth > 0')
-                    session['profile'] = 'other-printer'
-                    page.evaluate('globalThis.AD4Printer.refresh()')
-                    assert page.locator('#ad4-file-list img').count() == 0
-                    session['profile'] = 'AD4'
-                    page.evaluate('globalThis.AD4Printer.refresh()')
-                    page.wait_for_function('document.querySelector("#ad4-file-list img")?.naturalWidth > 0')
-                    assert len(preview_requests) == 1, 'Refresh must not request more printer thumbnails'
+                    page.evaluate('document.addEventListener("ad4:stored-file-preview", e => window.testStoredFile=e.detail)')
+                    page.locator('#ad4-file-list strong').click()
+                    assert not any('/tools/preview?' in path for _,path,_ in calls), 'Filename must not fetch a thumbnail'
+                    page.locator('#ad4-file-list button', has_text='View').click()
+                    page.wait_for_function('window.testStoredFile?.text?.includes("G1 X1")')
+                    assert page.evaluate('window.testStoredFile.file.source_downloaded') is False
+                    assert 'Loading printer status' not in page.locator('#ad4-manager-status').inner_text()
                     page.locator('#ad4-local-job').set_input_files({'name': 'part.gcode', 'mimeType': 'text/plain', 'buffer': b'M104 S205\nM140 S55\nG1 X1\n'})
                     page.locator('#ad4-inspect-job').click()
                     page.wait_for_function('document.getElementById("ad4-inspect-result").textContent.includes("test-sha")')
