@@ -791,18 +791,30 @@ with sync_playwright() as p:
                     failures.append("Public Pages exposed physical printing")
                 if width in (320,390):
                     # Pure UI states: synthetic telemetry, never an actual printer request.
-                    page.evaluate('document.dispatchEvent(new CustomEvent("ad4:printer-state",{detail:{machine_status:"READY",progress_percent:80}}))')
+                    layout=page.evaluate('''() => {
+                      const strip=document.getElementById('ad4-printer-strip').getBoundingClientRect();
+                      const nav=document.getElementById('ad4-v3-top').getBoundingClientRect();
+                      return {top:strip.top,overlap:strip.bottom-nav.top};
+                    }''')
+                    assert abs(layout['top'])<1 and layout['overlap']<=1, f"Printer status is not first: {layout}"
+                    page.evaluate('document.dispatchEvent(new CustomEvent("ad4:printer-state",{detail:{machine_status:"READY",progress_percent:80,elapsed_seconds:60}}))')
                     assert page.locator('#ad4-strip-percent').is_hidden(), "Idle progress must not show"
-                    page.evaluate('document.dispatchEvent(new CustomEvent("ad4:printer-state",{detail:{machine_status:"BUILDING_COMPLETED",progress_percent:100}}))')
+                    assert page.locator('#ad4-strip-times').is_hidden(), "Idle time must not show"
+                    page.evaluate('document.dispatchEvent(new CustomEvent("ad4:printer-state",{detail:{machine_status:"BUILDING_COMPLETED",progress_percent:100,remaining_seconds:0}}))')
                     assert page.locator('#ad4-strip-percent').is_hidden(), "Completed is not an active print"
-                    page.evaluate('document.dispatchEvent(new CustomEvent("ad4:printer-state",{detail:{machine_status:"BUILDING_FROM_SD",progress_percent:42}}))')
+                    assert page.locator('#ad4-strip-times').is_hidden(), "Completed has no active timers"
+                    page.evaluate('document.dispatchEvent(new CustomEvent("ad4:printer-state",{detail:{machine_status:"BUILDING_FROM_SD",progress_percent:42,elapsed_seconds:3661,remaining_seconds:89}}))')
                     assert page.locator('#ad4-strip-percent').inner_text()=="42%"
+                    assert page.locator('#ad4-strip-times').inner_text()=="Elapsed 1:01:01 · Remaining 01:29"
+                    page.evaluate('document.dispatchEvent(new CustomEvent("ad4:printer-state",{detail:{machine_status:"BUILDING_FROM_SD",progress_percent:42,elapsed_seconds_estimate:730,remaining_seconds_estimate:1810}}))')
+                    assert page.locator('#ad4-strip-times').inner_text()=="Elapsed ≈12:10 · Remaining ≈30:10"
                     page.evaluate('document.dispatchEvent(new CustomEvent("ad4:printer-feedback",{detail:{phase:"success",message:"Print requested · awaiting printer status"}}))')
                     assert page.locator('#ad4-strip-feedback').is_visible()
                     page.evaluate('document.dispatchEvent(new CustomEvent("ad4:printer-state",{detail:{machine_status:"BUILDING_FROM_SD",progress_percent:42}}))')
                     assert page.locator('#ad4-strip-feedback').is_hidden(), "Confirmed printing must clear waiting message"
                     page.evaluate('document.dispatchEvent(new CustomEvent("ad4:printer-state",{detail:{machine_status:"BUILDING_FROM_SD",progress_percent:42,stale:true}}))')
                     assert page.locator('#ad4-strip-percent').is_hidden(), "Stale status must hide progress"
+                    assert page.locator('#ad4-strip-times').is_hidden(), "Stale status must hide times"
                     # Settings edits earlier invalidated the demo G-code. Use an isolated
                     # synthetic slice only to inspect the read-only information dialog.
                     page.evaluate('''() => {
@@ -816,8 +828,9 @@ with sync_playwright() as p:
                     assert "estimated" in page.locator('.ad4-slice-details').inner_text()
                     page.locator('.ad4-slice-details > button').click()
                     assert page.locator('#ad4-v3-print').is_disabled(), "Demo must not enable printing"
+                    page.evaluate('document.dispatchEvent(new CustomEvent("ad4:printer-state",{detail:{machine_status:"BUILDING_FROM_SD",progress_percent:42,elapsed_seconds_estimate:730,remaining_seconds_estimate:1810}}))')
                     assert not page.evaluate('document.documentElement.scrollWidth>innerWidth+1'), "Feedback bar caused overflow"
-                    page.screenshot(path=f'/tmp/ad4-print-feedback-{width}.png')
+                    page.screenshot(path=f'/tmp/ad4-pages-feedback-{width}.png')
                     page.evaluate('document.getElementById("slice-export-container").dataset.active="false"')
             except Exception as error:
                 failures.append(f"{width}: V3 navigation failed: {error}")
