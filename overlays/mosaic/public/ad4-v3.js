@@ -11,7 +11,7 @@ const root = document.body;
  * The build system replaces REVISION_UI with the exact frontend checkout hash.
  * Neither a GitHub Pages preview nor a failed API request may invent a backend version.
  */
-const VERSION_UI = "0.2.33";
+const VERSION_UI = "0.2.34";
 const REVISION_UI = "__AD4_FRONTEND_REV__";
 const validRevision = value => /^[0-9a-f]{7,40}$/i.test(value || "");
 const versionStamp = document.createElement("div");
@@ -465,6 +465,9 @@ if(!staticPreview){
  sliceInfo.querySelector(".ad4-v3-info-card").hidden=true;
  const panel=make("div","ad4-v3-info-card");panel.id="ad4-v3-recovered-panel";
  panel.append(make("p",null,"No model is loaded. Browse saved jobs in App, or open a model to slice."));
+ const generate=make("button",null,"Generate toolpath");generate.id="ad4-v3-slice-info-generate";
+ generate.type="button";generate.hidden=true;
+ generate.addEventListener("click",()=>$("ad4-dock-slice")?.click());panel.append(generate);
  const browse=make("button",null,"Open saved jobs");browse.type="button";browse.addEventListener("click",()=>activate("app"));panel.append(browse);
  sliceInfo.append(panel);
 }
@@ -700,10 +703,10 @@ transform.innerHTML='<button type="button" class="ad4-v3-sheet-handle" id="ad4-v
 '<div class="ad4-v3-transform-top"><strong>Transform</strong><small id="ad4-v3-transform-help">Select a model on the plate to transform it</small></div>'+
 '<nav class="ad4-v3-mode"><button type="button" data-mode="translate">'+svg("move")+'Move</button><button type="button" data-mode="rotate">'+svg("rotate")+'Rotate</button><button type="button" data-mode="scale">'+svg("scale")+'Scale</button></nav>'+
 '<div class="ad4-v3-camera-toolbar" aria-label="3D camera views"><button id="ad4-v3-view-fit" type="button">Fit model</button><button id="ad4-v3-view-top" type="button">Top view</button><button id="ad4-v3-view-iso" type="button">Isometric</button></div>'+
-'<div class="ad4-v3-snap"><label><input id="ad4-v3-snap" type="checkbox" checked> Snap 5 mm / 5°</label></div>'+
+'<div class="ad4-v3-snap"><label><input id="ad4-v3-snap" type="checkbox" checked> Snap to 5 mm / 5° (drag &amp; ruler)</label></div>'+
  '<div class="ad4-v3-axis-list"></div>'+
 '<label class="ad4-v3-snap ad4-v3-lock-proportions" id="ad4-v3-scale-lock-row" hidden><input id="ad4-v3-scale-lock-all" type="checkbox"><span>Lock proportions</span></label>'+
-'<div class="ad4-v3-transform-actions"><button type="button" id="ad4-v3-rotate90">Rotate Z +45°</button><button type="button" id="ad4-v3-transform-reset">Reset selected axis</button><button type="button" id="ad4-v3-transform-apply">Apply</button></div>';
+'<div class="ad4-v3-transform-actions"><button type="button" id="ad4-v3-rotate90">Rotate Z +45°</button><button type="button" id="ad4-v3-transform-reset">Reset rotation</button><button type="button" id="ad4-v3-transform-apply">View model</button></div>';
 root.append(transform);
 const axisList=transform.querySelector(".ad4-v3-axis-list");
 let mode="rotate";
@@ -852,7 +855,10 @@ function normalized(mode,value,snap,exact,axis){
  const rounded=snap&&!exact?Math.round(value/5)*5:value;
  // A model outside the bed is an editable state, never an invalid numeric
  // transform. Only reject nonfinite, nonpositive or absurdly large values.
- if(mode==="scale")return rounded>=0.01&&rounded<=MAX_EDIT_MM?rounded:null;
+ if(mode==="scale"){
+  const dimension=snap&&!exact?Math.max(5,rounded):rounded;
+  return dimension>=0.01&&dimension<=MAX_EDIT_MM?dimension:null;
+ }
  if(mode==="translate")return Math.abs(rounded)<=MAX_EDIT_MM?rounded:null;
  const [low,high]=axisBounds(axis);
  return rounded>=low&&rounded<=high?rounded:null;
@@ -1015,8 +1021,8 @@ const arrangeButton=navButton("layout-grid","Arrange",()=>{
  plate.ad4_auto_arrange();
 });
 arrangeButton.id="ad4-v3-auto-arrange";
-arrangeButton.setAttribute("aria-label","Auto arrange all models without collisions");
-arrangeButton.title="Auto Arrange · try to fit all models safely; otherwise keep current positions";
+arrangeButton.setAttribute("aria-label","Arrange all models, rotating by 90 degrees if needed to fit");
+arrangeButton.title="Arrange all models with 2 mm clearance; try quarter-turns only if needed. No partial placement.";
 viewerTransform.append(arrangeButton);
 const cloneButton=navButton("copy-plus","Clone",()=>{
  const plate=globalThis.app?.gui?.model_viewer;
@@ -1056,8 +1062,12 @@ proportionsLabel.innerHTML='<input id="ad4-viewer-scale-lock-all" type="checkbox
 proportionsLabel.querySelector("input").addEventListener("change",e=>setAllAxisLocks(e.target.checked));
 editorBox.append(proportionsLabel);
 const snapLabel=make("label","ad4-viewer-snap");
-snapLabel.innerHTML='<input id="ad4-viewer-snap" type="checkbox" checked><span>Snap 5</span>';
+snapLabel.innerHTML='<input id="ad4-viewer-snap" type="checkbox" checked><span>Snap · 5 mm / 5°</span>';
 editorBox.append(snapLabel);
+const viewerReset=make("button","ad4-viewer-reset");
+viewerReset.type="button";viewerReset.hidden=true;
+viewerReset.addEventListener("click",()=>$("ad4-v3-transform-reset").click());
+editorBox.append(viewerReset);
 viewerTransform.append(editorBox);
 $("viewer")?.append(viewerTransform);
 let scaleBaseline=null,scaleDragActive=false,scaleSyncing=false;
@@ -1073,7 +1083,13 @@ function ensureScaleLock(){
   const mesh=controls.object,old=scaleBaseline,now=mesh.scale;
   const unlocked=["x","y","z"].filter(a=>!isAxisLocked(a,mesh)&&Math.abs(old[a])>1e-8);
   const axis=unlocked.reduce((best,a)=>!best||Math.abs(now[a]/old[a]-1)>Math.abs(now[best]/old[best]-1)?a:best,null);
-  const ratio=axis?now[axis]/old[axis]:1;
+  const rawRatio=axis?now[axis]/old[axis]:1;
+  const base=axis?modelBaseSize(axis,mesh):NaN;
+  const dimension=axis?base*Math.abs(now[axis]):NaN;
+  const snapped=$("ad4-v3-snap").checked&&dimension>0&&Number.isFinite(dimension)
+   ?Math.max(5,Math.round(dimension/5)*5):dimension;
+  const ratio=axis&&snapped!==dimension&&base>0
+   ?snapped/(base*Math.abs(old[axis])):rawRatio;
   scaleSyncing=true;
   try{
    for(const a of ["x","y","z"])now[a]=isAxisLocked(a,mesh)||!Number.isFinite(ratio)||ratio<=0?old[a]:old[a]*ratio;
@@ -1082,13 +1098,26 @@ function ensureScaleLock(){
  });
 }
 const scaleLockPoll=setInterval(()=>{ensureScaleLock();if(activeViewerMode==="scale"&&!scaleDragActive&&!scaleBaseline)captureScaleBaseline()},500);
-snapLabel.querySelector("input").addEventListener("change",e=>{$("ad4-v3-snap").checked=e.target.checked;if(activeViewerMode)setTransform(mode)});
+function syncGizmoSnap(){
+ const controls=globalThis.app?.gui?.model_viewer?.model_controls;
+ if(!controls)return;
+ const enabled=$("ad4-v3-snap").checked;
+ controls.setTranslationSnap(enabled?5:null);
+ controls.setRotationSnap(enabled?Math.PI/36:null);
+ // Three.js scale snap is a unitless scale factor, not millimetres. Scale
+ // dimensions are snapped in the objectChange handler using model geometry.
+ controls.setScaleSnap(null);
+}
+
+snapLabel.querySelector("input").addEventListener("change",e=>{$("ad4-v3-snap").checked=e.target.checked;syncGizmoSnap();if(activeViewerMode)setTransform(mode)});
 function setTransform(next){
  activeViewerMode=next;
  editorBox.hidden=next===null;
  compactValues.hidden=next===null;
  snapLabel.hidden=next===null;
  proportionsLabel.hidden=next!=="scale";
+ viewerReset.hidden=next!=="scale"&&next!=="rotate";
+ viewerReset.textContent=next==="scale"?"Reset size · 100%":"Reset rotation · 0°";
  $("ad4-v3-scale-lock-row").hidden=next!=="scale";
  if(next===null){
   for(const b of viewerTransform.querySelectorAll("[data-viewer-mode]"))b.setAttribute("aria-pressed","false");
@@ -1103,6 +1132,7 @@ function setTransform(next){
   return;
  }
  mode=next;
+ syncGizmoSnap();
  if(next==="scale"){ensureScaleLock();captureScaleBaseline();}
  for(const b of viewerTransform.querySelectorAll("[data-viewer-mode]"))b.setAttribute("aria-pressed",String(b.dataset.viewerMode===next));
  for(const b of transform.querySelectorAll("[data-mode]"))b.setAttribute("aria-pressed",String(b.dataset.mode===next));
@@ -1117,7 +1147,7 @@ function setTransform(next){
   btn?.firstElementChild?.click();
  }
  $("ad4-v3-rotate90").hidden=next!=="rotate";
- $("ad4-v3-transform-reset").textContent=next==="scale"?"Reset unlocked sizes":"Reset transformation";
+ $("ad4-v3-transform-reset").textContent=next==="scale"?"Reset size · 100%":next==="rotate"?"Reset rotation":"Reset position";
  for(const axis of ["x","y","z"]){
   const row=axisRows[axis],input=row.querySelector(".ad4-v3-axis-value");
   input.min=String(axisBounds(axis)[0]);input.max=String(axisBounds(axis)[1]);
@@ -1138,6 +1168,9 @@ function reconcileTransformSelection(){
  if(activeViewerMode&&!selectedMesh())setTransform(null);
 }
 document.addEventListener("ad4:models-changed",reconcileTransformSelection);
+// Native focus detaches TransformControls. A clone is focused after it is
+// registered, so restore the current gizmo on the new mesh immediately.
+document.addEventListener("ad4:model-cloned",()=>setTransform(activeViewerMode||"translate"));
 // Read the live Three.js mesh rather than the native text inputs: upstream
 // updates those inputs only after dragging ends, so they lag the gizmo.
 function liveTransformValue(mesh,axis){
@@ -1243,7 +1276,7 @@ modeBar?.addEventListener("pointerup",event=>{
 
 
 for(const b of transform.querySelectorAll("[data-mode]"))b.addEventListener("click",()=>setTransform(b.dataset.mode));
-$("ad4-v3-snap").addEventListener("change",()=>setTransform(mode));
+$("ad4-v3-snap").addEventListener("change",()=>{$("ad4-viewer-snap").checked=$("ad4-v3-snap").checked;syncGizmoSnap();if(activeViewerMode)setTransform(mode)});
 $("ad4-v3-rotate90").addEventListener("click",()=>{
  if(mode!=="rotate")return;
  const value=Number(sourceAxis("z")?.value)||0;
@@ -1428,7 +1461,7 @@ const editorButtons={
  camera:()=>{activate("printer");if(!staticPreview)openPrinter("camera")},
  orient:()=>{activate("transform");setTransform("rotate")},
  move:()=>{activate("transform");setTransform("translate")},
- slice:()=>{if(sliceReady())activate("sliced");else if(staticPreview||!hasModel()||recoveredSlice)activate("slice-info");else $("ad4-dock-slice")?.click()}
+ slice:()=>{if(sliceReady())activate("sliced");else activate("slice-info")}
 };
 // File and Slice are separate workflows. Model selection gets its own dock item.
 const modelsDock=toolBtn("boxes","Models",toggleModelsMenu,"ad4-v3-nav-models");
@@ -1438,7 +1471,7 @@ modelsDock.setAttribute("aria-controls","ad4-v3-models-menu");
 bottom.append(
  toolBtn("file","File",editorButtons.file,"ad4-v3-nav-file"),
  modelsDock,
- toolBtn("layers","Slice",editorButtons.slice,"ad4-v3-nav-slice")
+ toolBtn("layers","Layers",editorButtons.slice,"ad4-v3-nav-slice")
 );
 
 const modelsMenu=make("section","ad4-v3-models-menu");
@@ -1739,7 +1772,7 @@ const upload=actionButton("ad4-v3-send","Send only",()=>{if(!staticPreview)globa
 upload.setAttribute("aria-label","Send to printer without printing");
 const print=actionButton("ad4-v3-print","Send + print",()=>{if(!staticPreview)globalThis.AD4Printer?.upload(true)},true);
 print.setAttribute("aria-label","Send to printer and start printing");
-const runSlice=actionButton("ad4-v3-run-slice","Slice model",()=>{if(!staticPreview)$("ad4-dock-slice")?.click();else notify("Slicing requires the private CuraEngine server")},true);
+const runSlice=actionButton("ad4-v3-run-slice","Generate toolpath",()=>{if(!staticPreview)$("ad4-dock-slice")?.click();else notify("Slicing requires the private CuraEngine server")},true);
 function renderTools(){
  action.replaceChildren();
  // Saved jobs are listed only in App, not duplicated in the Slice menu.
@@ -1764,6 +1797,13 @@ function renderTools(){
  syncModelsDock();
  runSlice.hidden=staticPreview||!hasModel()||sliceReady();
  runSlice.disabled=staticPreview||currentPlateStatus()?.valid!==true;
+ const infoGenerate=$("ad4-v3-slice-info-generate");
+ if(infoGenerate){
+  infoGenerate.hidden=!hasModel();infoGenerate.disabled=runSlice.disabled;
+  $("ad4-v3-recovered-panel").querySelector("p").textContent=hasModel()
+   ?"No layers yet. Generate a toolpath with CuraEngine to review the sliced result."
+   :"No model is loaded. Browse saved jobs in App, or open a model to slice.";
+ }
   removeModel.hidden=!hasModel();
  previewLayers.hidden=!sliceReady()&&!savedPreviewOpen;
  exportGcode.disabled=!sliceReady();

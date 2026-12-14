@@ -67,11 +67,16 @@ export function installPlateOperations({
       const p=entry(mesh);
       return {...p,outline:p.outline.map(([x,z])=>[x-mesh.position.x,z-mesh.position.z])};
     });
-    const placements=arrangeFootprints(pieces,AD4_BED,2);
-    if (!placements) return quiet?false:fail("These models cannot all fit on the Adventurer 4 build plate");
+    const placements=arrangeFootprints(pieces,AD4_BED,2,true);
+    if (!placements) return quiet?false:fail("Auto Arrange found no safe layout. Rotate or resize a model and try again; nothing moved");
     const byId=new Map(meshes.map(m=>[m.uuid,m]));
+    const before=new Map(meshes.map(mesh=>[mesh,{
+      position:mesh.position.clone(),quaternion:mesh.quaternion.clone()
+    }]));
+    const quarterTurn=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),Math.PI/2);
     for (const place of placements) {
       const mesh=byId.get(place.id);
+      if(place.quarterTurns)mesh.quaternion.premultiply(quarterTurn);
       mesh.position.x=place.x;
       mesh.position.z=place.z;
       mesh.updateMatrixWorld(true);
@@ -79,7 +84,11 @@ export function installPlateOperations({
     // The planner and editor MUST agree; never keep an invalid partial layout.
     const result=check(meshes);
     if (!result.valid) {
-      for (const mesh of meshes) restore(mesh);
+      for (const [mesh,pose] of before){
+        mesh.position.copy(pose.position);mesh.quaternion.copy(pose.quaternion);
+        mesh.updateMatrixWorld(true);
+      }
+      updateOverlays();renderer.invalidate();
       return quiet?false:fail(result.reason);
     }
     for (const mesh of meshes) remember(mesh);
@@ -121,6 +130,7 @@ export function installPlateOperations({
     clearSliceState();
     renderer.invalidate();
     emit("models-changed",{count:Object.keys(models).length});
+    emit("model-cloned",{id:mesh.uuid});
     emit("plate-status",status());
     return true;
   }

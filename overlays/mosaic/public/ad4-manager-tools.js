@@ -111,7 +111,9 @@
  async function poll(){
   const alerts=$("ad4-browser-notify").checked;
   const history=$("ad4-monitor-state").closest("details"),wait=$("ad4-wait-result").closest("details");
-  const visible=manager.open&&!document.hidden&&(!history?.closest("[hidden]")&&history?.open||!wait?.closest("[hidden]")&&wait?.open);
+  const diagnostics=manager.querySelector('[data-printer-panel="diagnostics"]');
+  const visible=manager.open&&!document.hidden&&(
+   diagnostics&&!diagnostics.hidden||!history?.closest("[hidden]")&&history?.open||!wait?.closest("[hidden]")&&wait?.open);
   if(demo||polling||P.busy||(!alerts&&!visible))return;
   polling=true;
   try{
@@ -122,6 +124,10 @@
    $("ad4-wait-result").textContent=t.waiting?"Waiting (maximum 1 hour)":t.wait_result?JSON.stringify(t.wait_result):"No wait active";
    $("ad4-monitor-start").disabled=t.monitoring;$("ad4-monitor-stop").disabled=!t.monitoring;
    $("ad4-wait-start").disabled=t.waiting;$("ad4-wait-stop").disabled=!t.waiting;
+   const monitorBadge=history?.querySelector("summary .ad4-diagnostic-state");
+   const waitBadge=wait?.querySelector("summary .ad4-diagnostic-state");
+   if(monitorBadge){monitorBadge.textContent=t.monitoring?"Recording":"Stopped";monitorBadge.dataset.active=String(t.monitoring)}
+   if(waitBadge){waitBadge.textContent=t.waiting?"Waiting":"Inactive";waitBadge.dataset.active=String(t.waiting)}
    const event=[...t.records].reverse().find(r=>["state_change","offline"].includes(r.event));
    if(event&&lastEvent&&event.timestamp!==lastEvent&&$("ad4-browser-notify").checked&&Notification.permission==="granted")new Notification("Adventurer 4",{body:event.machine_status||event.event});
    if(event)lastEvent=event.timestamp;

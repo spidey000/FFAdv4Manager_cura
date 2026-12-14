@@ -68,14 +68,50 @@
  add("files",tools);
  add("media",section("timelapse"));
  const connections=section("connection");
- if(connections){connections.open=false;add("diagnostics",connections)}
+ if(connections){
+  connections.open=false;
+  connections.querySelector("summary").textContent="Connections · choose printer address";
+  add("diagnostics",connections);
+  const active=document.createElement("p");
+  active.id="ad4-active-connection";active.className="ad4-diagnostic-context";
+  active.setAttribute("role","status");active.textContent="Selected connection: not checked";
+  connections.querySelector("summary").after(active);
+  const settings=$("ad4-profile-detail")?.parentElement;
+  if(settings){
+   const details=document.createElement("details");details.className="ad4-printer-network-settings";
+   details.innerHTML="<summary>Advanced network settings · server defaults</summary>"+
+    "<p class=\"ad4-diagnostic-context\">Change ports or persistent defaults only when the printer address requires it. Saving defaults affects future CLI/server requests.</p>";
+   settings.before(details);details.append(settings);
+  }
+  const checks=$("ad4-diagnostic-doctor")?.parentElement;
+  const result=$("ad4-diagnostic-result");
+  if(checks&&result){
+   const group=document.createElement("section");
+   group.className="ad4-section ad4-printer-checks";
+   group.innerHTML="<h3>Read-only checks</h3>"+
+    "<p class=\"ad4-diagnostic-context\">Test connectivity, read reported machine information or read reported coordinates. No movement commands.</p>";
+   group.append(checks,result);add("diagnostics",group);
+  }
+ }
  // The tools section mixes file upload with diagnostic details. Retain all
  // operations, but place advanced tools into the diagnostics view.
  if(tools){
   const advanced=document.createElement("section");advanced.className="ad4-section ad4-printer-advanced";
-  advanced.innerHTML="<h3>Advanced tools</h3>";
-  for(const details of [...tools.children].filter(x=>x.tagName==="DETAILS")){
-   details.open=false;advanced.append(details);
+  advanced.innerHTML="<h3>Optional diagnostics</h3>"+
+   "<p class=\"ad4-diagnostic-context\">These tools are separate from print controls. Open only the task you need.</p>";
+  const descriptions=[
+   ["Printer file list &amp; identity","Read raw file names, or deliberately rename the physical printer (changes the printer)."],
+   ["Status history &amp; alerts","Optional server recording; the printer continues to run independently."],
+   ["Wait for a condition","Server-side watch for temperature or state; it does not pause or move the printer."]
+  ];
+  for(const [index,details] of [...tools.children].filter(x=>x.tagName==="DETAILS").entries()){
+   details.open=false;
+   const [label,description]=descriptions[index];
+   details.querySelector("summary").innerHTML=label+
+    (index===0?"":' <span class="ad4-diagnostic-state">Not checked</span>');
+   const context=document.createElement("p");context.className="ad4-diagnostic-context";
+   context.textContent=description;details.querySelector("summary").after(context);
+   advanced.append(details);
   }
   add("diagnostics",advanced);
   const heading=tools.querySelector("h3");if(heading)heading.textContent="Upload & convert";
