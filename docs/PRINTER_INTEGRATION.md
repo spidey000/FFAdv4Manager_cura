@@ -55,6 +55,9 @@ The existing Printer manager now includes:
   Every Diagnostics action has a separate ? explanation button, including
   disabled actions. Tapping the ? shows an inline tooltip without running the
   action; keyboard focus and desktop hover also expose explanations.
+  The Diagnostics page separates connection profiles, read-only checks and
+  optional tools. History/wait badges indicate server-reported state only;
+  connection selection does not prove that the printer is reachable.
 - Start/stop a bounded one-hour status history and download JSONL. Browser alerts
   require the browser's notification permission and an open page. Linux desktop
   alerts use the existing CLI `notify` and require `notify-send` on the server.
@@ -117,6 +120,17 @@ filesystems, different host aliases and unrelated third-party printer clients
 do not share this cooperative lock; use one service account and a consistent
 printer address for managed workers.
 
+## Model editor workflow
+
+**Layers** opens the read-only sliced preview (or a no-layers-yet explanation);
+**Generate toolpath** is the explicit CuraEngine slicing action. Move/Rotate
+handles snap to 5 mm/5° when enabled; dragged Scale dimensions snap the driven
+axis to 5 mm. Exact numeric edits bypass snap. Visible Rotate and Scale resets
+restore 0° and 100% respectively (Scale respects locked axes). Clone focuses
+and reattaches the transform gizmo. Arrange preserves the entire plate if no
+valid layout exists; after trying the current orientations, it tries 90° turns
+with 2 mm clearance.
+
 ## Demand-driven UI requests
 
 The header, Printer workspace and live viewer share GET requests in flight.
@@ -133,7 +147,7 @@ cached observations; explicit Refresh bypasses browser and file-list caches.
 | Printer files | Opening Files, explicit refresh, or a completed upload while Files is visible |
 | Gallery | Opening Timelapses, explicit refresh, deletion, or recording completion |
 | Profiles | Opening Diagnostics or after editing a connection |
-| History/wait telemetry | Only in their visible panels or for explicitly enabled browser alerts |
+| History/wait telemetry | While Diagnostics is visible, in the opened history/wait panel, or for explicitly enabled browser alerts |
 | Engine availability | Initially; retry every minute only while unavailable and visible |
 | Backend version | Initially and on a later return to the tab, not periodically |
 | Slice progress | At most once a second while slicing and visible |

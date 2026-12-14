@@ -55,6 +55,22 @@ test("Auto Arrange places multiple meshes with a 2mm gap and centres the group",
      assert.equal(polygonsOverlap(entries[i].outline,entries[j].outline,2),false);
 });
 
+test("Arrange quarter-turns models only when necessary to fit the complete plate",()=>{
+ const bed={minX:-60,maxX:60,minZ:-40,maxZ:40,minY:0,maxY:250};
+ const pieces=[{id:"wide",outline:rect(70,50),lowY:0,highY:10},
+               {id:"turn",outline:rect(65,40),lowY:0,highY:10}];
+ assert.equal(arrangeFootprints(pieces,bed,2),null);
+ const plan=arrangeFootprints(pieces,bed,2,true);
+ assert.equal(plan.length,2);
+ assert.ok(plan.some(p=>p.quarterTurns===1));
+ const entries=pieces.map((p,i)=>{
+  const outline=plan[i].quarterTurns?p.outline.map(([x,z])=>[-z,x]):p.outline;
+  return {...p,outline:shifted(outline,plan[i].x,plan[i].z)};
+ });
+ assert.equal(validatePlate(entries,bed).valid,true);
+ assert.equal(polygonsOverlap(entries[0].outline,entries[1].outline,2),false);
+});
+
 test("large or too many clones fail atomically (never return a partial plan)",()=>{
  const oversized=[{id:"oversized",outline:rect(221,30),lowY:0,highY:15}];
  assert.equal(arrangeFootprints(oversized),null);

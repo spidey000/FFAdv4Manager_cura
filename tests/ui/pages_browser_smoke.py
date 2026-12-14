@@ -120,6 +120,8 @@ with sync_playwright() as p:
                     move_tool.click()
                     scale_tool=page.locator('#ad4-viewer-transform [data-viewer-mode="scale"]')
                     scale_tool.click()
+                    reset_scale=page.locator('#ad4-viewer-transform .ad4-viewer-reset')
+                    assert reset_scale.is_visible() and 'Reset size' in reset_scale.inner_text()
                     assert page.locator('#ad4-v3-resize-lock').count()==0
                     assert page.locator('#ad4-viewer-lock').count()==0
                     assert page.locator('#ad4-viewer-values [data-lock-axis]').count()==3
@@ -183,7 +185,16 @@ with sync_playwright() as p:
                     assert abs(final["x"]-after["x"])<0.01, (after,final)
                     assert abs(final["y"]-after["y"])<0.01, (after,final)
                     assert abs(final["z"]-target_z)<0.03, (target_z,final)
-                    print("MILLIMETRE SCALE / PER-AXIS LOCKS PASSED",flush=True)
+                    reset_scale.click()
+                    reset=dimensions()
+                    base_z=page.evaluate("""()=>{
+                      const mv=app.gui.model_viewer,mesh=mv.models[mv.focused].mesh;
+                      mesh.geometry.computeBoundingBox();
+                      return mesh.geometry.boundingBox.max.z-mesh.geometry.boundingBox.min.z;
+                    }""")
+                    assert abs(reset['z']-base_z)<0.03, (reset,base_z)
+                    assert abs(reset['x']-final['x'])<0.03 and abs(reset['y']-final['y'])<0.03, (reset,final)
+                    print("MILLIMETRE SCALE / PER-AXIS LOCKS / RESET PASSED",flush=True)
                     scale_tool.click()
 
                 # Public documentation shots must show the REAL loaded Three.js model,
@@ -755,7 +766,17 @@ with sync_playwright() as p:
                     toolbar.locator('[data-viewer-mode="rotate"]').click()
                     if toolbar.locator('[data-viewer-mode="rotate"]').get_attribute("aria-pressed")!="true":
                         failures.append(f"{width}: Rotate does not activate native transform")
+                    if not page.evaluate("""()=>{
+                      const c=app.gui.model_viewer.model_controls;
+                      return c.translationSnap===5&&Math.abs(c.rotationSnap-Math.PI/36)<1e-8;
+                    }"""):
+                        failures.append(f"{width}: native drag snap is not enabled")
                     page.locator("#ad4-viewer-snap").uncheck()
+                    if not page.evaluate("""()=>{
+                      const c=app.gui.model_viewer.model_controls;
+                      return c.translationSnap===null&&c.rotationSnap===null;
+                    }"""):
+                        failures.append(f"{width}: native drag snap remains enabled after toggle")
                     if page.locator("#ad4-v3-snap").is_checked():
                         failures.append(f"{width}: snap toolbar not linked to native control")
                     page.locator("#ad4-viewer-snap").check()
@@ -766,6 +787,11 @@ with sync_playwright() as p:
                     page.wait_for_function(
                         "(old) => Object.keys(app.gui.model_viewer.models).length===old+1",
                         arg=before_count,timeout=7000)
+                    if not page.evaluate("""()=>{
+                      const mv=app.gui.model_viewer,c=mv.model_controls;
+                      return c.enabled&&c.object===mv.models[mv.focused]?.mesh&&Boolean(c.getHelper()?.parent);
+                    }"""):
+                        failures.append(f"{width}: clone lost the selected model's transform gizmo")
                     plate=page.evaluate("""()=>{
                       const mv=app.gui.model_viewer;
                       return {status:mv.ad4_plate_status(),count:Object.keys(mv.models).length};
@@ -819,7 +845,7 @@ with sync_playwright() as p:
                     failures.append(f"{width}: footer clipped: {dock_rect}")
                 page.screenshot(path=f"/tmp/ad4-pages-transform-{width}.png",full_page=False)
                 page.locator("#ad4-v3-nav-slice").click()
-                if page.evaluate("document.body.dataset.ad4Screen")!="slice-info":failures.append(f"{width}: Slice does not show its unavailable-state panel")
+                if page.evaluate("document.body.dataset.ad4Screen")!="slice-info":failures.append(f"{width}: Layers does not show the preparation panel")
                 page.screenshot(path=f"/tmp/ad4-pages-slice-{width}.png",full_page=False)
                 page.locator('#ad4-v3-top [data-route="preview"]').click()
                 page.wait_for_function("document.body.dataset.ad4Screen==='preview'",timeout=4000)

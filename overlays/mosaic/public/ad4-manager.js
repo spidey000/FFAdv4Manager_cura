@@ -612,6 +612,9 @@ async function loadProfiles(force=false){
  const select=el("ad4-connection-profiles");select.replaceChildren();
  for(const name of profiles){const op=document.createElement("option");op.value=name;op.textContent=name+(session.profile===name?" · active":"");select.append(op)}
  if(session.profile)select.value=session.profile;
+ const active=document.getElementById("ad4-active-connection");
+ if(active)active.textContent="Selected for requests: "+(session.profile||session.host||"none")+
+  " · selection does not verify connectivity";
 }
 el("ad4-discover").addEventListener("click",()=>globalThis.AD4Tools?.discover());
 el("ad4-profile-use").addEventListener("click",()=>task("Selecting connection",()=>post("/selection",{profile:el("ad4-connection-profiles").value})));

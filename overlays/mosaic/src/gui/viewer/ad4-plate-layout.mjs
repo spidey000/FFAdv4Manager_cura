@@ -97,10 +97,11 @@ export function validatePlate(entries,bed=AD4_BED) {
 
 // The input outlines use MODEL-LOCAL x/z positions. Return all placements or
 // null; callers apply the complete plan atomically, never a partial arrangement.
-export function arrangeFootprints(entries,bed=AD4_BED,clearance=2) {
+export function arrangeFootprints(entries,bed=AD4_BED,clearance=2,allowRotation=false) {
   if (!Array.isArray(entries) || !finite(clearance) || clearance < 0) return null;
+  const pack=pieces=>{
   const placed=[];
-  for (const entry of entries) {
+  for (const entry of pieces) {
     if (!entry.outline || entry.outline.length < 3 ||
         !finite(entry.lowY) || !finite(entry.highY) ||
         entry.lowY < bed.minY-EPS || entry.highY > bed.maxY+EPS) return null;
@@ -140,4 +141,28 @@ export function arrangeFootprints(entries,bed=AD4_BED,clearance=2) {
   const dx=(bed.minX+bed.maxX-group.minX-group.maxX)/2;
   const dz=(bed.minZ+bed.maxZ-group.minZ-group.maxZ)/2;
   return placed.map(p=>({id:p.id,x:p.x+dx,z:p.z+dz}));
+  };
+  const original=pack(entries);
+  if(original||!allowRotation||entries.length<1)return original;
+  // Try quarter-turns only after the current orientations fail. Bound the
+  // search: dense plates must never freeze the editor on a combinatorial scan.
+  const n=Math.min(entries.length,12);
+  const masks=n<=5?Array.from({length:2**n-1},(_,i)=>i+1)
+    :[...Array.from({length:n},(_,i)=>2**i),2**n-1];
+  for(const mask of [0,...masks]){
+    const oriented=entries.map((piece,i)=>i<n&&mask&2**i?{
+      ...piece,outline:piece.outline.map(([x,z])=>[-z,x])}:piece);
+    // Large footprints first can free space that input-order packing misses.
+    const sorted=[...oriented].sort((a,b)=>{
+      const area=p=>{const box=bounds(p.outline);return (box.maxX-box.minX)*(box.maxZ-box.minZ)};
+      return area(b)-area(a);
+    });
+    for(const pieces of mask?[oriented,sorted]:[sorted]){
+      const plan=pack(pieces);
+      if(!plan)continue;
+      const byId=new Map(plan.map(p=>[p.id,p]));
+      return entries.map((piece,i)=>({...byId.get(piece.id),quarterTurns:i<n&&mask&2**i?1:0}));
+    }
+  }
+  return null;
 }
