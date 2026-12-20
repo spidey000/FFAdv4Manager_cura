@@ -50,6 +50,8 @@ kernel's actual estimated time whenever available.
 
 New slices made in AD4 Studio include a rendered preview of the entire plate,
 with the camera **30° above the bed** and **45° around the vertical axis**.
+Studio renders at 320×240 internally to smooth edges and preserve thin
+details, then downsamples to the same 80×60 BMP used by the printer.
 The web app stores the image as G-code comments, which are kept on export and
 converted to the embedded BMP when sending to the printer. Print instructions
 are unaffected. Re-slice an older model to add the image; an external G-code

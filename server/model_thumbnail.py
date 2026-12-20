@@ -12,7 +12,9 @@ from PIL import Image
 
 from ffadv4manager.core.gx_converter import BMP_HEIGHT, BMP_WIDTH
 
-_SIZE = (2 * BMP_WIDTH, 2 * BMP_HEIGHT)
+_SUPERSAMPLE = 4
+_SIZE = (_SUPERSAMPLE * BMP_WIDTH, _SUPERSAMPLE * BMP_HEIGHT)
+_PADDING = 4 * _SUPERSAMPLE
 _AZIMUTH = math.radians(45)
 _ELEVATION = math.radians(30)
 _COS_A, _SIN_A = math.cos(_AZIMUTH), math.sin(_AZIMUTH)
@@ -100,8 +102,8 @@ def _render(stl: bytes) -> Image.Image | None:
         return None
 
     width, height = _SIZE
-    scale_x = (width - 16) / (xmax - xmin) if xmax > xmin else math.inf
-    scale_y = (height - 16) / (ymax - ymin) if ymax > ymin else math.inf
+    scale_x = (width - 2 * _PADDING) / (xmax - xmin) if xmax > xmin else math.inf
+    scale_y = (height - 2 * _PADDING) / (ymax - ymin) if ymax > ymin else math.inf
     # Fit the whole mesh at the closest depth, so perspective cannot crop it.
     # Normalize by span so the same shape has the same perspective at any scale.
     focal = min(scale_x, scale_y) * span * 3

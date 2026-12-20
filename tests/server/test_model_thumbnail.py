@@ -1,3 +1,4 @@
+import math
 import struct
 from io import BytesIO
 
@@ -44,6 +45,23 @@ def test_square_shows_elevation_and_azimuth_in_gx_thumbnail(encoding):
     widest = widths.index(max(widths))
     assert min(widths[top:bottom]) < 6  # A diamond, not an axis-aligned rectangle.
     assert bottom - widest > widest - top  # Near half of the diamond is larger.
+
+
+def test_subpixel_detail_is_antialiased_in_gx_thumbnail():
+    def rectangle(left, bottom, right, top):
+        # A surface facing the 45°/30° camera so its footprint is predictable.
+        q = math.sqrt(0.5)
+        a, b, c, d = [
+            (-(u + v / 2) * q, (u - v / 2) * q, v * math.sqrt(0.75))
+            for u, v in [(left, bottom), (right, bottom), (right, top), (left, top)]
+        ]
+        return [(a, b, c), (a, c, d)]
+
+    corners = rectangle(-18, -13, -16, -11) + rectangle(16, 11, 18, 13)
+    # This strip covers y=17.06–17.22 px, between the old 2× sample points.
+    image = _bmp(_stl(corners + rectangle(-12, 6.39, 12, 6.47), 'binary'))
+    assert image.getpixel((40, 12)) == 0
+    assert 20 <= image.getpixel((40, 17)) < image.getpixel((74, 6))
 
 
 def _box(x, y, z):
