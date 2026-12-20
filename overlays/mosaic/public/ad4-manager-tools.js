@@ -77,19 +77,17 @@
  const download=(blob,name)=>{const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
  $("ad4-inspect-job").onclick=()=>run("Inspecting file",async()=>{$("ad4-inspect-result").textContent=JSON.stringify(await fileCall("/tools/inspect",chosen()),null,2)});
  $("ad4-convert-job").onclick=()=>run("Converting GX",async()=>{const file=chosen();download(await fileCall("/tools/convert",file),file.name.replace(/\.[^.]+$/,"")+".gx")});
- $("ad4-export-slice-gx").onclick=()=>run("Exporting sliced GX",async()=>{
-  const gcode=globalThis.app?.gui?.slicer?.exported_gcode;
-  if(typeof gcode!=="string"||$("slice-export-container")?.dataset.active!=="true")throw Error("Re-slice the current model first");
-  download(await fileCall("/tools/convert",new File([gcode],"sliced-model.gcode")),"sliced-model.gx");
- });
+ $("ad4-export-slice-gx").onclick=()=>run("Exporting sliced GX",P.downloadSliceGx);
  async function sendFile(start){
   try{
    const file=chosen();
    const report=await fileCall("/tools/inspect",file);$("ad4-inspect-result").textContent=JSON.stringify(report,null,2);
-   const selected=await P.confirmPrint({filename:file.name,bytes:file.size,start});
+   const tags=P.gxTags();
+   const selected=await P.confirmPrint({filename:file.name,bytes:file.size,start,
+    slicedNozzle:report.metadata?.nozzle_diameter??null});
    if(!selected)return;
    await run(start?"Sending file and printing":"Sending file",()=>P.api("/upload?"+new URLSearchParams({
-    name:file.name,start:String(start),timelapse:String(selected.timelapse),
+    name:file.name,gx_tags:tags,start:String(start),timelapse:String(selected.timelapse),
     timelapse_mode:selected.mode,timelapse_interval:String(selected.interval),
     timelapse_fps:String(selected.fps)
    }),{method:"POST",headers:{"Content-Type":"application/octet-stream"},body:file}));

@@ -7,6 +7,38 @@ let lastSessionKey=null;
 let lastPrinterReceivedAt=0;
 let lastPrinterState=null, hardwareConnected=false, printerReady=false, activeJob=false, recordingState=null, refreshPromise=null;
 const encode=encodeURIComponent;
+const gxTags=()=>el("ad4-job-files")?.dataset.tags||"time,filament,model";
+const nozzleFromGcode=gcode=>gcode.slice(0,65536).match(/^;\s*nozzle_diameter\s*=\s*(\d+(?:\.\d+)?)\s*$/im)?.[1]??null;
+function slicedFile(){
+ const gcode=globalThis.app?.gui?.slicer?.exported_gcode;
+ if(!gcode||el("slice-export-container")?.dataset.active!=="true")
+  throw Error("Slice the current model on the server first");
+ const model=globalThis.app?.gui?.file?.stl_file_name||"model.stl";
+ const stem=model.split(/[\\/]/).pop().replace(/\.[^.]+$/,"")
+  .normalize("NFKD").replace(/\p{M}/gu,"").replace(/[^A-Za-z0-9_. -]/g,"_").slice(0,85);
+ return {gcode,name:(stem||"model")+".gcode"};
+}
+async function downloadSliceGx(){
+ const {gcode,name}=slicedFile();
+ const query=new URLSearchParams({name,gx_tags:gxTags()});
+ const file=await globalThis.AD4Requests.request(root+"/tools/convert?"+query,{
+  method:"POST",attachment:true,redirect:"manual",signal:AbortSignal.timeout(120000),
+  headers:{"Content-Type":"application/octet-stream","X-Requested-With":"XMLHttpRequest"},
+  body:new Blob([gcode])
+ });
+ const url=URL.createObjectURL(file),link=document.createElement("a");
+ link.href=url;link.download=file.name;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+async function previewGxName(hasSlice,signal){
+ const body={tags:gxTags()};
+ if(hasSlice){
+  const {name,gcode}=slicedFile();
+  Object.assign(body,{name,header:gcode.slice(0,8192)});
+ }
+ return api("/tools/gx-name",{
+  method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),signal
+ });
+}
 function say(msg,isError=false){
  status.textContent=msg;status.hidden=!msg;status.dataset.error=String(isError);
  if(isError)emit("ad4:printer-feedback",{phase:"error",message:String(msg)});
@@ -168,13 +200,13 @@ function renderFiles(){
  el("ad4-files-prev").disabled=page===0;
  el("ad4-files-next").disabled=page>=pages-1;
 }
-async function printStored(file,expectedSession=null){
+async function printStored(file,expectedSession=null,slicedNozzle=null){
  try{
   if(!file?.path||!files.some(item=>item.path===file.path))return say("Refresh the printer file list before printing",true);
   if(expectedSession&&JSON.stringify(await api("/session"))!==expectedSession)
    return say("Printer selection changed; reopen the stored file",true);
   const selection=await confirmPrint({filename:file.name,time:file.estimated_seconds!=null?"≈"+duration(file.estimated_seconds):null,
-   nozzle:file.hotend,bed:file.bed,remoteFile:file.path,start:true,
+   nozzle:file.hotend,bed:file.bed,remoteFile:file.path,start:true,slicedNozzle,
    remoteWarning:true});
   if(selection&&expectedSession&&JSON.stringify(await api("/session"))!==expectedSession)
    return say("Printer selection changed during confirmation; nothing was sent",true);
@@ -392,7 +424,7 @@ function videoLength(seconds){
 }
 async function confirmPrint({
  filename,material="Artillery PLA Basic",nozzle=null,bed=null,time=null,
- filament=null,layers=null,layerHeight=null,speed=null,support=null,adhesion=null,
+ filament=null,layers=null,layerHeight=null,speed=null,support=null,adhesion=null,slicedNozzle=null,
  bytes=null,remoteFile=null,remoteWarning=false,gcode=null,start=true
 }){
  const dlg=document.createElement("dialog");dlg.className="ad4-print-confirm";
@@ -414,6 +446,15 @@ async function confirmPrint({
  detail("Printer","Flashforge Adventurer 4");
  detail("Material",material);
  detail("Nozzle temperature",nozzle==null?null:nozzle+" °C");
+ const installedNozzle=Number(el("ad4-installed-nozzle")?.value);
+ detail("Nozzle diameter · sliced",slicedNozzle==null?null:slicedNozzle+" mm");
+ detail("Nozzle diameter · declared",installedNozzle>0?installedNozzle+" mm":null);
+ const nozzleNote=document.createElement("p");nozzleNote.className="ad4-preflight-warning";
+ if(slicedNozzle!=null&&installedNozzle>0&&Number(slicedNozzle)!==installedNozzle)
+  nozzleNote.textContent=`Nozzle mismatch: sliced for ${slicedNozzle} mm; App says the installed nozzle is ${installedNozzle} mm. Verify the physical nozzle before printing.`;
+ else if(slicedNozzle!=null&&!(installedNozzle>0))
+  nozzleNote.textContent="Installed nozzle not reported. Check it on the printer or record it in App → Job files.";
+ nozzleNote.hidden=!nozzleNote.textContent;
  detail("Bed temperature",bed==null?null:bed+" °C");
  detail("Layer height",layerHeight==null?null:layerHeight+" mm");
  detail("Print speed",speed==null?null:speed+" mm/s");
@@ -458,7 +499,7 @@ async function confirmPrint({
  accept.disabled=true;
  actions.append(cancel,accept);
  timelapse.append(legend,intro,grid,prediction,explanation);
- dlg.append(heading,subtitle,details,timelapse,issue,actions);document.body.append(dlg);
+ dlg.append(heading,subtitle,details,nozzleNote,timelapse,issue,actions);document.body.append(dlg);
  let thumbnailURL=null,done=false,checking=false,printerOk=false,recordingOk=false;
  if(remoteFile){
   api("/tools/preview?file="+encode(remoteFile)).then(blob=>{
@@ -548,17 +589,15 @@ async function confirmPrint({
 async function upload(start){
  try{await refresh()}catch(e){return say(e.message,true)}
  if(!hardwareConnected||!printerReady||activeJob)return say(activeJob?"A print is already active (including paused jobs)":"Printer status unavailable or not ready",true);
- const gcode=globalThis.app?.gui?.slicer?.exported_gcode;
- if(typeof gcode!=="string"||!gcode.trim())return say("Slice a model on the server first",true);
- const model=globalThis.app?.gui?.file?.stl_file_name||"MosaicSlicer.stl";
- const name=(model.replace(/\.[^.]+$/,"").replace(/[^A-Za-z0-9_. -]/g,"_").slice(0,85)||"model")+".gcode";
+ let file;
+ try{file=slicedFile()}catch(error){return say(error.message,true)}
+ const {gcode,name}=file,tags=gxTags();
  const settings=globalThis.app?.settings?.active_containers?.export_settings?.();
- if(el("slice-export-container")?.dataset.active!=="true")
-  return say("G-code is stale: re-slice with current settings before sending",true);
  const candidates=[settings?.global||{},settings?.["extruder.0"]||{}];
  const setting=key=>candidates.map(x=>x[key]).find(x=>x!==undefined);
  const allowed=await confirmPrint({filename:name,material:"Artillery PLA Basic",
   nozzle:setting("material_print_temperature")??null,
+  slicedNozzle:nozzleFromGcode(gcode),
   bed:setting("material_bed_temperature")??null,
   time:el("gcode-time-estimate")?.textContent?.trim()||null,
   filament:el("material-estimate")?.textContent?.trim()||null,
@@ -568,15 +607,13 @@ async function upload(start){
  if(!allowed)return;
  if(globalThis.app?.gui?.slicer?.exported_gcode!==gcode||el("slice-export-container")?.dataset.active!=="true")
   return say("G-code changed during confirmation; re-slice before sending",true);
- const layer=Number(settings?.global?.layer_height);
- const prefix=Number.isFinite(layer)&&layer>=0.06&&layer<=0.4?"; layer_height: "+layer+"\n":"";
- const params=new URLSearchParams({start:String(start),name,
+ const params=new URLSearchParams({start:String(start),name,gx_tags:tags,
   timelapse:String(allowed.timelapse),timelapse_mode:allowed.mode,
   timelapse_interval:String(allowed.interval),timelapse_fps:String(allowed.fps)});
  await task(start?"Sending and printing":"Uploading GX",async()=>{
   const traceHeaders={"Content-Type":"text/plain; charset=utf-8"};
   if(globalThis.AD4SliceTraceID)traceHeaders["X-Trace-ID"]=globalThis.AD4SliceTraceID;
-  const res=await api("/jobs?"+params,{method:"POST",headers:traceHeaders,body:prefix+gcode});
+  const res=await api("/jobs?"+params,{method:"POST",headers:traceHeaders,body:gcode});
   globalThis.AD4SliceTraceID=null;
   say("Uploaded as "+res.remote_name+(res.timelapse_error?" · Recording failed: "+res.timelapse_error:""),!!res.timelapse_error);
   return res;
@@ -585,6 +622,7 @@ async function upload(start){
 el("ad4-upload").addEventListener("click",()=>upload(false));
 el("ad4-send-print").addEventListener("click",()=>upload(true));
 globalThis.AD4Printer={upload,refresh,loadVisibleData,api,post,task,confirmPrint,printStored,say,closeVideo,
+ downloadSliceGx,previewGxName,gxTags,nozzleFromGcode,
  get busy(){return busy},get status(){return lastPrinterState},
  setFileSearch:()=>{page=0;renderFiles()}};
 // One status reader when the manager is closed. The manager's own poller owns

@@ -10,13 +10,14 @@ ROOT = Path(__file__).resolve().parents[2]
 MANAGER = ROOT / "overlays/mosaic/public/ad4-manager.js"
 PREPARER = ROOT / "scripts/prepare_mosaic.py"
 STUDIO = ROOT / "overlays/mosaic/public/ad4-studio.js"
+VIEWER = ROOT / "overlays/mosaic/public/ad4-v3.js"
 
 
 def test_manager_has_controller_for_every_generated_dialog_element():
     source = MANAGER.read_text(encoding="utf-8")
     recipe = PREPARER.read_text(encoding="utf-8")
     ids = set(re.findall(r'\bel\("([^"]+)"\)', source))
-    declared = set(re.findall(r'\bid="([^"]+)"', recipe))
+    declared = set(re.findall(r'\bid="([^"]+)"', recipe + VIEWER.read_text(encoding="utf-8")))
     # The canonical Mosaic editor owns these IDs in its upstream index.html.
     native_mosaic_ids={"gcode-time-estimate","material-estimate","slice-export-container","ad4-v3-printer-page"}
     missing = ids - declared - native_mosaic_ids

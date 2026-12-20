@@ -11,7 +11,7 @@ const root = document.body;
  * The build system replaces REVISION_UI with the exact frontend checkout hash.
  * Neither a GitHub Pages preview nor a failed API request may invent a backend version.
  */
-const VERSION_UI = "0.2.34";
+const VERSION_UI = "0.3.0";
 const REVISION_UI = "__AD4_FRONTEND_REV__";
 const validRevision = value => /^[0-9a-f]{7,40}$/i.test(value || "");
 const versionStamp = document.createElement("div");
@@ -375,9 +375,7 @@ function refreshState(){
  const slicingBusy=$("slice-progress-container")?.dataset.active==="true";
  const start=$("ad4-v3-run-slice");if(start){start.hidden=staticPreview||!model||sliced;start.disabled=staticPreview||slicingBusy||!plateValid}
  const preview=$("ad4-v3-show-layers");if(preview)preview.hidden=!sliced&&!savedPreviewOpen;
- for(const name of ["ad4-v3-export","ad4-v3-send","ad4-v3-print"]){
-  const b=$(name);if(b)b.disabled=!sliced||(staticPreview&&name!=="ad4-v3-export");
- }
+ updateSliceActions(sliced);
  // Native G-code layers remain authoritative; the range controls act on actual mesh groups.
  if(current==="sliced")requestAnimationFrame(initLayerRulers);
  viewerTransform.hidden=!["preview","transform"].includes(current);
@@ -442,7 +440,10 @@ function activate(name){
  }
  if(name==="transform")setTransform("rotate");
  topActive();renderTools();refreshState();
- if(name==="app")loadRecoveredSlice();
+ if(name==="app"){
+  loadRecoveredSlice();
+  refreshGxName();
+ }else gxNameRequest?.abort();
  if(pose)requestAnimationFrame(()=>{
    cam.position.copy(pose.position);
    cam.quaternion.copy(pose.quaternion);
@@ -1329,10 +1330,95 @@ const app=make("section","ad4-v3-app");app.id="ad4-v3-app";
 app.innerHTML='<h2>App settings</h2><p>AD4 Studio · FlashForge Adventurer 4</p>'+
 '<div class="ad4-v3-app-card ad4-saved-library" id="ad4-saved-library"><div class="ad4-saved-heading"><div><strong>Saved jobs</strong><small>On this device · up to 7 days · up to 20 jobs / 250 MB</small></div><span id="ad4-saved-count" role="status">—</span></div><label class="ad4-saved-search">Find a job<input id="ad4-saved-search" type="search" placeholder="Model or G-code name" autocomplete="off"></label><div id="ad4-saved-list" class="ad4-saved-list" aria-live="polite"></div></div>'+
 '<div class="ad4-v3-app-card"><strong>Slicing engine</strong><span>CuraEngine · authenticated Linux server</span><small>The public demo cannot slice or control a printer.</small></div>'+
+'<section class="ad4-v3-app-card" id="ad4-job-files" aria-labelledby="ad4-job-files-title"><strong id="ad4-job-files-title">GX job files</strong>'+
+'<p>Build the filename by adding, removing or reordering tags. This is used for GX downloads and printer uploads.</p>'+
+'<ol id="ad4-gx-tags" aria-label="GX filename tag order"></ol>'+
+'<div class="ad4-gx-tag-tools"><label>Add tag<select id="ad4-gx-tag-choice"></select></label>'+
+'<button id="ad4-gx-tag-add" type="button">Add</button><button id="ad4-gx-tag-reset" type="button">Reset order</button></div>'+
+'<div class="ad4-gx-preview"><small id="ad4-gx-preview-source">Filename preview</small>'+
+'<output id="ad4-gx-preview" aria-labelledby="ad4-gx-preview-source"></output></div>'+
+'<label>Installed nozzle<select id="ad4-installed-nozzle"><option value="">Not set</option><option value="0.3">0.3 mm</option><option value="0.4">0.4 mm</option><option value="0.6">0.6 mm</option></select></label>'+
+'<small>The installed nozzle is a manual comparison for uploads; it does not change the 0.4 mm slicer profile.</small></section>'+
 '<div class="ad4-v3-app-card"><strong>Custom presets</strong><span>Your browser-local process and material presets</span><div class="ad4-v3-app-actions"><button id="ad4-v3-export-profiles">'+svg("upload")+' Export presets</button><button id="ad4-v3-import-profiles">'+svg("file")+' Import presets</button></div><input id="ad4-v3-profile-file" type="file" accept=".json,application/json" hidden></div>'+
 '<details class="ad4-v3-app-card ad4-observability" id="ad4-observability"><summary>Server activity <small>Logs, errors and printer transactions</small></summary><div class="ad4-obs-heading"><button type="button" id="ad4-obs-refresh">Refresh</button></div><p id="ad4-obs-status" role="status">Open this panel on the connected server.</p><div class="ad4-obs-metrics" id="ad4-obs-metrics"></div><div class="ad4-obs-chart" id="ad4-obs-chart" aria-label="Hourly activity"></div><div class="ad4-obs-filters"><label>Period<select id="ad4-obs-hours"><option value="1">1 hour</option><option value="24" selected>24 hours</option><option value="168">7 days</option><option value="720">30 days</option></select></label><label>Severity<select id="ad4-obs-level"><option value="">All</option><option value="error">Errors</option><option value="warning">Warnings</option><option value="info">Info</option></select></label><label>Event<input id="ad4-obs-event" placeholder="slice, upload, command…" maxlength="120"></label><label>Trace ID<input id="ad4-obs-trace" placeholder="Filter one operation" maxlength="120"></label><label class="ad4-obs-search">Search<input id="ad4-obs-query" type="search" placeholder="Filename, response, error…" maxlength="120"></label></div><div class="ad4-obs-list-head"><span id="ad4-obs-count">No events loaded</span><button type="button" id="ad4-obs-export">Export page</button></div><div id="ad4-obs-events" class="ad4-obs-events"></div><div class="ad4-obs-pages"><button type="button" id="ad4-obs-prev">Previous</button><span id="ad4-obs-page"></span><button type="button" id="ad4-obs-next">Next</button></div></details>'+
 '<div class="ad4-v3-app-card"><strong>Project</strong><a href="https://github.com/spidey000/FFAdv4Manager_cura" target="_blank" rel="noopener noreferrer">FFAdv4Manager_cura on GitHub</a></div>';
 root.append(app);
+const jobFiles=$("ad4-job-files"),tagList=$("ad4-gx-tags"),tagChoice=$("ad4-gx-tag-choice");
+const addTag=$("ad4-gx-tag-add"),resetTags=$("ad4-gx-tag-reset"),installedNozzle=$("ad4-installed-nozzle");
+const tagLabels={time:"Print time",filament:"Filament length",model:"Model name",material:"Material",
+ layer:"Layer height",nozzle:"Nozzle diameter",speed:"Print speed",walls:"Wall count",infill:"Infill",
+ supports:"Supports",preset:"Process preset"};
+const defaultTags=["time","filament","model"],tagPref="ad4-gx-filename-tags";
+let filenameTags=defaultTags,gxNameRequest;
+jobFiles.hidden=staticPreview;
+function saveJobPref(key,value){
+ try{localStorage.setItem(key,value)}catch{notify("Saved only for this session: browser storage is unavailable")}
+}
+try{
+ const saved=JSON.parse(localStorage.getItem(tagPref));
+ if(Array.isArray(saved)&&saved.length&&new Set(saved).size===saved.length&&saved.every(tag=>Object.hasOwn(tagLabels,tag)))filenameTags=saved;
+ installedNozzle.value=localStorage.getItem(installedNozzle.id)||"";
+ if(installedNozzle.selectedIndex<0)installedNozzle.value="";
+}catch{}
+installedNozzle.addEventListener("change",()=>saveJobPref(installedNozzle.id,installedNozzle.value));
+function renderGxTags(){
+ jobFiles.dataset.tags=filenameTags.join(",");
+ tagList.replaceChildren();
+ for(const [index,tag] of filenameTags.entries()){
+  const row=make("li"),content=make("div","ad4-gx-tag");
+  const controls=make("span","ad4-gx-tag-actions");
+  for(const [offset,label,icon] of [[-1,"Move earlier","chevron"],[1,"Move later","chevron"],[0,"Remove","x"]]){
+   const button=make("button",offset===-1?"ad4-gx-tag-up":"");
+   button.type="button";button.innerHTML=svg(icon);
+   button.setAttribute("aria-label",label+" "+tagLabels[tag]);
+   button.disabled=offset===0?filenameTags.length===1:index+offset<0||index+offset>=filenameTags.length;
+   button.addEventListener("click",()=>{
+    const next=filenameTags.slice();
+    next.splice(index,1);
+    if(offset)next.splice(index+offset,0,tag);
+    changeGxTags(next);
+    const moved=tagList.children[index+offset]?.querySelector(`button[aria-label="${label} ${tagLabels[tag]}"]`);
+    if(offset&&moved&&!moved.disabled)moved.focus();else if(offset)
+     tagList.children[index+offset]?.querySelector("button:not(:disabled)")?.focus();
+    else tagChoice.focus();
+   });
+   controls.append(button);
+  }
+  content.append(make("span",null,tagLabels[tag]),controls);row.append(content);tagList.append(row);
+ }
+ const available=Object.keys(tagLabels).filter(tag=>!filenameTags.includes(tag));
+ tagChoice.replaceChildren(...available.map(tag=>new Option(tagLabels[tag],tag)));
+ addTag.disabled=tagChoice.disabled=!available.length;
+ globalThis.AD4Icons?.hydrate(tagList);
+}
+function changeGxTags(tags){
+ filenameTags=tags;
+ saveJobPref(tagPref,JSON.stringify(tags));
+ renderGxTags();refreshGxName();
+}
+async function refreshGxName(){
+ if(staticPreview||current!=="app")return;
+ gxNameRequest?.abort();
+ const request=new AbortController();gxNameRequest=request;
+ const hasSlice=hasModel()&&sliceReady(),output=$("ad4-gx-preview");
+ $("ad4-gx-preview-source").textContent=hasSlice?"Filename preview · current slice":"Filename preview · example: 20 mm cube";
+ output.textContent="Calculating…";
+ try{
+  const result=await globalThis.AD4Printer.previewGxName(hasSlice,request.signal);
+  if(!request.signal.aborted)output.textContent=result.name;
+ }catch(error){
+  if(!request.signal.aborted)output.textContent="Preview unavailable: "+error.message;
+ }
+}
+addTag.addEventListener("click",()=>{
+ if(!tagChoice.value)return;
+ changeGxTags([...filenameTags,tagChoice.value]);
+ if(!tagChoice.disabled)tagChoice.focus();else tagList.lastElementChild?.querySelector("button:not(:disabled)")?.focus();
+});
+resetTags.addEventListener("click",()=>changeGxTags(defaultTags));
+document.addEventListener("ad4:gcode-stale",refreshGxName);
+document.addEventListener("ad4:last-slice-changed",refreshGxName);
+renderGxTags();
 if(staticPreview){
  $("ad4-saved-search").disabled=true;
  $("ad4-saved-count").textContent="—";
@@ -1593,7 +1679,53 @@ function updateLayerViewButton(){
  globalThis.AD4Icons?.hydrate(previewLayers);
 }
 updateLayerViewButton();
-const exportGcode=actionButton("ad4-v3-export","Export G-code",()=>$("export-gcode-button")?.click());
+const exportSplit=make("div","ad4-export-split");
+exportSplit.setAttribute("role","group");
+exportSplit.setAttribute("aria-label","Download sliced file");
+let downloadingGx=false;
+const exportGx=actionButton("ad4-v3-export","Download GX",async()=>{
+ if(!sliceReady()||downloadingGx)return;
+ setExportOptions(false);
+ downloadingGx=true;exportGx.disabled=true;exportGx.setAttribute("aria-busy","true");
+ try{await globalThis.AD4Printer.downloadSliceGx()}
+ catch(error){notify("Could not download GX: "+error.message)}
+ finally{downloadingGx=false;exportGx.removeAttribute("aria-busy");updateSliceActions(hasModel()&&sliceReady())}
+});
+const exportToggle=actionButton("ad4-v3-export-options","",()=>setExportOptions(exportOptions.hidden));
+exportToggle.setAttribute("aria-label","More download options");
+exportToggle.setAttribute("aria-controls","ad4-v3-export-menu");
+exportToggle.innerHTML=svg("chevron");
+const exportOptions=make("div","ad4-export-options");
+exportOptions.id="ad4-v3-export-menu";
+const exportGcode=actionButton("ad4-v3-export-gcode","Download G-code",()=>{
+ setExportOptions(false,true);
+ if(sliceReady())$("export-gcode-button")?.click();
+});
+function setExportOptions(open,restoreFocus=false){
+ exportOptions.hidden=!open;
+ exportToggle.setAttribute("aria-expanded",String(open));
+ if(restoreFocus)exportToggle.focus();
+}
+exportOptions.append(exportGcode);
+exportSplit.append(exportGx,exportToggle,exportOptions);
+setExportOptions(false);
+exportSplit.addEventListener("keydown",event=>{
+ if(event.key==="Escape"&&!exportOptions.hidden){
+  event.preventDefault();event.stopPropagation();setExportOptions(false,true);
+ }
+});
+exportSplit.addEventListener("focusout",event=>{
+ if(!exportSplit.contains(event.relatedTarget))setExportOptions(false);
+});
+document.addEventListener("pointerdown",event=>{
+ if(!exportOptions.hidden&&!exportSplit.contains(event.target))setExportOptions(false);
+});
+function updateSliceActions(sliced){
+ exportGx.disabled=staticPreview||downloadingGx||!sliced;
+ exportToggle.disabled=exportGcode.disabled=!sliced;
+ if(!sliced&&!exportOptions.hidden)setExportOptions(false);
+ upload.disabled=print.disabled=staticPreview||!sliced;
+}
 const sliceDetails=actionButton("ad4-v3-slice-details","Print info",()=>{
  if(!sliceReady())return notify("Slice the model to view its print information");
  const gcode=globalThis.app?.gui?.slicer?.exported_gcode||"";
@@ -1743,7 +1875,7 @@ document.addEventListener("ad4:stored-file-preview",event=>{
  if(!file?.path||!text||!gui?.saved_preview||gui.slicer.cura_engine.active)return notify("Stored source is unavailable or slicing is in progress");
  if((modelCount()>0||savedPreviewOpen||sliceReady())&&
     !confirm("Open the retained printer-file source for review? This replaces the current viewer preview, not your model or saved jobs."))return;
- globalThis.AD4StoredPreview={file,selection};
+ globalThis.AD4StoredPreview={file,selection,slicedNozzle:globalThis.AD4Printer.nozzleFromGcode(text)};
  gui.saved_preview.set_saved_preview({name:file.name,text});
  savedPreviewOpen=true;
  activate("sliced");refreshState();renderTools();
@@ -1765,7 +1897,7 @@ const storedDetails=actionButton("ad4-v3-stored-info","File info",()=>{
 });
 const storedPrint=actionButton("ad4-v3-stored-print","Print stored file",()=>{
  const record=globalThis.AD4StoredPreview;
- if(record)globalThis.AD4Printer?.printStored(record.file,record.selection);
+ if(record)globalThis.AD4Printer?.printStored(record.file,record.selection,record.slicedNozzle);
 },true);
 storedPrint.title="Review status and start the listed printer file; a retained upload copy does not verify its GX contents";
 const upload=actionButton("ad4-v3-send","Send only",()=>{if(!staticPreview)globalThis.AD4Printer?.upload(false)});
@@ -1774,14 +1906,17 @@ const print=actionButton("ad4-v3-print","Send + print",()=>{if(!staticPreview)gl
 print.setAttribute("aria-label","Send to printer and start printing");
 const runSlice=actionButton("ad4-v3-run-slice","Generate toolpath",()=>{if(!staticPreview)$("ad4-dock-slice")?.click();else notify("Slicing requires the private CuraEngine server")},true);
 function renderTools(){
- action.replaceChildren();
+ let tools=[];
  // Saved jobs are listed only in App, not duplicated in the Slice menu.
  if(current==="preview"){
-  action.append(openModel,removeModel,...(staticPreview?[demoModel]:[]),...(staticPreview?[]:[runSlice]));
+  tools=[openModel,removeModel,staticPreview?demoModel:runSlice];
  }else if(current==="sliced"){
-  if(globalThis.AD4StoredPreview)action.append(previewLayers,storedDetails,storedPrint);
-  else if(savedPreviewOpen)action.append(previewLayers,openLibrary);
-  else action.append(previewLayers,sliceDetails,exportGcode,upload,print);
+  if(globalThis.AD4StoredPreview)tools=[previewLayers,storedDetails,storedPrint];
+  else if(savedPreviewOpen)tools=[previewLayers,openLibrary];
+  else tools=[previewLayers,sliceDetails,exportSplit,upload,print];
+ }
+ if(tools.length!==action.childElementCount||tools.some((tool,index)=>tool!==action.children[index])){
+  setExportOptions(false);action.replaceChildren(...tools);
  }
  // Profile save/update actions live inside "Profiles & filters". Do not duplicate
  // them as a large green action that only toggles the panel (and can close it).
@@ -1806,9 +1941,7 @@ function renderTools(){
  }
   removeModel.hidden=!hasModel();
  previewLayers.hidden=!sliceReady()&&!savedPreviewOpen;
- exportGcode.disabled=!sliceReady();
- upload.disabled=staticPreview||!sliceReady();
- print.disabled=staticPreview||!sliceReady();
+ updateSliceActions(hasModel()&&sliceReady());
 }
 function checkStatus(){}
 $("ad4-v3-file-label")?.addEventListener("click",()=>$("ad4-dock-model")?.click());

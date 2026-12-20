@@ -83,7 +83,15 @@ Ninguna de estas peticiones se deja esperando en una cola ni se reintenta sola.
 | GET | `/api/printer/tools/raw` | Respuesta textual de listado M661 |
 | POST | `/api/printer/tools/inspect?name=...` | Inspección local de archivo recibido |
 | POST | `/api/printer/tools/convert?name=...` | Conversión validada de G-code recibido a GX descargable |
+| POST | `/api/printer/tools/gx-name` | Vista previa local del nombre GX; no requiere una impresora |
 | POST | `/api/printer/tools/rename` | Cambia nombre de impresora (requiere confirmación de firmware) |
+
+`jobs`, `upload` y `tools/convert` aceptan `gx_tags` con etiquetas únicas
+separadas por comas en el orden deseado (por ejemplo, `model,material,layer`).
+`tools/gx-name` recibe JSON `{"tags":"model,layer","name":"part.gcode","header":";Layer height: 0.2\n"}`;
+omitir `name` y `header` usa un cubo laminado de ejemplo. Devuelve `{"name":"part_0.20mm.gx"}`.
+La conversión devuelve el nombre final en `Content-Disposition`. Ninguna de
+estas dos operaciones locales contacta con la impresora.
 
 `start=true` autoriza inicio físico; `start=false` no debe mandar M23/M24. Una subida exitosa confirma listado de nombre en la impresora, **no** una comparación byte a byte con su almacenamiento ni la seguridad del movimiento real. La validación térmica se repite en servidor, al margen de la interfaz. Los errores y los trabajos activos se gestionan de forma conservadora.
 

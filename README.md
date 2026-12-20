@@ -113,7 +113,7 @@ Abre **http://127.0.0.1:8765/** en el navegador del propio servidor. Por defecto
 1. **Modelo:** importa un STL/3MF y ajusta su posición, orientación y tamaño en la plataforma virtual.
 2. **Material y proceso:** selecciona el perfil y revisa los parámetros Cura. El proyecto está configurado para **Adventurer 4** (220 × 200 × 250 mm, boquilla de 0,4 mm) con **Artillery PLA Basic** como punto de partida.
 3. **Slice:** el servidor procesa la geometría con el motor nativo y devuelve G-code real, material y tiempo estimados. Revisa el recorrido por capas.
-4. **Revisión y envío:** verifica la información del archivo y el estado físico de la impresora; elige **solo enviar** o **enviar e imprimir**. El G-code se encapsula en GX cuando corresponde.
+4. **Descarga o envío:** **Download GX** guarda el archivo listo para copiar a USB; la flecha ofrece **Download G-code**. Para enviar por red, elige **Send only** o **Send + print** tras revisar la impresora. En **App → GX job files** puedes ordenar etiquetas del nombre, ver el resultado y anotar la boquilla instalada. Consulta la [guía del formato GX](docs/AD4_GX_METADATA.md).
 5. **Seguimiento:** consulta cámara, progreso, temperaturas y, si existe una fuente de trayectorias asociada, visualiza la **capa estimada** de la impresión en curso. Puedes configurar un timelapse.
 
 ### Qué sucede por dentro

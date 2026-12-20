@@ -19,12 +19,12 @@
   });
  }
  async function request(url,options={}){
-  const {force=false,...fetchOptions}=options,method=(options.method||"GET").toUpperCase();
+  const {force=false,attachment=false,...fetchOptions}=options,method=(options.method||"GET").toUpperCase();
   const read=method==="GET",key=String(url),entry=cache.get(key),lifetime=ttl(key);
   if(read&&options.signal?.aborted)throw abortError();
   if(read&&!force&&entry&&Date.now()-entry.at<lifetime)return entry.value;
   if(read&&pending.has(key))return join(pending.get(key),options.signal);
-  const mutates=!read&&!/\/tools\/(?:inspect|convert)(?:\?|$)/.test(key);
+  const mutates=!read&&!/\/tools\/(?:inspect|convert|gx-name)(?:\?|$)/.test(key);
   if(mutates)invalidate();
   const controller=new AbortController(),generation=epoch;
   const item={controller,users:0,promise:null};
@@ -37,6 +37,15 @@
       headers:{...fetchOptions.headers,...(read&&force?{"X-AD4-Refresh":"1"}:{})},
       signal:read?controller.signal:options.signal});
     const type=response.headers.get("Content-Type")||"";
+    if(attachment){
+     if(response.type==="opaqueredirect"||response.status===401||response.status===403)
+      throw Error("Server access denied or expired. Reload the page to sign in and try again.");
+     if(response.ok){
+      const name=response.headers.get("Content-Disposition")?.match(/^attachment; filename="([^"]+)"$/i)?.[1];
+      if(!name||!type.startsWith("application/octet-stream"))throw Error("Server did not return a GX download");
+      return new File([await response.blob()],name,{type});
+     }
+    }
     const value=type.includes("json")?await response.json():await response.blob();
     if(read&&(generation!==epoch||controller.signal.aborted))throw abortError();
     if(!response.ok){const error=Error(value?.error||"Printer service HTTP "+response.status);error.status=response.status;throw error}

@@ -8,18 +8,23 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from .gcode_to_gx import GCODE_OFFSET, GCODE_SUFFIXES, validate_gx
+
 _METADATA_PATTERNS = (
     ("slicer", re.compile(r"^generated\s+by\s+(.+?)\s*$", re.IGNORECASE)),
     ("layer_height", re.compile(r"^layer_height\s*=\s*(\S+)\s*$", re.IGNORECASE)),
     ("nozzle_diameter", re.compile(r"^nozzle_diameter\s*=\s*(\S+)\s*$", re.IGNORECASE)),
     ("filament_type", re.compile(r"^filament_type\s*=\s*(\S+)\s*$", re.IGNORECASE)),
+    ("material", re.compile(r"^ad4_material\s*=\s*(.+?)\s*$", re.IGNORECASE)),
+    ("process_preset", re.compile(r"^ad4_process_preset\s*=\s*(.+?)\s*$", re.IGNORECASE)),
+    ("infill_percent", re.compile(r"^infill_sparse_density\s*=\s*(\S+)\s*$", re.IGNORECASE)),
+    ("supports", re.compile(r"^support_enable\s*=\s*(true|false)\s*$", re.IGNORECASE)),
     ("estimated_print_time", re.compile(
         r"^(?:estimated printing time \(normal mode\)|print time)\s*=\s*(.+?)\s*$",
         re.IGNORECASE,
     )),
 )
 _METADATA_SCAN_LIMIT = 1024 * 1024
-_GCODE_SUFFIXES = {".gcode", ".gco", ".g"}
 
 
 @dataclass(frozen=True)
@@ -36,8 +41,7 @@ class FileInspection:
 def inspect_file(path: str | os.PathLike[str]) -> FileInspection:
     """Return file size, SHA-256, and narrowly recognized G-code comment metadata.
 
-    GX files are treated as binary containers: their contents are never decoded or
-    searched for text, so unsupported GX metadata is reported as an empty mapping.
+    For compatible GX files, read comments only from the validated G-code offset.
     """
     file_path = Path(path)
     digest = hashlib.sha256()
@@ -50,8 +54,13 @@ def inspect_file(path: str | os.PathLike[str]) -> FileInspection:
     suffix = file_path.suffix.lower()
     if suffix == ".gx":
         file_format = "gx"
-        metadata: dict[str, str] = {}
-    elif suffix in _GCODE_SUFFIXES:
+        try:
+            validate_gx(file_path)
+        except ValueError:
+            metadata = {}
+        else:
+            metadata = _read_gcode_metadata(file_path, offset=GCODE_OFFSET, encoding="latin-1")
+    elif suffix in GCODE_SUFFIXES:
         file_format = "gcode"
         metadata = _read_gcode_metadata(file_path)
     else:
@@ -61,17 +70,21 @@ def inspect_file(path: str | os.PathLike[str]) -> FileInspection:
     return FileInspection(file_path, size, digest.hexdigest(), file_format, metadata)
 
 
-def _read_gcode_metadata(path: Path) -> dict[str, str]:
+def _read_gcode_metadata(path: Path, *, offset: int = 0, encoding: str = "utf-8") -> dict[str, str]:
     with path.open("rb") as stream:
+        stream.seek(offset)
         prefix = stream.read(_METADATA_SCAN_LIMIT)
     # G-code comments are text. Avoid interpreting binary or malformed files as text.
     if b"\x00" in prefix:
         return {}
     try:
-        text = prefix.decode("utf-8")
+        text = prefix.decode(encoding)
     except UnicodeDecodeError:
         return {}
+    return gcode_comment_metadata(text)
 
+
+def gcode_comment_metadata(text: str) -> dict[str, str]:
     metadata: dict[str, str] = {}
     for line in text.splitlines():
         comment = line.strip()

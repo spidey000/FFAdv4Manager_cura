@@ -846,8 +846,17 @@ class Handler(SimpleHTTPRequestHandler):
             if not self.request_authorized(write=True):
                 return self.json(401 if ACCESS_CONFIG else 403, {'error': 'Unauthorized request'})
             from server import manager_tools
+            action = path.rsplit('/', 1)[-1]
+            def run_tool():
+                return manager_tools.post(self, action, url, sys.modules[__name__])
             try:
-                return self.printer_write(lambda: manager_tools.post(self, path.rsplit('/', 1)[-1], url, sys.modules[__name__]))
+                if action in ('inspect', 'convert'):
+                    return manager_tools.file_tool(self, run_tool)
+                if action == 'gx-name':
+                    return run_tool()
+                return self.printer_write(run_tool)
+            except (BrokenPipeError, ConnectionResetError):
+                return
             except (OSError, ValueError, RuntimeError, TypeError, subprocess.TimeoutExpired) as error:
                 return self.json(422, {'error': str(error)})
         if path not in ('/api/printer/jobs', '/api/printer/upload', '/api/printer/actions',
@@ -875,7 +884,7 @@ class Handler(SimpleHTTPRequestHandler):
         return self.printer_write(lambda: self.printer_post(path, url, body))
 
     def printer_post(self, path, url, body=None):
-        query = parse_qs(url.query)
+        query = parse_qs(url.query, keep_blank_values=True)
         is_upload = path in ('/api/printer/jobs', '/api/printer/upload')
         operation = ('upload_and_print' if query.get('start', ['false'])[0] == 'true'
                      else 'upload') if is_upload else path.rsplit('/', 1)[-1]
@@ -911,7 +920,13 @@ class Handler(SimpleHTTPRequestHandler):
                     require_safe_artillery_heating(data, name)
                 except ValueError as exc:
                     return self.json(422, {'error': str(exc)})
-                query = parse_qs(url.query)
+                gx_tags = query.get('gx_tags', [None])[0]
+                if gx_tags is not None:
+                    from ffadv4manager.core.upload_naming import parse_gx_tags
+                    try:
+                        parse_gx_tags(gx_tags)
+                    except ValueError as exc:
+                        return self.json(422, {'error': str(exc)})
                 start = query.get('start', ['false'])[0] == 'true'
                 auto_timelapse = start and query.get('timelapse', ['false'])[0] == 'true'
                 capture_mode = query.get('timelapse_mode', ['interval'])[0]
@@ -938,7 +953,12 @@ class Handler(SimpleHTTPRequestHandler):
                     filename = Path(directory) / name
                     filename.write_bytes(data)
                     transaction_stage = 'upload_and_verify'
-                    output = command('upload', str(filename), *(['--start'] if start else []), timeout=3600)
+                    options = []
+                    if gx_tags is not None:
+                        options.extend(('--gx-tags', gx_tags))
+                    if start:
+                        options.append('--start')
+                    output = command('upload', str(filename), *options, timeout=3600)
                     metadata = inspect_upload_metadata(filename)
                 # The CLI chooses the printer filename using GX header metadata;
                 # report the actual destination returned by the CLI, not the
