@@ -80,10 +80,13 @@ function choose(type,name){
   return;
  }
  const item=library[type].find(p=>p.name===name);
- const values=item?item.values:Object.fromEntries(Object.entries(original).filter(([key])=>allowed(type).has(key)));
+ let values=item?item.values:Object.fromEntries(Object.entries(original).filter(([key])=>allowed(type).has(key)));
  if(type==="process"&&name==="builtin:0.30"){
   values.layer_height=validate("layer_height",0.3);
   values.layer_height_0=validate("layer_height_0",0.3);
+ }
+ if(type==="process"&&!Object.hasOwn(values,"infill_before_walls")){
+  values={...values,infill_before_walls:original.infill_before_walls};
  }
  applyOverrides(values);
  notice(name==="builtin:0.30"?"Applied 0.30 mm process (0.4 mm nozzle); re-slice before uploading.":

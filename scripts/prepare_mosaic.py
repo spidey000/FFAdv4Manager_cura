@@ -158,6 +158,17 @@ main().catch(error => {
 });
 ''')
     app_entry.write_text(app_code)
+    # On a single-nozzle AD4, both 0 and Cura's automatic extruder (-1)
+    # refer to the same nozzle. Only the presence of infill gates this option.
+    patch("src/settings/definitions.mjs",
+          "  printer.inheritance_chain = printer_inheritance;",
+          """  printer.inheritance_chain = printer_inheritance;
+  if (printer_id === "flashforge_adventurer4") {
+    printer.overrides.infill_before_walls = {
+      default_value: false,
+      enabled: "infill_sparse_density > 0"
+    };
+  }""")
     settings=DEST/"src/settings/index.mjs"
     source=settings.read_text()
     start=source.index("export function apply_prefs() {")
