@@ -14,7 +14,7 @@ En Ubuntu, instala las herramientas del sistema:
 
 ```bash
 sudo apt update
-sudo apt install -y git python3 python3-venv python3-pip build-essential cmake ninja-build
+sudo apt install -y git python3 python3-venv python3-pip build-essential cmake ninja-build iproute2
 ```
 
 Comprueba `node --version` y `npm --version`. Si Node.js no está instalado o es anterior a la versión 20, instala una versión LTS compatible.
@@ -31,15 +31,23 @@ El instalador prepara automáticamente las dependencias, la interfaz web y el mo
 
 ## 3. Conectar la impresora (opcional)
 
-Con la Adventurer 4 encendida y accesible desde el servidor:
+Con la Adventurer 4 encendida y accesible desde el servidor, arranca la web
+como se indica abajo y usa **Printer → Discover**. Si detecta una única
+Adventurer 4 en la LAN, guarda su dirección; si hay varias, elige la tuya.
+Esto funciona por Wi‑Fi si el servidor y la impresora pueden comunicarse.
+Puedes repetir la búsqueda si la IP cambia al reiniciar.
+
+Para configurar la conexión antes de arrancar la web, si ya conoces la IP:
 
 ```bash
-.venv/bin/ffadv4manager discover
-.venv/bin/ffadv4manager config set --host IP_DE_LA_IMPRESORA
+.venv/bin/ffadv4manager config set --host IP_DE_LA_IMPRESORA --port 8899
 .venv/bin/ffadv4manager status --json
 ```
 
-Sustituye `IP_DE_LA_IMPRESORA` por su dirección real. Si no está conectada, puedes usar igualmente el editor y preparar modelos. **No envíes archivos ni inicies una impresión como parte de la instalación.**
+Sustituye `IP_DE_LA_IMPRESORA` por su dirección real. El comando de terminal
+`discover` usa UDP, no la detección TCP de la web. Sin impresora también
+puedes editar y laminar. **No envíes archivos ni inicies una impresión como
+parte de la instalación.**
 
 ## 4. Arrancar y comprobar
 
@@ -55,7 +63,7 @@ El servidor solo es accesible localmente por defecto. Para acceso remoto, consul
 
 Para acceder desde fuera de casa **sin abrir puertos en el router**, utiliza **Cloudflare Tunnel + Cloudflare Access**. Necesitas un dominio gestionado por Cloudflare, una cuenta de Cloudflare Zero Trust y `cloudflared` instalado en el equipo Linux.
 
-1. **Proteger la web:** en **Cloudflare Zero Trust → Access controls → Applications**, crea una aplicación **Self-hosted** para el dominio completo, por ejemplo `impresora.example.com`. Añade una política **Allow** solo para tu correo o usuarios autorizados (preferiblemente con MFA), sin excepciones públicas. Guarda el **AUD** de la aplicación y el dominio de equipo `mi-equipo.cloudflareaccess.com`.
+1. **Proteger la web:** en **Cloudflare Zero Trust → Access controls → Applications**, crea una aplicación **Self-hosted and private** y añade un hostname público completo, por ejemplo `impresora.example.com`. Usa una política **Allow** solo para el correo autorizado (preferiblemente con MFA), sin excepciones públicas. Guarda el **AUD** de la aplicación y el dominio de equipo `mi-equipo.cloudflareaccess.com`.
 2. **Crear el túnel:** en **Cloudflare → Networking → Tunnels**, crea un túnel administrado desde el panel o reutiliza uno existente. Instala `cloudflared` siguiendo el comando que proporciona Cloudflare; si es un túnel nuevo y aún no existe el servicio, el comando habitual es `sudo cloudflared service install TOKEN_DEL_TUNEL`. **Nunca publiques ni incluyas el token en Git.** Configura una ruta **Published application** desde `impresora.example.com` hacia **`http://127.0.0.1:8765`**. Mantén intacto el encabezado Host público.
 3. **Activar la validación de Access en AD4 Studio:** establece estas variables en el entorno del proceso (para un servicio permanente, guárdalas en un archivo privado de entorno de systemd, no en el repositorio):
 
@@ -75,9 +83,11 @@ El servidor debe seguir escuchando **solo en 127.0.0.1**. **No abras ni redirija
 
 - **No arranca:** verifica que `bash scripts/install.sh` terminó y que Node.js cumple la versión requerida.
 - **No lamina:** revisa el estado en `/api/slice/engine`. Puedes repetir la compilación con `bash scripts/build_engine.sh`.
-- **No detecta la impresora:** verifica IP, conexión a la misma LAN y prueba `.venv/bin/ffadv4manager doctor`.
+- **No detecta la impresora:** comprueba `iproute2`, la red IPv4 privada directamente conectada, el aislamiento de Wi‑Fi y el puerto TCP 8899. Prueba `.venv/bin/ffadv4manager doctor` con la configuración del usuario del servicio.
 
-Para más detalles y capturas, consulta el [README principal](README.md). La [demo web](https://spidey000.github.io/FFAdv4Manager_cura/) permite explorar la interfaz, pero no lamina ni imprime.
+Para los primeros pasos, consulta la [guía de uso](docs/GUIA_DE_USO.md) y el
+[README](README.md). La [demo web](https://spidey000.github.io/FFAdv4Manager_cura/)
+permite explorar la interfaz, pero no lamina ni imprime.
 
 ## Regla obligatoria de versionado para todo PR
 

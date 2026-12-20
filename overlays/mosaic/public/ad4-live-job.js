@@ -26,15 +26,40 @@
  let nextReadAt=0;
  let viewing=false,inFlight=false,timer=null,renderer=null,token=null,snapshot=null,controller=null;
  function text(id,value){$(id).textContent=value}
- function camera(){
-  const img=$("ad4-live-camera");
-  if(manager.open&&!document.hidden&&$("ad4-v3-printer-page")?.dataset.printerView==="overview"&&$("ad4-live-camera-toggle").checked){
-   if(!img.getAttribute("src")||!img.getAttribute("src").includes("/api/printer/camera/live"))img.src="./api/printer/camera/live";
-   img.hidden=false;text("ad4-live-camera-state","");
-  }else{img.removeAttribute("src");img.hidden=true;text("ad4-live-camera-state","Camera stopped")}
+ const cameraImage=$("ad4-live-camera"),cameraToggle=$("ad4-live-camera-toggle");
+ const canShowCamera=()=>manager.open&&!document.hidden&&$("ad4-v3-printer-page")?.dataset.printerView==="overview";
+ let stillUrl=null,capture=null;
+ function releaseStill(){
+  if(stillUrl){URL.revokeObjectURL(stillUrl);stillUrl=null}
  }
- $("ad4-live-camera").onerror=()=>{if($("ad4-live-camera").getAttribute("src")){text("ad4-live-camera-state","Camera unavailable");$("ad4-live-camera").hidden=true}};
- $("ad4-live-camera-toggle").onchange=()=>{if($("ad4-live-camera-toggle").checked)P.closeVideo();camera()};
+ function camera(){
+  if(canShowCamera()&&cameraToggle.checked){
+   const source=stillUrl||"./api/printer/camera/live";
+   if(cameraImage.getAttribute("src")!==source)cameraImage.src=source;
+   cameraImage.hidden=false;text("ad4-live-camera-state",stillUrl?"Snapshot":"");
+  }else{
+   capture?.abort();releaseStill();
+   cameraImage.removeAttribute("src");cameraImage.hidden=true;text("ad4-live-camera-state","Camera stopped");
+  }
+ }
+ async function takeSnapshot(){
+  if(capture||!canShowCamera())return;
+  const request=new AbortController();
+  capture=request;
+  try{
+   const blob=await P.api("/camera",{signal:request.signal});
+   if(request.signal.aborted||!canShowCamera())return;
+   releaseStill();stillUrl=URL.createObjectURL(blob);
+   cameraToggle.checked=true;camera();
+   P.say("Camera snapshot updated");
+  }catch(error){if(!request.signal.aborted)P.say(error.message,true)}
+  finally{capture=null}
+ }
+ cameraImage.onerror=()=>{
+  if(cameraImage.getAttribute("src")){text("ad4-live-camera-state","Camera unavailable");cameraImage.hidden=true}
+ };
+ cameraToggle.onchange=()=>{if(cameraToggle.checked)P.closeVideo();camera()};
+ section.addEventListener("click",event=>{if(event.target.closest("#ad4-snapshot"))takeSnapshot()});
  function ensureRenderer(){
   if(!renderer){
    if(!globalThis.AD4LiveRenderer)throw Error("3D renderer is still loading; retry in a moment");
@@ -102,13 +127,13 @@
  $("ad4-live-fetch").onclick=async()=>{try{await fetchSource();await refresh()}catch(error){P.say(error.message,true)}};
  document.addEventListener("ad4:printer-view",event=>{
   if(event.detail?.view==="overview"&&manager.open&&!demo){
-   $("ad4-live-toolpath-toggle").checked=true;$("ad4-live-camera-toggle").checked=true;
+   $("ad4-live-toolpath-toggle").checked=true;cameraToggle.checked=true;
    start();camera();
   }else{stop();camera()}
  });
  manager.addEventListener("close",()=>{stop();camera()});
- for(const id of ["ad4-live-toggle","ad4-snapshot"])$(id).addEventListener("click",()=>{$("ad4-live-camera-toggle").checked=false;camera()});
+ $("ad4-live-toggle").addEventListener("click",()=>{cameraToggle.checked=false;camera()});
  document.addEventListener("visibilitychange",()=>{camera();if(document.hidden)controller?.abort();else if(viewing){controller=new AbortController();inFlight=false;nextReadAt=0;refresh()}});
- if(demo){$("ad4-live-toolpath-toggle").disabled=true;$("ad4-live-camera-toggle").disabled=true}
+ if(demo){$("ad4-live-toolpath-toggle").disabled=true;cameraToggle.disabled=true}
 })();
 

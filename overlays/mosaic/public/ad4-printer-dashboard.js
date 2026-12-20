@@ -203,6 +203,8 @@
   for(const id of ["ad4-refresh","ad4-discover"]){
    const action=$(id);if(action)shellToolbar.append(action);
   }
+  const discoveries=$("ad4-discovered-printers");
+  if(discoveries)shellToolbar.after(discoveries);
   const tools=control.querySelector(".ad4-tools");
   if(tools){
    for(const id of ["ad4-pause","ad4-resume","ad4-cancel"]){
@@ -244,12 +246,6 @@
   cameraSection.hidden=true;cameraSection.style.display="none";
   const snap=$("ad4-snapshot");
   live?.querySelector(".ad4-monitor-controls")?.append(snap);
-  const oldImage=$("ad4-camera");
-  oldImage?.addEventListener("load",()=>{
-   if(!oldImage.dataset.blob)return;
-   const img=$("ad4-live-camera");
-   if(img){img.src=oldImage.src;img.hidden=false;$("ad4-live-camera-state").textContent="Snapshot";}
-  });
  }
  // Use the app's native modal language, not fullscreen navigation or extra
  // renderers: move the SAME Three.js canvas / MJPEG view into the dialog.

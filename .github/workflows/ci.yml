@@ -58,7 +58,7 @@ jobs:
           test -f frontend/dist/index.html
           test -f frontend/dist/js/app.mjs
           test ! -e frontend/dist/js/worker.js
-          grep -q MosaicSlicer frontend/dist/index.html
+          grep -q '<title>AD4 Studio</title>' frontend/dist/index.html
           grep -q ad4-manager.js frontend/dist/index.html
           grep -q ad4-settings.css frontend/dist/index.html
           grep -q ad4-studio.js frontend/dist/index.html
@@ -103,6 +103,7 @@ jobs:
           CHROME_BIN="$CHROME_BIN" .venv/bin/python tests/ui/large_gcode_browser.py
           .venv/bin/python tests/ui/printer_manager_browser.py
           .venv/bin/python tests/ui/live_job_browser.py
+          CHROME_BIN="$CHROME_BIN" .venv/bin/python tests/ui/app_settings_browser.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -124,7 +125,7 @@ jobs:
                   break
               except Exception: time.sleep(1)
           else: raise RuntimeError("Mosaic UI did not start")
-          assert b"MosaicSlicer" in page
+          assert b"<title>AD4 Studio</title>" in page
           assert b"api/printer" in urllib.request.urlopen(base+"/ad4-manager.js").read()
           try: urllib.request.urlopen(base+"/api/slice/engine")
           except urllib.error.HTTPError as e: assert e.code==503

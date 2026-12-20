@@ -40,18 +40,17 @@ with sync_playwright() as p:
             failures.append(f"{width}: wrong browser title: {page.title()!r}")
         try:
             page.wait_for_function("""() => {
-                const loading=document.querySelector('#loading');
-                return loading && getComputedStyle(loading).display==='none';
+                return document.body.dataset.ad4EditorState==='ready';
             }""",timeout=35000)
         except Exception:
             print("BOOT TIMEOUT",width,"DOM=",page.locator("#loading").count(),"app=",page.evaluate("typeof globalThis.app"),flush=True)
             errors.extend(page.evaluate("""() => ({
                 loaded: document.readyState,
                 brand:document.querySelector('#tab-strip')?.innerText,
-                loading:document.querySelector('#loading')?.outerHTML?.slice(0,500),
+                editorState:document.body.dataset.ad4EditorState,
                 resources: performance.getEntriesByType('resource').slice(-20).map(x=>x.name)
             })""").__str__().splitlines())
-        loaded_style=page.evaluate("getComputedStyle(document.getElementById('loading')).display")
+        loaded_style=page.locator("#loading").evaluate("(el) => getComputedStyle(el).display")
         js_state=page.evaluate("typeof globalThis.app")
         stamp=page.locator("#viewer > #ad4-version-stamp")
         if stamp.count()!=1:
@@ -70,7 +69,7 @@ with sync_playwright() as p:
                 failures.append(f"{width}: version text escaped viewport")
         print(f"VIEWPORT {width}x{height} | loaded={loaded_style} | JS={js_state} | errors={len(errors)}",flush=True)
         for msg in errors:print(msg[:1000],flush=True)
-        if page.evaluate("getComputedStyle(document.getElementById('loading')).display")!="none":failures.append(f"{width}: stuck loading")
+        if loaded_style!="none":failures.append(f"{width}: startup status did not clear")
         startup_error=page.locator("#ad4-startup-error").count()>0
         if startup_error:
             failures.append(f"{width}: startup error: "+page.locator("#ad4-startup-error").inner_text()[:500])
@@ -396,7 +395,10 @@ with sync_playwright() as p:
                 visible=page.locator("#sidebar .setting[data-setting_id]:visible").count()
                 print("PRINT QUALITY SETTINGS VISIBLE",visible,flush=True)
                 print("CURA DOM CATEGORIES",page.evaluate("""() => Array.from(document.querySelectorAll("#sections .section")).slice(0,16).map(el=>({category:el.dataset.category_id,title:el.querySelector(".section-title-container")?.textContent?.trim(),count:el.querySelectorAll(".setting[data-setting_id]").length,visible:Array.from(el.querySelectorAll(".setting[data-setting_id]")).filter(n=>!n.hidden).slice(0,8).map(n=>n.dataset.setting_id)}))"""),flush=True)
-                if visible<10:failures.append(f"{width}: expected full Cura Quality catalog, got {visible}")
+                if page.locator('#ad4-complexity [aria-pressed=true]').inner_text()!="Basic":
+                    failures.append(f"{width}: Print did not open on Basic")
+                if not page.locator('#sections .setting[data-setting_id="layer_height"]:visible').count():
+                    failures.append(f"{width}: Basic Quality hid Layer Height")
                 # Each setting label and its Lucide help icon open the bundled guide.
                 try:
                     help_row=page.locator('#sidebar .setting[data-setting_id="layer_height"]:visible').first
@@ -458,6 +460,7 @@ with sync_playwright() as p:
                 if page.locator("#ad4-sheet-header:visible").count():
                     failures.append(f"{width}: duplicate Print heading still displayed")
                 page.locator('#ad4-categories button[data-name="All"]').click()
+                page.locator('#ad4-complexity button[data-name="All"]').click()
                 tab_look=page.locator('#ad4-v3-top [data-route="print"]').evaluate("""(el) => ({
                     border:getComputedStyle(el).borderWidth,
                     background:getComputedStyle(el).backgroundColor
@@ -586,7 +589,8 @@ with sync_playwright() as p:
                 material_visible=page.locator("#sidebar .setting[data-setting_id]:visible").count()
                 print("V3 MATERIAL SETTINGS",material_visible,flush=True)
                 print("MATERIAL DOM",page.evaluate("""() => ({search:document.querySelector("#setting-search")?.value,pressed:[...document.querySelectorAll("#ad4-categories button")].filter(b=>b.getAttribute("aria-pressed")==="true").map(b=>b.dataset.name),sections:[...document.querySelectorAll("#sections > .section")].filter(s=>["material","speed","cooling"].includes(s.dataset.category_id)).map(s=>({id:s.dataset.category_id,hidden:s.hidden,closed:s.dataset.closed,rows:s.querySelectorAll(".setting[data-setting_id]").length,unhidden:[...s.querySelectorAll(".setting[data-setting_id]")].filter(r=>!r.hidden).length,height:s.getBoundingClientRect().height}))})"""),flush=True)
-                if material_visible<6:failures.append(f"{width}: material controls unexpectedly absent: {material_visible}")
+                if page.locator('#ad4-complexity [aria-pressed=true]').inner_text()!="Basic":
+                    failures.append(f"{width}: Filament did not reset to Basic")
                 for setting_id in ("material_print_temperature","material_bed_temperature"):
                     if not page.locator(f'#sections .setting[data-setting_id="{setting_id}"]:visible').count():
                         failures.append(f"{width}: required Artillery PLA control hidden: {setting_id}")

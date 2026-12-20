@@ -20,6 +20,7 @@ def run():
     markup = markup[:markup.index('<script')]
     calls = []
     session = {'profile': 'AD4', 'host': None, 'notifying': False}
+    discovered = []
     state = {'machine_status': 'READY', 'bed_current': 25}
     record = {'running': False, 'encoding': False}
     def api(route):
@@ -35,7 +36,10 @@ def run():
         elif path == '/timelapses': data = []
         elif path == '/profiles': data = ['AD4']
         elif path == '/session': data = session
-        elif path == '/discover': data = [{'name': 'AD4', 'ip': '192.168.1.42', 'port': 8899}]
+        elif path == '/discover' and req.method == 'POST': data = discovered
+        elif path == '/selection' and req.method == 'POST':
+            session.update(host=req.post_data_json['host'], profile=None)
+            data = session
         elif path.startswith('/tools/profile?'): data = {'host': '192.168.1.42', 'port': 8899, 'timeout': 12, 'camera_port': 8080}
         elif path == '/tools/config': data = {'values': {'host': '192.168.1.88', 'timeout': '9'}, 'path': '/tmp/defaults.ini'}
         elif path == '/tools/telemetry': data = {'monitoring': False, 'records': [], 'waiting': False, 'wait_result': None}
@@ -59,7 +63,8 @@ def run():
             with sync_playwright() as p:
                 browser = p.chromium.launch(headless=True, executable_path=os.environ.get("CHROME_BIN") or shutil.which("google-chrome") or shutil.which("chromium") or None, args=['--no-sandbox'])
                 for width in (390, 1280):
-                    session['profile'] = 'AD4'
+                    session.update(profile='AD4', host=None)
+                    discovered.clear()
                     page = browser.new_page(viewport={'width': width, 'height': 900})
                     errors = []
                     page.on('pageerror', lambda error: errors.append(str(error)))
@@ -71,8 +76,29 @@ def run():
                     page.wait_for_function('document.getElementById("ad4-machine").textContent === "READY"')
                     assert page.locator('#ad4-manager-status').is_hidden(), 'Routine loading banner must not persist'
                     assert page.locator('#ad4-timelapse-stop').is_disabled()
-                    page.locator('#ad4-discover').click()
-                    page.get_by_role('button', name='AD4 · 192.168.1.42 · Connect').click()
+                    discover = page.locator('#ad4-discover')
+                    results = page.locator('#ad4-discovered-printers')
+                    discover.click()
+                    results.get_by_text('No Adventurer 4 found.', exact=False).wait_for()
+                    page.wait_for_function('!globalThis.AD4Printer.busy')
+                    assert session['host'] is None
+
+                    discovered.extend([{'name': 'Workshop', 'ip': '192.168.1.42', 'port': 8899},
+                                       {'name': 'Office', 'ip': '192.168.1.43', 'port': 8899}])
+                    discover.click()
+                    choice = results.get_by_role('button', name='Workshop · 192.168.1.42')
+                    choice.wait_for()
+                    assert session['host'] is None
+                    choice.click()
+                    results.get_by_text('Workshop · 192.168.1.42 saved as the default printer.').wait_for()
+                    assert session['host'] == '192.168.1.42'
+                    page.wait_for_function('!globalThis.AD4Printer.busy')
+
+                    discovered[:] = [{'name': 'Workshop', 'ip': '192.168.1.61', 'port': 8899}]
+                    discover.click()
+                    results.get_by_text('Workshop · 192.168.1.61 saved as the default printer.').wait_for()
+                    assert session['host'] == '192.168.1.61'
+                    page.wait_for_function('!globalThis.AD4Printer.busy')
                     page.get_by_text('Printer connections and diagnostics', exact=True).click()
                     page.locator('#ad4-profile-detail').click()
                     page.wait_for_function('document.getElementById("ad4-conn-timeout").value === "12"')

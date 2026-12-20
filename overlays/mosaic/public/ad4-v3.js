@@ -11,7 +11,7 @@ const root = document.body;
  * The build system replaces REVISION_UI with the exact frontend checkout hash.
  * Neither a GitHub Pages preview nor a failed API request may invent a backend version.
  */
-const VERSION_UI = "0.3.3";
+const VERSION_UI = "0.4.0";
 const REVISION_UI = "__AD4_FRONTEND_REV__";
 const validRevision = value => /^[0-9a-f]{7,40}$/i.test(value || "");
 const versionStamp = document.createElement("div");
@@ -129,7 +129,6 @@ const make = (tag,klass,text) => {
 // Icons come from the bundled Lucide package, not independent handcrafted SVG paths.
 const svg=name=>'<span class="ad4-lucide" data-ad4-icon="'+name+'"></span>';
 document.addEventListener("ad4:icons-ready",()=>globalThis.AD4Icons?.hydrate());
-setTimeout(loadRecoveredSlice,700);
 const navButton = (name,label,click) => {
  const b=make("button","ad4-v3-icon-button");
  b.type="button";b.dataset.tab=name;b.innerHTML=svg(name)+"<span>"+label+"</span>";
@@ -220,7 +219,9 @@ const note=make("div","ad4-v3-toast");note.id="ad4-v3-toast";note.setAttribute("
 note.innerHTML='<span id="ad4-v3-toast-message"></span><button type="button" aria-label="Dismiss notification">×</button>';
 note.querySelector("button").addEventListener("click",()=>{note.hidden=true});root.append(note);
 let noteHandle;
-// Shared surface: both the model scene and the layer toolpath use #viewer.
+// Both the model scene and the layer toolpath share the viewer's notice area.
+const viewerNotices=make("div","ad4-viewer-notices");
+$("viewer").append(viewerNotices);
 // Errors are text-only to avoid interpreting filenames/server messages as HTML.
 const viewerError=document.createElement("aside");
 viewerError.id="ad4-viewer-error";
@@ -230,7 +231,7 @@ viewerError.setAttribute("aria-live","assertive");
 viewerError.innerHTML='<strong id="ad4-viewer-error-heading">Cannot slice</strong>'+
  '<p id="ad4-viewer-error-message"></p>'+
  '<button type="button" id="ad4-viewer-error-dismiss" aria-label="Dismiss viewer error">×</button>';
-$("viewer")?.append(viewerError);
+viewerNotices.append(viewerError);
 const viewerErrors=new Map(),viewerErrorTimers=new Map(),dismissedViewerErrors=new Map();
 const priorities={plate:100,model:80,slicer:70,transfer:65,layers:60,engine:50,operation:40};
 let plateErrorSignature="",shownViewerChannel=null;
@@ -326,7 +327,15 @@ sceneCanvas?.addEventListener("webglcontextlost",event=>{
    "3D renderer unavailable");
 });
 sceneCanvas?.addEventListener("webglcontextrestored",()=>clearViewerError("layers"));
+function positionNotification(){
+ const inViewer=["preview","transform","sliced"].includes(root.dataset.ad4Screen);
+ const restore=viewerNotices.querySelector(".ad4-restore-dialog");
+ if(restore)restore.hidden=!inViewer;
+ const parent=inViewer?viewerNotices:root;
+ if(note.parentElement!==parent)parent.prepend(note);
+}
 function notify(message,duration=4200){
+ positionNotification();
  $("ad4-v3-toast-message").textContent=message;note.hidden=false;clearTimeout(noteHandle);
  if(duration>0)noteHandle=setTimeout(()=>note.hidden=true,duration);
 }
@@ -406,11 +415,8 @@ function activate(name){
  }
  root.dataset.ad4Screen=name;
  $("sidebar-container")?.setAttribute("aria-hidden",String(name!=="print"&&name!=="filament"));
- if(name==="print"||name==="filament"){
-  const b=document.querySelector("#ad4-categories button[data-name='"+(name==="filament"?"Material":"Quality")+"']");
-  b?.click();
+ if(name==="print"||name==="filament")
   document.dispatchEvent(new CustomEvent("ad4:enter-settings",{detail:{screen:name}}));
- }
  if(name==="preview"||name==="transform"||name==="slice-info")$("prepare-tab-button")?.click();
  if(name==="sliced"){
   if(!sliceReady()&&!savedPreviewOpen){
@@ -439,6 +445,7 @@ function activate(name){
   embeddedManager.close();
  }
  if(name==="transform")setTransform("rotate");
+ positionNotification();
  topActive();renderTools();refreshState();
  if(name==="app"){
   loadRecoveredSlice();
@@ -466,10 +473,10 @@ if(!staticPreview){
  sliceInfo.querySelector(".ad4-v3-info-card").hidden=true;
  const panel=make("div","ad4-v3-info-card");panel.id="ad4-v3-recovered-panel";
  panel.append(make("p",null,"No model is loaded. Browse saved jobs in App, or open a model to slice."));
- const generate=make("button",null,"Generate toolpath");generate.id="ad4-v3-slice-info-generate";
+ const generate=make("button",null,"Slice model");generate.id="ad4-v3-slice-info-generate";
  generate.type="button";generate.hidden=true;
  generate.addEventListener("click",()=>$("ad4-dock-slice")?.click());panel.append(generate);
- const browse=make("button",null,"Open saved jobs");browse.type="button";browse.addEventListener("click",()=>activate("app"));panel.append(browse);
+ const browse=make("button",null,"Open saved jobs");browse.type="button";browse.addEventListener("click",openSavedLibrary);panel.append(browse);
  sliceInfo.append(panel);
 }
 $("ad4-v3-return-preview").addEventListener("click",()=>activate("preview"));
@@ -672,7 +679,8 @@ function refreshTypes(){
   swatch.style.backgroundColor=api.colorForType?.(key)||"#98a6a1";
   const name=make("span","ad4-v3-type-name",typeLabels[key]||key);
   const duration=make("small","ad4-v3-type-time",formatDuration(times.get(key)));
-  const toggle=make("input");toggle.type="checkbox";toggle.checked=!api.hiddenTypes?.has(key);toggle.setAttribute("aria-label","Show "+(typeLabels[key]||key));
+  const toggle=make("input");toggle.type="checkbox";toggle.checked=!api.hiddenTypes?.has(key);
+  toggle.setAttribute("role","switch");toggle.setAttribute("aria-label","Show "+(typeLabels[key]||key));
   toggle.addEventListener("change",()=>api.setTypeVisible(key,toggle.checked));
   row.append(swatch,name,duration,toggle);typeRows.push(row);
  }
@@ -704,13 +712,14 @@ transform.innerHTML='<button type="button" class="ad4-v3-sheet-handle" id="ad4-v
 '<div class="ad4-v3-transform-top"><strong>Transform</strong><small id="ad4-v3-transform-help">Select a model on the plate to transform it</small></div>'+
 '<nav class="ad4-v3-mode"><button type="button" data-mode="translate">'+svg("move")+'Move</button><button type="button" data-mode="rotate">'+svg("rotate")+'Rotate</button><button type="button" data-mode="scale">'+svg("scale")+'Scale</button></nav>'+
 '<div class="ad4-v3-camera-toolbar" aria-label="3D camera views"><button id="ad4-v3-view-fit" type="button">Fit model</button><button id="ad4-v3-view-top" type="button">Top view</button><button id="ad4-v3-view-iso" type="button">Isometric</button></div>'+
-'<div class="ad4-v3-snap"><label><input id="ad4-v3-snap" type="checkbox" checked> Snap to 5 mm / 5° (drag &amp; ruler)</label></div>'+
+'<div class="ad4-v3-snap"><label><input id="ad4-v3-snap" type="checkbox" role="switch" checked> <span id="ad4-transform-snap-label">Snap to 5°</span></label></div>'+
+'<label id="ad4-v3-scale-units-row" hidden>mm <input id="ad4-v3-scale-percent" type="checkbox" role="switch" aria-label="Scale in percent"> %</label>'+
  '<div class="ad4-v3-axis-list"></div>'+
-'<label class="ad4-v3-snap ad4-v3-lock-proportions" id="ad4-v3-scale-lock-row" hidden><input id="ad4-v3-scale-lock-all" type="checkbox"><span>Lock proportions</span></label>'+
+'<label class="ad4-v3-snap ad4-v3-lock-proportions" id="ad4-v3-scale-lock-row" hidden><input id="ad4-v3-scale-lock-all" type="checkbox" role="switch"><span>Lock proportions</span></label>'+
 '<div class="ad4-v3-transform-actions"><button type="button" id="ad4-v3-rotate90">Rotate Z +45°</button><button type="button" id="ad4-v3-transform-reset">Reset rotation</button><button type="button" id="ad4-v3-transform-apply">View model</button></div>';
 root.append(transform);
 const axisList=transform.querySelector(".ad4-v3-axis-list");
-let mode="rotate";
+let mode="rotate",scalePercent=false;
 const rulers=new Map();
 let synchronizing=false;
 const limits={translate:[-110,110],rotate:[-180,180],scale:[0.01,250]};
@@ -718,7 +727,7 @@ const scaleBed={x:220,y:200,z:250};
 // Editing may extend beyond the printable bed. Limits here only prevent
 // unbounded/invalid numeric input, not intentional out-of-bed placements.
 const MAX_EDIT_MM=100000;
-const units={translate:" mm",rotate:"°",scale:" mm"};
+function axisUnit(){return mode==="rotate"?"°":mode==="scale"&&scalePercent?"%":" mm"}
 const axisRows={};
 for(const axis of ["x","y","z"]){
  const row=make("section","ad4-v3-axis");row.dataset.axis=axis;
@@ -746,13 +755,12 @@ for(const axis of ["x","y","z"]){
    if(mode==="scale" && isAxisLocked(axis))return;
    const [min,max]=axisBounds(axis),snap=$("ad4-v3-snap").checked;
    const step=snap?5:1;
-   const current=mode==="scale"?modelDimension(axis):(Number(sourceAxis(axis)?.value)||0);
+   const current=mode==="scale"?displayScale(axis):(Number(sourceAxis(axis)?.value)||0);
    const val=e.key==="Home"?min:e.key==="End"?max:current+(e.key==="ArrowRight"?step:-step);
    setAxis(axis,val);
  });
 }
 // Mesh-local STL dimensions map to Mosaic's native X/Y/Z scale controls.
- // The visible editor uses millimetres exclusively; percentages remain internal.
  const axisLocks=new WeakMap();
  function selectedMesh(){
   const v=globalThis.app?.gui?.model_viewer;
@@ -767,6 +775,13 @@ for(const axis of ["x","y","z"]){
  function modelDimension(axis,mesh=selectedMesh()){
   const base=modelBaseSize(axis,mesh);
   return Number.isFinite(base)&&mesh?base*Math.abs(mesh.scale[axis]):NaN;
+ }
+ function displayScale(axis,mesh=selectedMesh()){
+  return scalePercent?Math.abs(mesh?.scale[axis])*100:modelDimension(axis,mesh);
+ }
+ function snapScaleSize(dimension,base){
+  const step=scalePercent?base*0.05:5;
+  return step>0?Math.max(step,Math.round(dimension/step)*step):dimension;
  }
  function modelWorldFloor(mesh){
   if(!mesh?.geometry)return NaN;
@@ -783,6 +798,8 @@ for(const axis of ["x","y","z"]){
  }
  function axisBounds(axis){
   if(mode==="scale"){
+   const base=modelBaseSize(axis);
+   if(scalePercent&&base>0)return [0.01/base*100,Math.ceil(Math.max(scaleBed[axis]/base*100,displayScale(axis))/5)*5];
    const dimension=modelDimension(axis);
    return [0.01,Math.max(scaleBed[axis],Number.isFinite(dimension)?Math.ceil(dimension/5)*5:0)];
   }
@@ -853,13 +870,10 @@ for(const axis of ["x","y","z"]){
 function hasSelection(){return Boolean(selectedMesh())}
 function normalized(mode,value,snap,exact,axis){
  if(!Number.isFinite(value))return null;
- const rounded=snap&&!exact?Math.round(value/5)*5:value;
  // A model outside the bed is an editable state, never an invalid numeric
  // transform. Only reject nonfinite, nonpositive or absurdly large values.
- if(mode==="scale"){
-  const dimension=snap&&!exact?Math.max(5,rounded):rounded;
-  return dimension>=0.01&&dimension<=MAX_EDIT_MM?dimension:null;
- }
+ if(mode==="scale")return value>=0.01&&value<=MAX_EDIT_MM?value:null;
+ const rounded=snap&&!exact?Math.round(value/5)*5:value;
  if(mode==="translate")return Math.abs(rounded)<=MAX_EDIT_MM?rounded:null;
  const [low,high]=axisBounds(axis);
  return rounded>=low&&rounded<=high?rounded:null;
@@ -868,11 +882,13 @@ function renderAxis(axis,current){
  const row=axisRows[axis],input=row.querySelector(".ad4-v3-axis-value");
  input.value=String(Number(current.toFixed(3)));
  const holder=row.querySelector(".ad4-v3-axis-ruler"),number=Number(input.value);
- row.querySelector(".ad4-v3-axis-unit").textContent=units[mode];
+ const unit=axisUnit(),[min,max]=axisBounds(axis);
+ row.querySelector(".ad4-v3-axis-unit").textContent=unit;
  holder.setAttribute("aria-valuenow",String(number));
- holder.setAttribute("aria-valuetext",number+units[mode]);
- holder.setAttribute("aria-valuemin",String(axisBounds(axis)[0]));
- holder.setAttribute("aria-valuemax",String(axisBounds(axis)[1]));
+ holder.setAttribute("aria-valuetext",number+unit);
+ holder.setAttribute("aria-valuemin",String(min));
+ holder.setAttribute("aria-valuemax",String(max));
+ input.min=String(min);input.max=String(max);
  const inst=rulers.get(axis);
  if(inst&&inst.options.currentValue!==number){
    synchronizing=true;
@@ -882,7 +898,7 @@ function renderAxis(axis,current){
 }
 function refreshAxis(){
  for(const axis of ["x","y","z"]){
-   const read=mode==="scale"?modelDimension(axis):Number(sourceAxis(axis)?.value);
+   const read=mode==="scale"?displayScale(axis):Number(sourceAxis(axis)?.value);
    renderAxis(axis,Number.isFinite(read)?read:0);
  }
  syncAxisLocks();
@@ -892,10 +908,16 @@ function setAxis(axis,raw,{exact=false}={}){
  if(!mesh){notify("Tap a model to select it before transforming");return}
  if(mode==="scale"&&isAxisLocked(axis)){refreshAxis();updateCompactValues();return}
  const snap=$("ad4-v3-snap").checked;
- const value=normalized(mode,raw,snap,exact,axis);
+ let value=raw;
+ if(mode==="scale"){
+  const base=modelBaseSize(axis,mesh);
+  if(scalePercent)value=value*base/100;
+  if(snap&&!exact)value=snapScaleSize(value,base);
+ }
+ value=normalized(mode,value,snap,exact,axis);
  if(value===null){
   showViewerError("operation","INVALID_TRANSFORM_VALUE",
-   "Enter a valid "+(mode==="scale"?"dimension in mm":"transform value")+" for "+axis.toUpperCase()+".",
+   "Enter a valid "+(mode==="scale"?(scalePercent?"scale percentage":"dimension in mm"):"transform value")+" for "+axis.toUpperCase()+".",
    "Invalid transform value");
   refreshAxis();updateCompactValues();return;
  }
@@ -972,7 +994,7 @@ function initRulers(){
  const Slider=globalThis.SlideRuler?.default||globalThis.SlideRuler;
  for(const axis of ["x","y","z"]){
   const row=axisRows[axis],holder=row.querySelector(".ad4-v3-axis-ruler");
-  const [min,max]=axisBounds(axis),value=mode==="scale"?(modelDimension(axis)||min):(Number(sourceAxis(axis)?.value)||0);
+  const [min,max]=axisBounds(axis),value=mode==="scale"?(displayScale(axis)||min):(Number(sourceAxis(axis)?.value)||0);
   const width=Math.max(150,holder.clientWidth),existing=rulers.get(axis);
   if(existing&&existing.options.canvasWidth===width&&existing.options.minValue===min&&existing.options.maxValue===max)continue;
   holder.querySelector("canvas")?.remove();rulers.delete(axis);
@@ -1056,14 +1078,27 @@ for(const axis of ["x","y","z"]){
  compactValues.append(row);
 }
 const editorBox=make("div","ad4-viewer-editor-box");editorBox.hidden=true;
-editorBox.append(compactValues);
+editorBox.id="ad4-viewer-editor-box";
+for(const button of viewerTransform.querySelectorAll("[data-viewer-mode]"))
+ button.setAttribute("aria-controls",editorBox.id);
+const unitSwitch=make("label","ad4-viewer-snap");
+unitSwitch.innerHTML='mm <input id="ad4-viewer-scale-percent" type="checkbox" role="switch" aria-label="Scale in percent"> %';
+editorBox.append(unitSwitch,compactValues);
+const percentSwitches=[$("ad4-v3-scale-percent"),unitSwitch.querySelector("input")];
+for(const checkbox of percentSwitches){
+ checkbox.addEventListener("change",()=>{
+  scalePercent=checkbox.checked;
+  for(const other of percentSwitches)other.checked=scalePercent;
+  setTransform(mode);
+ });
+}
 const proportionsLabel=make("label","ad4-viewer-snap ad4-viewer-lock-proportions");
 proportionsLabel.hidden=true;
-proportionsLabel.innerHTML='<input id="ad4-viewer-scale-lock-all" type="checkbox"><span>Lock proportions</span>';
+proportionsLabel.innerHTML='<input id="ad4-viewer-scale-lock-all" type="checkbox" role="switch"><span>Lock proportions</span>';
 proportionsLabel.querySelector("input").addEventListener("change",e=>setAllAxisLocks(e.target.checked));
 editorBox.append(proportionsLabel);
 const snapLabel=make("label","ad4-viewer-snap");
-snapLabel.innerHTML='<input id="ad4-viewer-snap" type="checkbox" checked><span>Snap · 5 mm / 5°</span>';
+snapLabel.innerHTML='<input id="ad4-viewer-snap" type="checkbox" role="switch" checked><span>Snap to 5°</span>';
 editorBox.append(snapLabel);
 const viewerReset=make("button","ad4-viewer-reset");
 viewerReset.type="button";viewerReset.hidden=true;
@@ -1088,7 +1123,7 @@ function ensureScaleLock(){
   const base=axis?modelBaseSize(axis,mesh):NaN;
   const dimension=axis?base*Math.abs(now[axis]):NaN;
   const snapped=$("ad4-v3-snap").checked&&dimension>0&&Number.isFinite(dimension)
-   ?Math.max(5,Math.round(dimension/5)*5):dimension;
+   ?snapScaleSize(dimension,base):dimension;
   const ratio=axis&&snapped!==dimension&&base>0
    ?snapped/(base*Math.abs(old[axis])):rawRatio;
   scaleSyncing=true;
@@ -1117,6 +1152,7 @@ function setTransform(next){
  compactValues.hidden=next===null;
  snapLabel.hidden=next===null;
  proportionsLabel.hidden=next!=="scale";
+ unitSwitch.hidden=$("ad4-v3-scale-units-row").hidden=next!=="scale";
  viewerReset.hidden=next!=="scale"&&next!=="rotate";
  viewerReset.textContent=next==="scale"?"Reset size · 100%":"Reset rotation · 0°";
  $("ad4-v3-scale-lock-row").hidden=next!=="scale";
@@ -1133,6 +1169,8 @@ function setTransform(next){
   return;
  }
  mode=next;
+ const snapText="Snap to 5"+axisUnit();
+ $("ad4-transform-snap-label").textContent=snapLabel.lastElementChild.textContent=snapText;
  syncGizmoSnap();
  if(next==="scale"){ensureScaleLock();captureScaleBaseline();}
  for(const b of viewerTransform.querySelectorAll("[data-viewer-mode]"))b.setAttribute("aria-pressed",String(b.dataset.viewerMode===next));
@@ -1150,15 +1188,12 @@ function setTransform(next){
  $("ad4-v3-rotate90").hidden=next!=="rotate";
  $("ad4-v3-transform-reset").textContent=next==="scale"?"Reset size · 100%":next==="rotate"?"Reset rotation":"Reset position";
  for(const axis of ["x","y","z"]){
-  const row=axisRows[axis],input=row.querySelector(".ad4-v3-axis-value");
-  input.min=String(axisBounds(axis)[0]);input.max=String(axisBounds(axis)[1]);
-  input.step="any";
-  row.querySelector(".ad4-v3-axis-step").hidden=next!=="rotate";
+  axisRows[axis].querySelector(".ad4-v3-axis-step").hidden=next!=="rotate";
  }
  rulers.clear();
  for(const row of Object.values(axisRows))row.querySelector("canvas")?.remove();
  $("ad4-v3-transform-help").textContent=focused?"Swipe the ruler or edit a value":"Tap the model on the bed to select it";
- // Reflect the selected native transform without exposing its internal percent scale.
+ // Refresh both editors from the model in the selected display unit.
  refreshAxis();
  updateCompactValues();
  requestAnimationFrame(initRulers);
@@ -1175,7 +1210,7 @@ document.addEventListener("ad4:model-cloned",()=>setTransform(activeViewerMode||
 // Read the live Three.js mesh rather than the native text inputs: upstream
 // updates those inputs only after dragging ends, so they lag the gizmo.
 function liveTransformValue(mesh,axis){
- if(mode==="scale")return modelDimension(axis,mesh);
+ if(mode==="scale")return displayScale(axis,mesh);
  if(mode==="rotate")return mesh.rotation[axis]*180/Math.PI+(axis==="x"?90:0);
  if(axis==="x")return mesh.position.x;
  if(axis==="y")return mesh.position.z;
@@ -1202,7 +1237,7 @@ function updateCompactValues(){
    const next=Number.isFinite(value)?String(Number(value.toFixed(3))):"";
    if(field.value!==next)field.value=next;
   }
-  row.querySelector(".ad4-viewer-value-unit").textContent=units[mode];
+  row.querySelector(".ad4-viewer-value-unit").textContent=axisUnit();
  }
 }
 // TransformControls emits objectChange on every drag update, not only mouseUp.
@@ -1326,9 +1361,14 @@ handle?.addEventListener("pointerup",e=>{
  root.style.setProperty("--ad4-transform-height",target+"px");
  dispatchEvent(new Event("resize"));requestAnimationFrame(initRulers);
 });
+const AD4_RATED_WATTS=320,PRINT_COST_KEY="ad4-print-costs";
 const app=make("section","ad4-v3-app");app.id="ad4-v3-app";
 app.innerHTML='<h2>App settings</h2><p>AD4 Studio · FlashForge Adventurer 4</p>'+
-'<div class="ad4-v3-app-card ad4-saved-library" id="ad4-saved-library"><div class="ad4-saved-heading"><div><strong>Saved jobs</strong><small>On this device · up to 7 days · up to 20 jobs / 250 MB</small></div><span id="ad4-saved-count" role="status">—</span></div><label class="ad4-saved-search">Find a job<input id="ad4-saved-search" type="search" placeholder="Model or G-code name" autocomplete="off"></label><div id="ad4-saved-list" class="ad4-saved-list" aria-live="polite"></div></div>'+
+'<details class="ad4-v3-app-card ad4-app-disclosure" id="ad4-saved-library">'+
+'<summary><strong>Saved jobs</strong><span id="ad4-saved-count" role="status">—</span></summary>'+
+'<div class="ad4-saved-content"><small>On this device · up to 7 days · up to 20 jobs / 250 MB</small>'+
+'<label class="ad4-saved-search">Find a job<input id="ad4-saved-search" type="search" placeholder="Model or G-code name" autocomplete="off"></label>'+
+'<div id="ad4-saved-list" class="ad4-saved-list" aria-live="polite"></div></div></details>'+
 '<div class="ad4-v3-app-card"><strong>Slicing engine</strong><span>CuraEngine · authenticated Linux server</span><small>The public demo cannot slice or control a printer.</small></div>'+
 '<section class="ad4-v3-app-card" id="ad4-job-files" aria-labelledby="ad4-job-files-title"><strong id="ad4-job-files-title">GX job files</strong>'+
 '<p>Build the filename by adding, removing or reordering tags. This is used for GX downloads and printer uploads.</p>'+
@@ -1340,7 +1380,39 @@ app.innerHTML='<h2>App settings</h2><p>AD4 Studio · FlashForge Adventurer 4</p>
 '<label>Installed nozzle<select id="ad4-installed-nozzle"><option value="">Not set</option><option value="0.3">0.3 mm</option><option value="0.4">0.4 mm</option><option value="0.6">0.6 mm</option></select></label>'+
 '<small>The installed nozzle is a manual comparison for uploads; it does not change the 0.4 mm slicer profile.</small></section>'+
 '<div class="ad4-v3-app-card"><strong>Custom presets</strong><span>Your browser-local process and material presets</span><div class="ad4-v3-app-actions"><button id="ad4-v3-export-profiles">'+svg("upload")+' Export presets</button><button id="ad4-v3-import-profiles">'+svg("file")+' Import presets</button></div><input id="ad4-v3-profile-file" type="file" accept=".json,application/json" hidden></div>'+
-'<details class="ad4-v3-app-card ad4-observability" id="ad4-observability"><summary>Server activity <small>Logs, errors and printer transactions</small></summary><div class="ad4-obs-heading"><button type="button" id="ad4-obs-refresh">Refresh</button></div><p id="ad4-obs-status" role="status">Open this panel on the connected server.</p><div class="ad4-obs-metrics" id="ad4-obs-metrics"></div><div class="ad4-obs-chart" id="ad4-obs-chart" aria-label="Hourly activity"></div><div class="ad4-obs-filters"><label>Period<select id="ad4-obs-hours"><option value="1">1 hour</option><option value="24" selected>24 hours</option><option value="168">7 days</option><option value="720">30 days</option></select></label><label>Severity<select id="ad4-obs-level"><option value="">All</option><option value="error">Errors</option><option value="warning">Warnings</option><option value="info">Info</option></select></label><label>Event<input id="ad4-obs-event" placeholder="slice, upload, command…" maxlength="120"></label><label>Trace ID<input id="ad4-obs-trace" placeholder="Filter one operation" maxlength="120"></label><label class="ad4-obs-search">Search<input id="ad4-obs-query" type="search" placeholder="Filename, response, error…" maxlength="120"></label></div><div class="ad4-obs-list-head"><span id="ad4-obs-count">No events loaded</span><button type="button" id="ad4-obs-export">Export page</button></div><div id="ad4-obs-events" class="ad4-obs-events"></div><div class="ad4-obs-pages"><button type="button" id="ad4-obs-prev">Previous</button><span id="ad4-obs-page"></span><button type="button" id="ad4-obs-next">Next</button></div></details>'+
+'<details class="ad4-v3-app-card ad4-app-disclosure" id="ad4-print-costs">'+
+'<summary><strong>Print costs</strong></summary>'+
+'<form id="ad4-print-cost-form" class="ad4-cost-form">'+
+'<p>Set prices in the same currency. Leave a price blank if you don’t know it yet.</p>'+
+'<div class="ad4-cost-fields">'+
+'<label>Currency code<input name="currency" value="EUR" maxlength="3" pattern="[A-Za-z]{3}" required></label>'+
+'<label>Spool price<input name="spoolPrice" type="number" min="0" step="any" inputmode="decimal"></label>'+
+'<label>Net spool weight (g)<input name="spoolGrams" type="number" min="1" step="any" inputmode="decimal" value="1000" required></label>'+
+'<label>Electricity price per kWh<input name="energyRate" type="number" min="0" step="any" inputmode="decimal"></label>'+
+'<label>Power used for estimate (W)<input name="watts" type="number" min="1" step="any" inputmode="decimal" value="'+AD4_RATED_WATTS+'" required></label></div>'+
+'<small>The <a href="https://en.fss.flashforge.com/10000/software/635e457a8071d9ccc1c37d1371145d02.pdf#page=6" target="_blank" rel="noopener noreferrer">Flashforge manual</a> lists a '+AD4_RATED_WATTS+' W power supply, not measured print consumption. Enter a measured average from a power meter if available.</small>'+
+'<div class="ad4-cost-actions"><button type="submit">Save print costs</button><span id="ad4-cost-status" role="status"></span></div></form></details>'+
+'<details class="ad4-v3-app-card ad4-app-disclosure" id="ad4-observability">'+
+'<summary><span><strong>Server activity</strong><small>Logs, errors and printer transactions</small></span></summary>'+
+'<div class="ad4-obs-content">'+
+'<div class="ad4-obs-toolbar"><label>Period<select id="ad4-obs-hours"><option value="1">1 hour</option><option value="24" selected>24 hours</option><option value="168">7 days</option><option value="720">30 days</option></select></label>'+
+'<button type="button" id="ad4-obs-refresh">Refresh</button></div>'+
+'<div class="ad4-obs-feedback"><p id="ad4-obs-status" role="status"></p><button type="button" id="ad4-obs-sign-in" hidden>Reload to sign in</button></div>'+
+'<div class="ad4-obs-content" id="ad4-obs-data" hidden>'+
+'<section class="ad4-obs-section" aria-labelledby="ad4-obs-overview-title"><h3 id="ad4-obs-overview-title">Server overview</h3>'+
+'<div id="ad4-obs-metrics" class="ad4-obs-metrics"></div>'+
+'<figure class="ad4-obs-trend"><figcaption>Events over time <small>Log entries per interval</small></figcaption>'+
+'<div id="ad4-obs-chart" class="ad4-obs-chart" role="img"></div></figure></section>'+
+'<section class="ad4-obs-section" aria-labelledby="ad4-obs-events-title"><div class="ad4-obs-list-head"><h3 id="ad4-obs-events-title">Event log</h3>'+
+'<button type="button" id="ad4-obs-export">Export page</button></div>'+
+'<p>Each row is one server log entry. Open a row for details. Related requests share a trace ID.</p>'+
+'<div class="ad4-obs-filters"><label>Severity<select id="ad4-obs-level"><option value="">All</option><option value="error">Errors</option><option value="warning">Warnings</option><option value="info">Info</option></select></label>'+
+'<label>Event<input id="ad4-obs-event" placeholder="slice, upload, command…" maxlength="120"></label>'+
+'<label>Trace ID<input id="ad4-obs-trace" placeholder="Filter one operation" maxlength="120"></label>'+
+'<label>Search<input id="ad4-obs-query" type="search" placeholder="Filename, response, error…" maxlength="120"></label></div>'+
+'<p id="ad4-obs-count"></p><div id="ad4-obs-events" class="ad4-obs-events"></div>'+
+'<div class="ad4-obs-pages"><button type="button" id="ad4-obs-prev">Previous</button><span id="ad4-obs-page"></span><button type="button" id="ad4-obs-next">Next</button></div>'+
+'</section></div></div></details>'+
 '<div class="ad4-v3-app-card"><strong>Project</strong><a href="https://github.com/spidey000/FFAdv4Manager_cura" target="_blank" rel="noopener noreferrer">FFAdv4Manager_cura on GitHub</a></div>';
 root.append(app);
 const jobFiles=$("ad4-job-files"),tagList=$("ad4-gx-tags"),tagChoice=$("ad4-gx-tag-choice");
@@ -1425,7 +1497,38 @@ if(staticPreview){
  $("ad4-saved-search").disabled=true;
  $("ad4-saved-count").textContent="—";
  $("ad4-saved-list").textContent="Saved jobs are available only in the authenticated AD4 Studio on the same browser and site.";
+ $("ad4-print-costs").hidden=true;
 }
+const costForm=$("ad4-print-cost-form");
+const costFields=costForm.elements;
+function readPrintCostForm(){
+ const optional=field=>field.value===""?null:field.valueAsNumber;
+ return {
+  currency:costFields.currency.value.toUpperCase(),spoolPrice:optional(costFields.spoolPrice),
+  spoolGrams:costFields.spoolGrams.valueAsNumber,energyRate:optional(costFields.energyRate),
+  watts:costFields.watts.valueAsNumber
+ };
+}
+try{
+ const stored=JSON.parse(localStorage.getItem(PRINT_COST_KEY));
+ if(stored)for(const field of costForm.querySelectorAll("input[name]")){
+  if(Object.hasOwn(stored,field.name))field.value=stored[field.name]??"";
+ }
+ if(!costForm.checkValidity())costForm.reset();
+}catch{costForm.reset()}
+let printCosts=readPrintCostForm();
+costForm.addEventListener("input",()=>$("ad4-cost-status").textContent="");
+costForm.addEventListener("submit",event=>{
+ event.preventDefault();
+ const prefs=readPrintCostForm();
+ try{
+  localStorage.setItem(PRINT_COST_KEY,JSON.stringify(prefs));printCosts=prefs;
+  $("ad4-cost-status").textContent="Print costs saved in this browser.";
+ }catch{
+  $("ad4-cost-status").textContent="Could not save print costs. Check browser storage and try again.";
+ }
+});
+
 let obsOffset=0,obsTotal=0,obsPage=[],obsRequest=0,obsTimer;
 const obs=id=>$("ad4-obs-"+id);
 function obsMetric(label,value){const box=make("div","ad4-obs-metric");const title=make("small"),number=make("b");title.textContent=label;number.textContent=value;box.append(title,number);return box}
@@ -1435,46 +1538,83 @@ function renderObservability(summary,result){
   obsMetric("Slices",summary.slices.completed+" / "+summary.slices.failed+" failed"),
   obsMetric("Uploads",summary.uploads.confirmed),
   obsMetric("Printer command failures",summary.printer_command_failures),
-  obsMetric("API p95",summary.http_latency_ms.p95==null?"—":summary.http_latency_ms.p95+" ms"),
+  obsMetric("API latency (p95)",summary.http_latency_ms.p95==null?"—":summary.http_latency_ms.p95+" ms"),
   obsMetric("Server uptime",Math.floor(summary.uptime_seconds/3600)+"h "+Math.floor(summary.uptime_seconds%3600/60)+"m"),
   obsMetric("Server memory",summary.server.memory_rss_bytes==null?"—":Math.round(summary.server.memory_rss_bytes/1048576)+" MiB"),
   obsMetric("Disk free",summary.server.disk_free_bytes==null?"—":(summary.server.disk_free_bytes/1073741824).toFixed(1)+" GiB"),
   obsMetric("System load",summary.server.load_average?.[0]??"—"));
- const chart=obs("chart"),hours=summary.hourly,maximum=Math.max(1,...hours.map(item=>item.count));chart.replaceChildren();
- for(const item of hours){const bar=make("span","ad4-obs-bar");bar.style.height=Math.max(3,item.count/maximum*100)+"%";bar.title=item.hour+" · "+item.count+" events";chart.append(bar)}
+ const chart=obs("chart"),buckets=summary.hourly,maximum=Math.max(1,...buckets.map(item=>item.count));chart.replaceChildren();
+ chart.setAttribute("aria-label",`Events over time: ${summary.events_total} in the last ${summary.window_hours} hours`);
+ for(const item of buckets){
+  const bar=make("span","ad4-obs-bar");
+  bar.style.height=item.count/maximum*100+"%";
+  bar.title=new Date(item.hour).toLocaleString()+" · "+item.count+" events";chart.append(bar);
+ }
  obsPage=result.events;obsTotal=result.total;
  obs("count").textContent=result.total+" matching events · "+Math.round(summary.log_bytes/1024)+" KiB stored";
  obs("page").textContent=result.total?`${result.offset+1}–${Math.min(result.offset+result.limit,result.total)} of ${result.total}`:"0 results";
  obs("prev").disabled=obsOffset===0;obs("next").disabled=obsOffset+result.limit>=result.total;
  const list=obs("events");list.replaceChildren();
- if(!obsPage.length){const empty=make("p");empty.textContent="No events match these filters.";list.append(empty)}
+ if(!obsPage.length)list.append(make("p",null,"No events match these filters."));
  for(const entry of obsPage){
   const row=make("details","ad4-obs-event");row.dataset.level=entry.level;
-  const head=make("summary"),when=make("time"),kind=make("strong"),trace=make("span");
-  when.textContent=new Date(entry.timestamp).toLocaleString();kind.textContent=entry.event;
-  trace.textContent=entry.trace_id?entry.trace_id.slice(0,12):"";
-  head.append(when,kind,trace);const pre=make("pre");pre.textContent=JSON.stringify(entry,null,2);
-  row.append(head,pre);list.append(row);
+  const head=make("summary"),meta=make("span","ad4-obs-event-meta");
+  const when=make("time",null,new Date(entry.timestamp).toLocaleString());when.dateTime=entry.timestamp;
+  meta.append(make("span","ad4-obs-severity",entry.level),when);
+  if(entry.trace_id)meta.append(make("span","ad4-obs-trace","Trace "+entry.trace_id.slice(0,12)));
+  const label=make("span","ad4-obs-event-label");label.append(make("strong",null,entry.event),meta);
+  const pre=make("pre",null,JSON.stringify(entry,null,2));
+  head.append(label);row.append(head,pre);list.append(row);
  }
+ obs("data").hidden=false;
  obs("status").textContent="Updated "+new Date(summary.observed_at).toLocaleTimeString()+
   (summary.printer?.machine_status?" · Printer: "+summary.printer.machine_status:" · No recent printer status");
 }
+async function fetchActivity(path,signal){
+ // Access can return a 401 for AJAX. Older redirect responses must not
+ // navigate this fetch to a different origin and hide the cause behind CORS.
+ const response=await fetch("./api/observability/"+path,{
+  cache:"no-store",redirect:"manual",headers:{"X-Requested-With":"XMLHttpRequest"},signal});
+ if(response.type==="opaqueredirect"||response.status===401)
+  throw Object.assign(Error("Cloudflare Access sign-in required. Reload to sign in again."),{signIn:true});
+ if(response.status===403)
+  throw Object.assign(Error("Access denied (HTTP 403). Sign in with an authorized account or contact the administrator."),{signIn:true});
+ const isJson=response.headers.get("content-type")?.includes("application/json");
+ if(!response.ok){
+  const payload=isJson?await response.json().catch(()=>null):null;
+  throw Error(`Server activity failed (HTTP ${response.status}). ${payload?.error||"Check the server or tunnel, then retry."}`);
+ }
+ if(!isJson)throw Error("Unexpected response from AD4 Studio. Check the application URL and reload.");
+ return response.json();
+}
 async function loadObservability(){
  if(staticPreview){obs("status").textContent="Server logs are available in the installed application.";return}
- const sequence=++obsRequest;obs("status").textContent="Loading server activity…";
- const params=new URLSearchParams({hours:obs("hours").value,limit:"100",offset:String(obsOffset),
+ const sequence=++obsRequest,signal=AbortSignal.timeout(15000);
+ obs("status").textContent="Loading server activity…";
+ obs("status").removeAttribute("data-error");
+ obs("sign-in").hidden=true;
+ const hours=obs("hours").value;
+ const params=new URLSearchParams({hours,limit:"100",offset:String(obsOffset),
   level:obs("level").value,event:obs("event").value.trim(),trace_id:obs("trace").value.trim(),q:obs("query").value.trim()});
  try{
-  const [summaryResponse,eventsResponse]=await Promise.all([
-   fetch("./api/observability/summary?hours="+obs("hours").value,{cache:"no-store"}),
-   fetch("./api/observability/events?"+params,{cache:"no-store"})]);
-  const [summary,result]=await Promise.all([summaryResponse.json(),eventsResponse.json()]);
-  if(!summaryResponse.ok||!eventsResponse.ok)throw Error(result.error||summary.error||"Server request failed");
+  const [summary,result]=await Promise.all([fetchActivity("summary?hours="+hours,signal),fetchActivity("events?"+params,signal)]);
   if(sequence===obsRequest)renderObservability(summary,result);
- }catch(error){if(sequence===obsRequest)obs("status").textContent="Could not load server activity: "+error.message}
+ }catch(error){
+  if(sequence!==obsRequest)return;
+  let message=error.message;
+  if(signal.aborted)message="Server activity timed out. Check the server or tunnel, then retry.";
+  else if(error instanceof TypeError)message="Could not reach AD4 Studio. Check your connection or tunnel, then retry.";
+  else if(error instanceof SyntaxError)message="Invalid server activity response. Check the server and retry.";
+  if(error.signIn)obs("data").hidden=true;
+  else if(!obs("data").hidden)message+=" Showing previous results.";
+  obs("status").textContent=message;
+  obs("status").dataset.error="true";
+  obs("sign-in").hidden=!error.signIn;
+ }
 }
 $("ad4-observability")?.addEventListener("toggle",()=>{if($("ad4-observability").open)loadObservability()});
 obs("refresh").addEventListener("click",loadObservability);
+obs("sign-in").addEventListener("click",()=>location.reload());
 for(const key of ["hours","level"]){obs(key).addEventListener("change",()=>{obsOffset=0;loadObservability()})}
 for(const key of ["event","trace","query"]){obs(key).addEventListener("input",()=>{clearTimeout(obsTimer);obsTimer=setTimeout(()=>{obsOffset=0;loadObservability()},350)})}
 obs("prev").addEventListener("click",()=>{obsOffset=Math.max(0,obsOffset-100);loadObservability()});
@@ -1621,9 +1761,8 @@ function renderModelsMenu(){
   const visible=make("label","ad4-v3-model-visible");
   visible.title="Show or hide "+name+" in preview (does not affect slicing)";
   const toggle=make("input");toggle.type="checkbox";toggle.checked=model.mesh?.visible!==false;
-  toggle.setAttribute("aria-label","Show "+name+" in preview");
-  const switchText=make("span","ad4-v3-toggle-track");switchText.setAttribute("aria-hidden","true");
-  visible.append(toggle,switchText);
+  toggle.setAttribute("role","switch");toggle.setAttribute("aria-label","Show "+name+" in preview");
+  visible.append(toggle);
   toggle.addEventListener("change",()=>{
    if(!mv.ad4_set_model_visible?.(uuid,toggle.checked)){
     toggle.checked=!toggle.checked;notify("Model visibility is unavailable");return;
@@ -1728,9 +1867,40 @@ function updateSliceActions(sliced){
  if(!sliced&&!exportOptions.hidden)setExportOptions(false);
  upload.disabled=print.disabled=staticPreview||!sliced;
 }
+function printInfoList(rows){
+ const list=make("dl");
+ for(const [label,text] of rows)list.append(make("dt",null,label),make("dd",null,String(text)));
+ return list;
+}
+function calculatePrintCosts(header,prefs,density){
+ const seconds=Number(header.match(/^;TIME:\s*(\d+)/m)?.[1]);
+ const mm=Number(header.match(/^;Filament used:\s*([\d.]+)\s*m\b/im)?.[1])*1000;
+ const grams=Number.isFinite(mm)?gramsFromFilamentMm(mm,density):null;
+ const kWh=Number.isFinite(seconds)?seconds*prefs.watts/3600000:null;
+ return {grams,kWh,
+  filament:grams!==null&&prefs.spoolPrice!==null?grams/prefs.spoolGrams*prefs.spoolPrice:null,
+  electricity:kWh!==null&&prefs.energyRate!==null?kWh*prefs.energyRate:null};
+}
+function renderPrintCost(header,density){
+ const estimate=calculatePrintCosts(header,printCosts,density);
+ const number=new Intl.NumberFormat(undefined,{style:"currency",currency:printCosts.currency});
+ const energy=new Intl.NumberFormat(undefined,{maximumFractionDigits:3});
+ const precise=new Intl.NumberFormat(undefined,{style:"currency",currency:printCosts.currency,maximumFractionDigits:4});
+ const money=(amount,missing)=>amount===null?missing:(amount>0&&amount<0.01?precise:number).format(amount);
+ const rows=[
+  ["Filament cost",money(estimate.filament,estimate.grams===null?"Filament not reported":"Set spool price in App")],
+  ["Electricity cost",money(estimate.electricity,estimate.kWh===null?"Time not reported":"Set electricity price in App")],
+  ["Energy · estimated",estimate.kWh===null?"Time not reported":energy.format(estimate.kWh)+" kWh"]
+ ];
+ const section=make("section","ad4-print-cost-estimate");
+ section.setAttribute("aria-label","Estimated print cost");
+ section.append(make("h3",null,"Estimated print cost"),printInfoList(rows),
+  make("p",null,`${density} g/cm³ filament · ${printCosts.watts} W ${printCosts.watts===AD4_RATED_WATTS?"PSU rating, not measured":"assumed print power"} · ${printCosts.currency}`));
+ return section;
+}
 const sliceDetails=actionButton("ad4-v3-slice-details","Print info",()=>{
  if(!sliceReady())return notify("Slice the model to view its print information");
- const gcode=globalThis.app?.gui?.slicer?.exported_gcode||"";
+ const header=globalThis.app.gui.slicer.exported_gcode.slice(0,65536);
  const settings=globalThis.app?.settings?.active_containers?.export_settings?.()||{};
  const setting=key=>[settings.global||{},settings["extruder.0"]||{}]
   .map(values=>values[key]).find(value=>value!==undefined);
@@ -1755,7 +1925,7 @@ const sliceDetails=actionButton("ad4-v3-slice-details","Print info",()=>{
   ["Time · estimated",$("gcode-time-estimate")?.textContent?.trim()||"Not reported"],
   ["Filament · estimated",$("material-estimate")?.textContent?.trim()||"Not reported"]
  ];
- const layerCount=gcode.slice(0,65536).match(/(?:^|\n);\s*LAYER_COUNT\s*:\s*(\d+)/)?.[1]||
+ const layerCount=header.match(/(?:^|\n);\s*LAYER_COUNT\s*:\s*(\d+)/)?.[1]||
   globalThis.AD4GCodePreview?.count;
  if(Number(layerCount)>0)details.splice(4,0,["Layers",String(layerCount)]);
  const panel=document.createElement("dialog");panel.className="ad4-slice-details";
@@ -1763,19 +1933,28 @@ const sliceDetails=actionButton("ad4-v3-slice-details","Print info",()=>{
  const heading=make("h2",null,"Print information");
  const note=make("p",null,staticPreview?"Public demo · not printable":
   "Current completed slice · estimates are not live printer measurements");
- const list=document.createElement("dl");
- for(const [label,text] of details){list.append(make("dt",null,label),make("dd",null,String(text)))}
+ panel.append(heading,note,printInfoList(details));
+ if(!staticPreview){
+  const density=Number(setting("material_density"));
+  panel.append(renderPrintCost(header,Number.isFinite(density)&&density>0?density:PLA_DENSITY_G_CM3));
+ }
  const close=make("button",null,"Close");close.type="button";
  close.addEventListener("click",()=>panel.close());
- panel.append(heading,note,list,close);document.body.append(panel);
+ panel.append(close);document.body.append(panel);
  const stale=()=>panel.close();document.addEventListener("ad4:gcode-stale",stale);
  panel.addEventListener("close",()=>{document.removeEventListener("ad4:gcode-stale",stale);panel.remove()},{once:true});
  panel.showModal();
 });
 sliceDetails.innerHTML='<span class="ad4-action-icon" aria-hidden="true">'+svg("info")+'</span><span class="ad4-action-text">Print info</span>';
-const openLibrary=actionButton("ad4-v3-open-library","Saved jobs",()=>activate("app"));
+function openSavedLibrary(){
+ activate("app");
+ const library=$("ad4-saved-library");
+ library.open=true;
+ library.querySelector("summary").focus();
+}
+const openLibrary=actionButton("ad4-v3-open-library","Saved jobs",openSavedLibrary);
 const SAVED_SELECTION="ad4-active-saved-slice";
-let recoveredSlice=null,savedEntries=[],restoreAttempted=false,restoreRetries=0;
+let recoveredSlice=null,savedEntries=[],startupRecoveryChecked=false;
 function selectedSavedId(){try{return localStorage.getItem(SAVED_SELECTION)}catch{return null}}
 function setSavedId(id){try{if(id)localStorage.setItem(SAVED_SELECTION,id);else localStorage.removeItem(SAVED_SELECTION)}catch{}}
 function savedButton(label,action){
@@ -1804,22 +1983,40 @@ function renderSavedLibrary(){
  }
 }
 $("ad4-saved-search")?.addEventListener("input",renderSavedLibrary);
+function offerSavedModel(entry){
+ const panel=make("dialog","ad4-slice-details ad4-restore-dialog");
+ panel.setAttribute("aria-labelledby","ad4-restore-title");
+ panel.setAttribute("aria-describedby","ad4-restore-name ad4-restore-note");
+ const title=make("h2",null,"Restore previous model?");title.id="ad4-restore-title";
+ const name=make("p",null,entry.name);name.id="ad4-restore-name";
+ const note=make("p",null,"This prompt closes in 10 seconds. Your saved job stays on this device.");
+ note.id="ad4-restore-note";
+ const actions=make("div","ad4-restore-actions");
+ const discard=savedButton("Discard",()=>panel.close());
+ actions.append(discard,savedButton("Accept",()=>{
+  panel.close();
+  restoreSaved(entry.id);
+ }));
+ panel.append(title,name,note,actions);viewerNotices.insertBefore(panel,viewerError);
+ positionNotification();
+ const timeout=setTimeout(()=>panel.close(),10000);
+ panel.addEventListener("close",()=>{clearTimeout(timeout);panel.remove()},{once:true});
+ panel.show();
+}
 async function loadRecoveredSlice(){
- const state=root.dataset.ad4EditorState;
- if(staticPreview||state==="failed")return;
- if(state!=="ready"){
-  if(restoreRetries++<30)setTimeout(loadRecoveredSlice,500);
-  return;
- }
+ if(staticPreview||root.dataset.ad4EditorState!=="ready")return;
  const gui=globalThis.app.gui;
  try{
   savedEntries=await gui.last_slice.listSavedSlices();
-  recoveredSlice=savedEntries.find(entry=>entry.id===selectedSavedId())||savedEntries[0]||null;
+  const selectedId=selectedSavedId();
+  const selected=savedEntries.find(entry=>entry.id===selectedId);
+  recoveredSlice=selected||savedEntries[0]||null;
   renderSavedLibrary();
-  if(recoveredSlice&&!restoreAttempted&&!gui.slicer.exported_gcode&&modelCount()===0){
-   restoreAttempted=true;
-   if(await gui.last_slice.restoreLastSlice(globalThis.app,recoveredSlice.id)){
-    refreshState();activate("sliced");notify("Saved model and slice restored");
+  if(!startupRecoveryChecked){
+   startupRecoveryChecked=true;
+   if(modelCount()===0&&!gui.slicer.exported_gcode&&!savedPreviewOpen){
+    const entry=selected?.hasModel?selected:savedEntries.find(item=>item.hasModel);
+    if(entry)offerSavedModel(entry);
    }
   }
   renderTools();
@@ -1846,8 +2043,7 @@ async function restoreSaved(id){
  const entry=savedEntries.find(item=>item.id===id);if(!entry)return;
  const gui=globalThis.app.gui;
  if(gui.slicer.cura_engine.active)return notify("Wait for the current slice to finish first.");
- const saved=await gui.last_slice.readLastSlice(id);
- if(!saved?.context)return notify("This older job has G-code only. Use View layers or Download G-code.");
+ if(!entry.hasModel)return notify("This older job has G-code only. Use View layers or Download G-code.");
  const replace=modelCount()>0||Boolean(gui.slicer.exported_gcode);
  if(replace&&!confirm("Replace the current workspace with this saved model, settings and G-code? Unsaved edits will be lost."))return;
  if(!await gui.last_slice.restoreLastSlice(globalThis.app,id,{replace})){
@@ -1907,7 +2103,7 @@ const upload=actionButton("ad4-v3-send","Send only",()=>{if(!staticPreview)globa
 upload.setAttribute("aria-label","Send to printer without printing");
 const print=actionButton("ad4-v3-print","Send + print",()=>{if(!staticPreview)globalThis.AD4Printer?.upload(true)},true);
 print.setAttribute("aria-label","Send to printer and start printing");
-const runSlice=actionButton("ad4-v3-run-slice","Generate toolpath",()=>{if(!staticPreview)$("ad4-dock-slice")?.click();else notify("Slicing requires the private CuraEngine server")},true);
+const runSlice=actionButton("ad4-v3-run-slice","Slice model",()=>{if(!staticPreview)$("ad4-dock-slice")?.click();else notify("Slicing requires the private CuraEngine server")},true);
 function renderTools(){
  let tools=[];
  // Saved jobs are listed only in App, not duplicated in the Slice menu.
@@ -1939,7 +2135,7 @@ function renderTools(){
  if(infoGenerate){
   infoGenerate.hidden=!hasModel();infoGenerate.disabled=runSlice.disabled;
   $("ad4-v3-recovered-panel").querySelector("p").textContent=hasModel()
-   ?"No layers yet. Generate a toolpath with CuraEngine to review the sliced result."
+   ?"No layers yet. Select Slice model to generate a toolpath with CuraEngine."
    :"No model is loaded. Browse saved jobs in App, or open a model to slice.";
  }
   removeModel.hidden=!hasModel();
@@ -1952,8 +2148,8 @@ $("stl-file")?.addEventListener("change",()=>{activate("preview");setTimeout(ref
 
 
 const PLA_DIAMETER_MM=1.75,PLA_DENSITY_G_CM3=1.24;
-function gramsFromFilamentMm(mm){
- return mm*Math.PI*Math.pow(PLA_DIAMETER_MM/2,2)*PLA_DENSITY_G_CM3/1000;
+function gramsFromFilamentMm(mm,density=PLA_DENSITY_G_CM3){
+ return mm*Math.PI*Math.pow(PLA_DIAMETER_MM/2,2)*density/1000;
 }
 function formatWeightGrams(grams){
  return Number.isFinite(grams)&&grams>=0?(grams>=10?String(Math.round(grams)):String(Number(grams.toFixed(1))))+" g":"— g";
@@ -2043,6 +2239,15 @@ addEventListener("keydown",e=>{
  if(current!=="preview" && !manager?.open)activate("preview");
 });
 activate("preview");
+if(root.dataset.ad4EditorState==="ready")loadRecoveredSlice();
+else{
+ const editorControls=[openModel,demoModel,$("ad4-v3-nav-slice"),...top.querySelectorAll('[data-route="print"],[data-route="filament"]')];
+ for(const button of editorControls)button.disabled=true;
+ document.addEventListener("ad4:editor-ready",()=>{
+  for(const button of editorControls)button.disabled=false;
+  loadRecoveredSlice();
+ },{once:true});
+}
 queueMicrotask(()=>globalThis.AD4Icons?.hydrate());
 root.setAttribute("data-ad4-shell-ready","");
 })();

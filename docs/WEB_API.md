@@ -15,7 +15,7 @@ La interfaz se sirve desde **`server/cura_bridge.py`** y reutiliza las rutas del
 | POST | `/api/slice/cancel` | Cancela el trabajo activo si el encabezado `X-AD4-Slice-Id` coincide |
 | POST | `/api/slice` | Variante síncrona anterior, conservada para clientes antiguos |
 
-El resultado del último trabajo se puede recuperar durante 10 minutos, o hasta que se acepte otro laminado. Cerrar una conexión HTTP no cancela ni reinicia CuraEngine; se puede volver a solicitar el resultado con el mismo identificador.
+El resultado del último trabajo se puede recuperar **del servidor** durante 10 minutos, o hasta que se acepte otro laminado. Cerrar una conexión HTTP no cancela ni reinicia CuraEngine; se puede volver a solicitar el resultado con el mismo identificador. Este plazo no es el de **App → Saved jobs**: esa biblioteca guarda los trabajos completados en el navegador y no tiene endpoints propios. El aviso al recargar y su descarte de 10 segundos tampoco cambian el estado de un trabajo del servidor.
 
 El servidor valida tamaño, tipos, settings, geometría de máquina y límites. El catálogo completo de Cura se admite hasta **1024 ajustes por grupo** y 512 KiB de ajustes JSON. No enviar peticiones arbitrarias de G-code ni usar CuraEngine WASM en el navegador.
 
@@ -29,7 +29,7 @@ Ejemplos de eventos: `slice.started/completed/failed`, `printer.upload.received/
 
 ### Consulta desde App
 
-El panel **App → Server activity** usa dos rutas autenticadas de solo lectura:
+El desplegable **App → Server activity** usa dos rutas autenticadas de solo lectura. El navegador envía `X-Requested-With: XMLHttpRequest` para que Cloudflare Access pueda responder con `401` si caduca la sesión. También detecta redirecciones de autenticación sin seguirlas en segundo plano y muestra **Reload to sign in** en lugar de un fallo genérico de red:
 
 | Método | Ruta | Datos |
 | --- | --- | --- |
@@ -44,13 +44,42 @@ El panel **App → Server activity** usa dos rutas autenticadas de solo lectura:
 | --- | --- | --- |
 | GET | `/api/printer/session` | Estado y selección de conexión actuales |
 | GET | `/api/printer/status` | Estado observado y temperaturas (`status --json`) |
-| GET | `/api/printer/discover` | Descubrimiento UDP (solo impresoras de red privada) |
+| POST | `/api/printer/discover` | Detecta y verifica Adventurer 4 por TCP en la LAN del servidor, sin cambiar la selección |
 | GET | `/api/printer/files` | Listado de archivos; `?details=1` agrega metadatos disponibles |
 | GET | `/api/printer/profiles` | Perfiles de conexión |
-| GET | `/api/printer/diagnostics?kind=doctor|info|position` | Diagnóstico, identidad y coordenadas M114 |
-| POST | `/api/printer/selection` | Selección de un perfil existente o una impresora descubierta |
+| GET | `/api/printer/diagnostics?kind=…` | `doctor`: diagnóstico; `info`: identidad; `position`: coordenadas M114 |
+| POST | `/api/printer/selection` | Selecciona un perfil existente o comprueba y guarda una Adventurer 4 descubierta |
 | POST | `/api/printer/profiles` | Añade un perfil |
 | POST | `/api/printer/profiles/delete` | Elimina un perfil |
+
+### Descubrimiento y guardado de la conexión
+
+`POST /api/printer/discover` requiere un cuerpo JSON `{}`. El servidor Linux
+usa `iproute2` para identificar sus redes IPv4 privadas directamente conectadas
+y comprueba TCP `8899` en un máximo total de 4096 direcciones. No acepta una
+IP, rango o puerto como entrada. Devuelve una lista de equipos que se
+identifican como Adventurer 4 con `M115`, o `[]` si no encuentra ninguno:
+
+```json
+[{"name":"Workshop","ip":"192.168.1.50","port":8899}]
+```
+
+El descubrimiento no escribe la configuración. La web envía
+`{"host":"192.168.1.50"}` a `POST /api/printer/selection` cuando hay una
+sola coincidencia o tras la elección del usuario si hay varias. El servidor
+solo admite una IP del último descubrimiento, vuelve a consultar el modelo y
+guarda `host` y `port` en la configuración persistente del servicio antes
+de cambiar la selección en memoria. Si la comprobación o el guardado fallan,
+no activa esa dirección. `{"profile":"Workshop"}` selecciona en memoria un
+perfil guardado; no modifica la impresora predeterminada.
+
+Una segunda búsqueda simultánea recibe `503` sin ponerse en cola. Si el
+servidor no puede identificar una LAN compatible, responde con un error. Una
+lista vacía no distingue entre una impresora apagada, aislada o no compatible.
+El comando de terminal [`ffadv4manager discover`](CLI.md#discover) usa UDP y no
+llama a esta API.
+
+### Lecturas de estado
 
 El estado incluye `connection_status` (`online`, `partial` o `unavailable`),
 `status_available`, `ready_to_print`, `status_errors`, `observed_at` y
@@ -76,8 +105,8 @@ Ninguna de estas peticiones se deja esperando en una cola ni se reintenta sola.
 
 | Método | Ruta | Función |
 | --- | --- | --- |
-| POST | `/api/printer/jobs?name=...&start=false|true` | Subida del slice desde la UI (texto G-code) |
-| POST | `/api/printer/upload?name=...&start=false|true` | Subida binaria de G-code o GX (límite 100 MiB) |
+| POST | `/api/printer/jobs?name=...&start=...` | Subida del slice desde la UI (texto G-code) |
+| POST | `/api/printer/upload?name=...&start=...` | Subida binaria de G-code o GX (límite 100 MiB) |
 | POST | `/api/printer/actions` | Lista de acciones permitidas: `print`, `pause`, `resume`, `cancel`, `fan_on`, `fan_off` |
 | GET | `/api/printer/tools/preview?file=...` | Miniatura BMP obtenida mediante M662, no el contenido completo del G-code |
 | GET | `/api/printer/tools/raw` | Respuesta textual de listado M661 |

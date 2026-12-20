@@ -26,13 +26,14 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
 if __package__:
-    from . import observability
+    from . import observability, printer_discovery
     from .timelapse_service import TimelapseService
     from .gcode_safety import require_safe_artillery_heating
     from .cloudflare_access import load_access_config, verify_access_jwt, _jwks_client
     from .trace_logging import event as trace_event, begin_request, end_request, set_incoming_trace_id, trace_id, bind_trace_id
 else:
     import observability
+    import printer_discovery
     from timelapse_service import TimelapseService
     from gcode_safety import require_safe_artillery_heating
     from cloudflare_access import load_access_config, verify_access_jwt, _jwks_client
@@ -51,7 +52,8 @@ PROFILE_NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9_. -]{0,63}\Z')
 STATE_LOCK = threading.RLock()
 PRINTER_WRITE_LOCK = threading.RLock()
 SELECTED = {'host': None, 'profile': None}
-DISCOVERED = {}
+DISCOVERED = set()
+DISCOVERY_LOCK = threading.Lock()
 WORKERS = {'notifications': None}
 DATA_DIR = Path(os.environ.get('AD4_DATA_DIR', Path(os.environ.get('XDG_DATA_HOME', Path.home() / '.local/share')) / 'ffadv4manager-cura'))
 TIMELAPSE_ROOT = DATA_DIR / 'timelapses'
@@ -765,15 +767,6 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.json(200, {**selection, 'notifying': worker_running('notifications')})
             if path == '/api/printer/status':
                 return self.json(200, display_status(force=self.headers.get('X-AD4-Refresh') == '1'))
-            if path == '/api/printer/discover':
-                devices = json.loads(command('discover', '--json', timeout=12, selected=False))
-                if not isinstance(devices, list):
-                    raise ValueError('Respuesta de descubrimiento inválida')
-                with STATE_LOCK:
-                    DISCOVERED.clear()
-                    DISCOVERED.update({d['ip']: d.get('port', 8899) for d in devices
-                                       if isinstance(d, dict) and private_ip(d.get('ip'))})
-                return self.json(200, devices)
             if path == '/api/printer/files':
                 if parse_qs(url.query).get('details') == ['1']:
                     return self.json(200, printer_file_details(force=self.headers.get('X-AD4-Refresh') == '1'))
@@ -841,6 +834,23 @@ class Handler(SimpleHTTPRequestHandler):
     def do_POST(self):
         url = urlsplit(self.path)
         path = url.path
+        if path == '/api/printer/discover':
+            if not self.request_authorized(write=True):
+                return self.json(401 if ACCESS_CONFIG else 403, {'error': 'Unauthorized request'})
+            try:
+                if self.data() != {}:
+                    raise ValueError('Discovery only searches the Linux server’s LAN.')
+                with read_slot(DISCOVERY_LOCK):
+                    with STATE_LOCK:
+                        DISCOVERED.clear()
+                    devices = printer_discovery.discover_adventurer4()
+                    with STATE_LOCK:
+                        DISCOVERED.update(device['ip'] for device in devices)
+                return self.json(200, devices)
+            except PrinterReadBusy as error:
+                return self.json(503, {'error': str(error)})
+            except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
+                return self.json(502, {'error': str(error)})
         if path in ('/api/printer/current-job/fetch', '/api/printer/current-job/associate'):
             if not self.request_authorized(write=True):
                 return self.json(401 if ACCESS_CONFIG else 403, {'error': 'Unauthorized request'})
@@ -1064,9 +1074,11 @@ class Handler(SimpleHTTPRequestHandler):
                         SELECTED.update(profile=profile, host=None)
                 else:
                     with STATE_LOCK:
-                        eligible = DISCOVERED.get(host) == 8899
-                    if not private_ip(host) or not eligible:
-                        raise ValueError('Selecciona una impresora descubierta con puerto 8899')
+                        eligible = isinstance(host, str) and host in DISCOVERED
+                    if not eligible or not printer_discovery.identify_adventurer4(host):
+                        raise ValueError('Run Discover again. This address is not a verified Adventurer 4.')
+                    command('config', 'set', '--host', host, '--port',
+                            str(printer_discovery.DEFAULT_PORT), selected=False)
                     with STATE_LOCK:
                         SELECTED.update(host=host, profile=None)
                 invalidate_status_cache()

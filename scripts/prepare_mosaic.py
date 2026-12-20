@@ -157,9 +157,10 @@ export function restore_model_name(name) { stl_file_name = name; }''')
       throw Error("The AD4 Studio interface could not be loaded.");
   }
   document.body.dataset.ad4EditorState = "ready";
+  document.dispatchEvent(new Event("ad4:editor-ready"));
   console.log("Loaded GUI");''')
     app_code=app_code.replace('main();','install_ad4_icon_pack();\\nmain();'.replace('\\n','\n'))
-    # Prevent an exception in the loader from leaving users with an eternal spinner.
+    # Replace the startup skeleton with a recoverable error on failure.
     app_code=app_code.replace('main();', '''
 main().catch(error => {
   console.error("AD4 Studio startup failed", error);

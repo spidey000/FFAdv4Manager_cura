@@ -3,6 +3,7 @@ import argparse
 import hashlib
 from io import BytesIO
 import json
+import math
 import os
 from pathlib import Path
 import shutil
@@ -25,8 +26,138 @@ from server.job_tracking import parse_toolpath
 from server.mosaic_slicer import engine_binary
 
 
+def verify_saved_jobs_disclosure(page, output):
+    from playwright.sync_api import expect
+
+    library = page.locator('#ad4-saved-library')
+    heading = library.locator('summary')
+    search = library.get_by_role('searchbox', name='Find a job')
+    page.get_by_role('button', name='App', exact=True).click()
+    expect(heading).to_be_visible()
+    expect(heading).to_contain_text('1')
+    expect(search).to_be_hidden()
+    library.screenshot(path=str(output / 'saved-jobs-collapsed.png'))
+
+    heading.press('Enter')
+    expect(search).to_be_visible()
+    search.fill('no matching job')
+    expect(library.get_by_text('No saved jobs match.')).to_be_visible()
+    search.clear()
+    expect(library.get_by_text('demo-cube-20mm.gcode')).to_be_visible()
+    library.screenshot(path=str(output / 'saved-jobs-expanded.png'))
+    heading.click()
+    expect(search).to_be_hidden()
+
+    page.get_by_role('navigation', name='Main sections').get_by_role('button', name='Preview', exact=True).click()
+    page.locator('#ad4-v3-nav-slice').click()
+    page.get_by_role('button', name='Open saved jobs').click()
+    expect(search).to_be_visible()
+    expect(heading).to_be_focused()
+    library.get_by_role('button', name='View layers').click()
+    page.get_by_role('button', name='Saved jobs', exact=True).click()
+    expect(library.get_by_text('demo-cube-20mm.gcode')).to_be_visible()
+
+
+def verify_print_costs(page, payload, output, configure=False):
+    from playwright.sync_api import expect
+
+    top = page.get_by_role('navigation', name='Main sections')
+    info_button = page.get_by_role('button', name='Print info', exact=True)
+    dialog = page.get_by_role('dialog', name='Print information from the current slice')
+    estimate = dialog.get_by_role('region', name='Estimated print cost')
+
+    if configure:
+        info_button.click()
+        expect(estimate).to_contain_text('Set spool price in App')
+        expect(estimate).to_contain_text('Set electricity price in App')
+        expect(estimate).to_contain_text('320 W PSU rating, not measured')
+        dialog.get_by_role('button', name='Close').click()
+        top.get_by_role('button', name='App').click()
+        section = page.locator('#ad4-print-costs')
+        section.locator('summary').click()
+        weight = section.get_by_role('spinbutton', name='Net spool weight (g)')
+        save = section.get_by_role('button', name='Save print costs')
+        weight.fill('0')
+        save.click()
+        assert not weight.evaluate('(el) => el.validity.valid')
+        expect(section.get_by_role('status')).to_be_empty()
+        weight.fill('750')
+        section.get_by_role('spinbutton', name='Spool price').fill('32')
+        section.get_by_role('spinbutton', name='Electricity price per kWh').fill('0.42')
+        section.get_by_role('spinbutton', name='Power used for estimate (W)').fill('119')
+        save.click()
+        expect(section.get_by_role('status')).to_contain_text('Print costs saved')
+        top.get_by_role('button', name='Preview').click()
+
+    if page.locator('body').get_attribute('data-ad4-screen') != 'sliced':
+        page.locator('#ad4-v3-nav-slice').click()
+    info_button.click()
+    expect(estimate).to_contain_text('119 W assumed print power')
+    grams = payload['filament_mm'] * math.pi * 0.875**2 * 1.24 / 1000
+    kwh = payload['time_seconds'] / 3600 * 0.119
+    expect(estimate.locator('dt', has_text='Energy · estimated').locator('xpath=following-sibling::dd[1]')).to_have_text(
+        f"{kwh:.3f}".rstrip('0').rstrip('.') + ' kWh')
+    rows = [('Filament cost', grams / 750 * 32), ('Electricity cost', kwh * 0.42)]
+    for label, amount in rows:
+        number = f'{amount:.4f}'.rstrip('0') if 0 < amount < 0.01 else f'{amount:.2f}'
+        expect(estimate.locator('dt', has_text=label).locator('xpath=following-sibling::dd[1]')).to_have_text(f'€{number}')
+    if configure:
+        dialog.screenshot(path=str(output / 'print-costs.png'))
+    dialog.get_by_role('button', name='Close').click()
+
+
+def verify_saved_model_recovery(page, payload, output):
+    gcode = payload['gcode']
+    from playwright.sync_api import expect
+
+    prompt = page.get_by_role('dialog', name='Restore previous model?')
+    saved_list = page.locator('#ad4-saved-list')
+    expect(saved_list).to_contain_text('Model + G-code')
+
+    def reload_with_prompt():
+        page.reload(wait_until='domcontentloaded')
+        expect(prompt).to_be_visible(timeout=15000)
+        expect(prompt).to_contain_text('demo-cube-20mm.gcode')
+
+    reload_with_prompt()
+    viewer = page.locator('#viewer').bounding_box()
+    notice = prompt.bounding_box()
+    assert abs(notice['x'] - viewer['x'] - 9) < 3, (notice, viewer)
+    assert abs(notice['y'] + notice['height'] - viewer['y'] - viewer['height'] + 9) < 3, (notice, viewer)
+    prompt.screenshot(path=str(output / 'saved-model-prompt.png'))
+    prompt.get_by_role('button', name='Discard', exact=True).click()
+    verify_saved_jobs_disclosure(page, output)
+    expect(prompt).to_be_hidden()
+    assert page.evaluate('Object.keys(app.gui.model_viewer.models).length') == 0
+
+    reload_with_prompt()
+    started = time.monotonic()
+    expect(prompt).to_be_hidden(timeout=12000)
+    assert time.monotonic() - started >= 8, 'The restore prompt closed too early'
+    assert page.evaluate('Object.keys(app.gui.model_viewer.models).length') == 0
+
+    reload_with_prompt()
+    prompt.get_by_role('button', name='Accept', exact=True).click()
+    expect(prompt).to_be_hidden()
+    page.wait_for_function('Object.keys(app.gui.model_viewer.models).length === 1')
+    expect(page.locator('#ad4-v3-export')).to_be_enabled()
+    assert page.evaluate('app.gui.slicer.exported_gcode') == gcode
+    verify_print_costs(page, payload, output)
+
+    # A legacy slice with no model must remain available without prompting.
+    page.evaluate("""async gcode => {
+        const storage = app.gui.last_slice;
+        const [saved] = await storage.listSavedSlices();
+        await storage.saveLastSlice({...saved, id: 'legacy', name: 'legacy.gcode'}, gcode);
+        await storage.forgetLastSlice(saved.id);
+    }""", gcode)
+    page.reload(wait_until='domcontentloaded')
+    expect(saved_list).to_contain_text('G-code only', timeout=15000)
+    expect(prompt).to_be_hidden()
+
+
 def verify(output):
-    from playwright.sync_api import sync_playwright
+    from playwright.sync_api import expect, sync_playwright
     executable = engine_binary()
     output.mkdir(parents=True, exist_ok=True)
     with socket.socket() as sock:
@@ -61,7 +192,7 @@ def verify(output):
                 browser = p.chromium.launch(headless=True,
                     executable_path=os.environ.get('CHROME_BIN') or shutil.which('google-chrome') or shutil.which('chromium') or None,
                     args=['--no-sandbox', '--disable-dev-shm-usage', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'])
-                page = browser.new_page(viewport={'width': 1280, 'height': 900})
+                page = browser.new_page(viewport={'width': 1280, 'height': 900}, locale='en-US')
                 # No printer operations are permitted by this test, even if the
                 # machine running it has a saved or environmental printer host.
                 page.route('**/api/printer/**', lambda route: route.fulfill(
@@ -71,6 +202,8 @@ def verify(output):
                 page.goto(base, wait_until='networkidle')
                 page.wait_for_function('globalThis.app?.gui?.file?.load_file && globalThis.app?.settings?.active_containers', timeout=30000)
                 configure_gx_tags(page)
+                expect(page.locator('#ad4-saved-count')).to_have_text('0', timeout=15000)
+                expect(page.get_by_role('dialog', name='Restore previous model?')).to_be_hidden()
                 page.locator('#stl-file').set_input_files({
                     'name': '_demo-cube-20mm.stl', 'mimeType': 'model/stl',
                     'buffer': (ROOT / 'overlays/mosaic/public/demo-cube-20mm.stl').read_bytes(),
@@ -82,12 +215,16 @@ def verify(output):
                 page.once('dialog', lambda dialog: dialog.accept())
                 page.locator('#ad4-settings-reset').click()
                 page.get_by_role('navigation', name='Main sections').get_by_role('button', name='Preview', exact=True).click()
+                page.locator('#ad4-v3-nav-slice').click()
+                expect(page.get_by_role('button', name='Slice model', exact=True)).to_be_visible()
+                page.get_by_role('navigation', name='Main sections').get_by_role('button', name='Preview', exact=True).click()
                 settings = page.evaluate('globalThis.app.settings.active_containers.export_settings()')
+                assert settings['global']['infill_before_walls'] is False
                 (output / 'browser-settings.json').write_text(json.dumps(settings))
                 print('Browser settings per group:', {key: len(value) for key, value in settings.items()}, flush=True)
                 with page.expect_response(lambda response: '/api/slice/result?job_id=' in response.url, timeout=300000) as pending:
                     with page.expect_response(lambda response: response.url.endswith('/api/slice/jobs')) as receipt:
-                        page.locator('#ad4-v3-run-slice').click()
+                        page.get_by_role('button', name='Slice model', exact=True).click()
                     assert receipt.value.status == 202
                     assert receipt.value.json()['job_id']
                     page.get_by_role('button', name='App', exact=True).click()
@@ -114,6 +251,8 @@ def verify(output):
                     assert abs((bounds['min'][axis] + bounds['max'][axis]) / 2) < 1, 'Native preview shifted off the centered bed'
                 page.screenshot(path=str(output / 'native-slice.png'), full_page=True)
                 verify_gx_downloads(page, gcode, settings, output)
+                verify_print_costs(page, payload, output, configure=True)
+                verify_saved_model_recovery(page, payload, output)
                 browser.close()
             source = output / 'native-cube.gcode'
             source.write_text(gcode)
