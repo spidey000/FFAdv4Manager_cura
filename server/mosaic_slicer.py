@@ -16,6 +16,8 @@ import tempfile
 import threading
 from dataclasses import dataclass
 
+from .model_thumbnail import thumbnail_comment
+
 ROOT = Path(__file__).resolve().parents[1]
 MAX_STL = 50 * 1024 * 1024
 MAX_JSON = 512 * 1024
@@ -284,6 +286,9 @@ def slice_model(stl: bytes, settings: dict, *, timeout: int = 240, job_id: str =
             seconds = int(match.group(1)) if match else None
             match = re.search(r"(?mi)^;filament used:\s*([\d.]+)\s*m\b", gcode)
             filament = float(match.group(1)) * 1000 if match else None
+            thumbnail = thumbnail_comment(stl)
+            if thumbnail:
+                gcode += ("" if gcode.endswith("\n") else "\n") + thumbnail
             succeeded = True
             return SliceResult(gcode, seconds, filament)
         finally:

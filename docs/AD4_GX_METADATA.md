@@ -48,6 +48,13 @@ unknown rather than claiming a one-second print. The CLI does not try to
 recalculate the entire print from raw G-code moves. ThreeSlicer supplies the
 kernel's actual estimated time whenever available.
 
+New slices made in AD4 Studio include a rendered preview of the entire plate,
+with the camera **30° above the bed** and **45° around the vertical axis**.
+The web app stores the image as G-code comments, which are kept on export and
+converted to the embedded BMP when sending to the printer. Print instructions
+are unaffected. Re-slice an older model to add the image; an external G-code
+file with no thumbnail still produces a blank BMP.
+
 ## Limitations and testing
 
 Compatibility is based on community reverse engineering of xgcode 1.0 and

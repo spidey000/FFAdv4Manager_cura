@@ -1,6 +1,7 @@
 """Verify browser → real native slice → GX → deposited layers, without a printer."""
 import argparse
 import hashlib
+from io import BytesIO
 import json
 import os
 from pathlib import Path
@@ -13,9 +14,11 @@ import time
 from urllib.error import URLError
 from urllib.request import urlopen
 
+from PIL import Image
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from ffadv4manager.core.gcode_to_gx import convert_gcode_to_gx
+from ffadv4manager.core.gcode_to_gx import GCODE_OFFSET, HEADER_SIZE, convert_gcode_to_gx
 from server.gcode_safety import require_safe_artillery_heating
 from server.job_tracking import parse_toolpath
 from server.mosaic_slicer import engine_binary
@@ -93,14 +96,25 @@ def verify(output):
             source = output / 'native-cube.gcode'
             source.write_text(gcode)
             gx = convert_gcode_to_gx(source, output / 'native-cube.gx')
+            gx_data = gx.read_bytes()
+            assert gx_data[GCODE_OFFSET:] == source.read_bytes()
+            bmp_data = gx_data[HEADER_SIZE:GCODE_OFFSET]
+            image = Image.open(BytesIO(bmp_data))
+            assert image.format == 'BMP' and image.size == (80, 60)
+            mask = image.convert('L').point(lambda value: 255 if value >= 40 else 0)
+            left, top, right, bottom = mask.getbbox()
+            assert 3 <= left < right <= 77 and right - left > 35
+            assert 3 <= top < bottom <= 57 and bottom - top > 35
+            (output / 'native-cube-thumbnail.bmp').write_bytes(bmp_data)
             require_safe_artillery_heating(source.read_bytes(), source.name)
-            require_safe_artillery_heating(gx.read_bytes(), gx.name)
-            toolpath = parse_toolpath(gx.read_bytes(), gx.name)
+            require_safe_artillery_heating(gx_data, gx.name)
+            toolpath = parse_toolpath(gx_data, gx.name)
             assert toolpath['layer_total'] > 1
             assert toolpath['segment_count'] > 100
             report = {'native_engine_sha256': hashlib.sha256(Path(executable).read_bytes()).hexdigest(),
                       'gcode_sha256': hashlib.sha256(source.read_bytes()).hexdigest(),
-                      'gx_sha256': hashlib.sha256(gx.read_bytes()).hexdigest(),
+                      'gx_sha256': hashlib.sha256(gx_data).hexdigest(),
+                      'gx_thumbnail_bounds': [left, top, right, bottom],
                       'layers': toolpath['layer_total'], 'deposited_segments': toolpath['segment_count'],
                       'browser_preview_layers': browser_layers,
                       'browser_preview_bounds': bounds,
