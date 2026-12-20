@@ -28,6 +28,7 @@ def test_center_requires_a_finite_y_inside_the_closed_tolerance():
 
 def test_cura_layer_height_metadata_and_fallback():
     assert estimated_layer_height(b'; layer_height: 0.16\nG1 X10\n') == 0.16
+    assert estimated_layer_height(b';Layer height: 0.3\nG1 X10\n') == 0.3
     assert estimated_layer_height(b'; layer_height: 2.0\n') == 0.2
     assert estimated_layer_height(b'M114\n') == 0.2
 

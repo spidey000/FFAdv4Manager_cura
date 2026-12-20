@@ -129,6 +129,8 @@ export async function slice(stl, modelName, onProgress, modelsSnapshot = null, p
     const settings = active_containers.export_settings();
     const rawSettings = structuredClone(settings);
     settings["/tmp/input/model.stl"] = {extruder_nr: "0"};
+    const process = document.getElementById("ad4-process-preset")?.selectedOptions[0]?.text.trim();
+    if (process) settings.ad4 = {process_preset: [...process].slice(0, 80).join("")};
     settings.global.machine_start_gcode = format_gcode(settings.global.machine_start_gcode);
     settings.global.machine_end_gcode = format_gcode(settings.global.machine_end_gcode);
     update(stage);

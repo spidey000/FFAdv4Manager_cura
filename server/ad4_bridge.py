@@ -336,7 +336,7 @@ def estimated_layer_height(payload):
     """Read explicit layer-height metadata; use a documented default otherwise."""
     if not isinstance(payload, (bytes, bytearray)):
         return 0.2
-    match = re.search(rb'(?im)^;\s*layer_height\s*[:=]\s*(0\.\d{1,3})\s*$',
+    match = re.search(rb'(?im)^;\s*layer[ _]height\s*[:=]\s*(0\.\d{1,3})\s*$',
                       payload[:1024 * 1024])
     if match:
         value = float(match.group(1))
@@ -426,7 +426,8 @@ def inspect_upload_metadata(file):
     with file.open('rb') as handle:
         prefix = handle.read(1024 * 1024)
     metadata = {'estimated_seconds': None, 'hotend': None, 'bed': None,
-                'remote_size_bytes': None}
+                'remote_size_bytes': None, 'nozzle_diameter': None}
+    offset = 0
     if prefix.startswith(b'xgcode 1.0\n\0') and len(prefix) >= 58:
         metadata['remote_size_bytes'] = file.stat().st_size
         seconds = struct.unpack_from('<i', prefix, 28)[0]
@@ -437,8 +438,13 @@ def inspect_upload_metadata(file):
             metadata['hotend'] = gx_values[5]
         if 0 < gx_values[4] <= 150:
             metadata['bed'] = gx_values[4]
-        return metadata
-    if b'\0' in prefix:
+        from ffadv4manager.core.job_file import gx_gcode_offset
+        offset = gx_gcode_offset(prefix, metadata['remote_size_bytes'])
+    nozzle = re.search(rb'(?im)^;\s*nozzle_diameter\s*=\s*(\d{1,2}(?:\.\d{1,4})?)\s*$',
+                       prefix[offset:offset + 65536])
+    if nozzle:
+        metadata['nozzle_diameter'] = float(nozzle[1])
+    if offset or b'\0' in prefix:
         return metadata
     body = prefix.decode('utf-8', errors='replace')
     for line in body.splitlines():
@@ -521,6 +527,7 @@ def printer_file_details(force=False):
         result.append({'path': name, 'name': basename,
                        'estimated_seconds': fields.get('estimated_seconds'),
                        'hotend': fields.get('hotend'), 'bed': fields.get('bed'),
+                       'nozzle_diameter': fields.get('nozzle_diameter') if has_retained_source else None,
                        'uploaded_at': fields.get('uploaded_at'),
                        'viewable': viewable, 'view_reason': reason,
                        'source_downloaded': viewable and source.get('remote_verified') is True})
@@ -846,8 +853,17 @@ class Handler(SimpleHTTPRequestHandler):
             if not self.request_authorized(write=True):
                 return self.json(401 if ACCESS_CONFIG else 403, {'error': 'Unauthorized request'})
             from server import manager_tools
+            action = path.rsplit('/', 1)[-1]
+            def run_tool():
+                return manager_tools.post(self, action, url, sys.modules[__name__])
             try:
-                return self.printer_write(lambda: manager_tools.post(self, path.rsplit('/', 1)[-1], url, sys.modules[__name__]))
+                if action in ('inspect', 'convert'):
+                    return manager_tools.file_tool(self, run_tool)
+                if action == 'gx-name':
+                    return run_tool()
+                return self.printer_write(run_tool)
+            except (BrokenPipeError, ConnectionResetError):
+                return
             except (OSError, ValueError, RuntimeError, TypeError, subprocess.TimeoutExpired) as error:
                 return self.json(422, {'error': str(error)})
         if path not in ('/api/printer/jobs', '/api/printer/upload', '/api/printer/actions',
@@ -875,7 +891,7 @@ class Handler(SimpleHTTPRequestHandler):
         return self.printer_write(lambda: self.printer_post(path, url, body))
 
     def printer_post(self, path, url, body=None):
-        query = parse_qs(url.query)
+        query = parse_qs(url.query, keep_blank_values=True)
         is_upload = path in ('/api/printer/jobs', '/api/printer/upload')
         operation = ('upload_and_print' if query.get('start', ['false'])[0] == 'true'
                      else 'upload') if is_upload else path.rsplit('/', 1)[-1]
@@ -911,7 +927,13 @@ class Handler(SimpleHTTPRequestHandler):
                     require_safe_artillery_heating(data, name)
                 except ValueError as exc:
                     return self.json(422, {'error': str(exc)})
-                query = parse_qs(url.query)
+                gx_tags = query.get('gx_tags', [None])[0]
+                if gx_tags is not None:
+                    from ffadv4manager.core.upload_naming import parse_gx_tags
+                    try:
+                        parse_gx_tags(gx_tags)
+                    except ValueError as exc:
+                        return self.json(422, {'error': str(exc)})
                 start = query.get('start', ['false'])[0] == 'true'
                 auto_timelapse = start and query.get('timelapse', ['false'])[0] == 'true'
                 capture_mode = query.get('timelapse_mode', ['interval'])[0]
@@ -938,7 +960,12 @@ class Handler(SimpleHTTPRequestHandler):
                     filename = Path(directory) / name
                     filename.write_bytes(data)
                     transaction_stage = 'upload_and_verify'
-                    output = command('upload', str(filename), *(['--start'] if start else []), timeout=3600)
+                    options = []
+                    if gx_tags is not None:
+                        options.extend(('--gx-tags', gx_tags))
+                    if start:
+                        options.append('--start')
+                    output = command('upload', str(filename), *options, timeout=3600)
                     metadata = inspect_upload_metadata(filename)
                 # The CLI chooses the printer filename using GX header metadata;
                 # report the actual destination returned by the CLI, not the

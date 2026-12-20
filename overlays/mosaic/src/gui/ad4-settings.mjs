@@ -73,6 +73,7 @@ function drawPresets(){
  }
 }
 function choose(type,name){
+ $("ad4-"+type+"-preset").value=name;
  if(name==="builtin:0.40"){
   notice("0.40 mm layers need a verified larger nozzle and matching machine profile; this printer is configured for 0.4 mm.");
   $("ad4-process-preset").value="";
@@ -269,7 +270,7 @@ export function install_ad4_features(){
  resetButton.addEventListener("click",()=>{
   const type=document.body.dataset.ad4Screen==="filament"?"material":"process";
   if(!confirm("Restore the default "+type+" values?"))return;
-  choose(type,"");
+  choose(type,"");syncCustomActions();
  });
  
  const legacy=$("profile-selector-div");

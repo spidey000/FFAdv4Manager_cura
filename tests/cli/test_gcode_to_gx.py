@@ -78,6 +78,8 @@ def test_convert_cli_local_output_and_upload_conversion(monkeypatch, tmp_path, c
     assert output.read_bytes()[GCODE_OFFSET:] == original
     assert str(output) in capsys.readouterr().out
 
+    uploaded = []
+
     class Client:
         def __init__(self, *_args, **_kwargs):
             pass
@@ -87,12 +89,17 @@ def test_convert_cli_local_output_and_upload_conversion(monkeypatch, tmp_path, c
 
         def upload_and_confirm_listed(self, path, remote_name, **_kwargs):
             assert path.read_bytes()[GCODE_OFFSET:] == original
-            assert remote_name == "01_02_0.12m_part.gx"
-            return "0:/user/01_02_0.12m_part.gx"
+            uploaded.append(remote_name)
+            return "0:/user/" + remote_name
 
     monkeypatch.setattr(cli, "_progress", lambda *_: None)
     monkeypatch.setattr(cli, "FlashForgeClient", Client)
     assert cli.main(["--host", "printer", "upload", str(source)]) == 0
+    assert cli.main(["--host", "printer", "upload", str(source), "--gx-tags", "model,time"]) == 0
+    named_gx = tmp_path / "part_01_02.gx"
+    output.rename(named_gx)
+    assert cli.main(["--host", "printer", "upload", str(named_gx), "--gx-tags", "model,time"]) == 0
+    assert uploaded == ["01_02_0.12m_part.gx", "part_01_02.gx", "part_01_02.gx"]
     assert source.read_bytes() == original
 
 

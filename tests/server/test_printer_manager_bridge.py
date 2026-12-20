@@ -187,6 +187,33 @@ class BridgeChecks(unittest.TestCase):
                 self.assertEqual(result['retry_safe'], stage == 'preflight')
                 self.assertEqual(result['outcome'], 'not_started' if stage == 'preflight' else 'unknown')
 
+    def test_gx_filename_preview_and_upload_use_same_tags_without_hardware(self):
+        base = 'http://127.0.0.1:' + str(self.port)
+        code = b';TIME:61\n;Filament used: 0.5m\n; nozzle_diameter = 0.4\nG1 X5\n'
+        tags = 'model,nozzle,time'
+        expected = 'part_nozzle-0.4mm_00_01.gx'
+        with patch.object(bridge, 'command') as command:
+            result = self.request('/api/printer/tools/gx-name', {
+                'name': 'part.gcode', 'tags': tags, 'header': code.decode(),
+            })
+            self.assertEqual(result['name'], expected)
+            command.assert_not_called()
+            self.assertEqual(self.request('/api/printer/tools/gx-name', {'tags': 'model,infill'})['name'],
+                             'demo-cube-20mm_20pct.gx')
+        with patch.object(bridge, 'command', return_value='Uploaded and listed: 0:/user/' + expected) as command:
+            req = Request(base + '/api/printer/jobs?name=part.gcode&gx_tags=' + tags, data=code,
+                          headers={'Origin': base, 'Content-Type': 'text/plain'})
+            with urlopen(req, timeout=4) as response:
+                self.assertEqual(json.load(response)['remote_name'], expected)
+            self.assertEqual(command.call_args.args[2:], ('--gx-tags', tags))
+            for invalid in ('', 'time,time'):
+                req = Request(base + '/api/printer/jobs?name=part.gcode&gx_tags=' + invalid, data=code,
+                              headers={'Origin': base, 'Content-Type': 'text/plain'})
+                with self.assertRaises(HTTPError) as ctx:
+                    urlopen(req, timeout=4)
+                self.assertEqual(ctx.exception.code, 422)
+            self.assertEqual(command.call_count, 1)
+
     def test_uploaded_gx_filename_is_preserved_and_missing_job_name_rejected(self):
         def fake_cli(*args, **kwargs):
             self.assertEqual(Path(args[1]).name, 'my-part.gx')

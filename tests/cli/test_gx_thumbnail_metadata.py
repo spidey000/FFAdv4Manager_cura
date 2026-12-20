@@ -47,6 +47,11 @@ def test_missing_time_is_unknown_not_one_second():
     assert metadata.print_time == 0
 
 
+def test_overflowing_filament_comment_is_unknown():
+    oversized = "; filament used [m] = " + "9" * 309
+    assert extract_metadata([oversized, "G1 X12"]).filament_right_mm == 0
+
+
 def test_gx_encodes_duration_and_gray_model_thumbnail(tmp_path):
     picture = Image.new("RGBA", (80, 60), (220, 50, 30, 255))
     png = io.BytesIO()

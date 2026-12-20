@@ -85,6 +85,7 @@ MACHINE = {
     "machine_extruder_count": 1, "machine_nozzle_size": 0.4,
     "material_diameter": 1.75, "machine_start_gcode": START, "machine_end_gcode": END,
 }
+AD4_MATERIAL = "Artillery PLA Basic"
 PLA = {
     "material_print_temperature": 205,
     "material_print_temperature_layer_0": 210,
@@ -151,10 +152,17 @@ def parse_frame(body: bytes) -> tuple[bytes, dict]:
 
 
 def check_settings(settings: object) -> dict:
-    if not isinstance(settings, dict) or set(settings) != SUPPORTED_GROUPS:
+    if not isinstance(settings, dict) or set(settings) - {"ad4"} != SUPPORTED_GROUPS:
         raise SlicingError("Only the Adventurer 4, extruder 0 and one STL are supported")
     checked = {}
     for group, values in settings.items():
+        if group == "ad4":
+            if (not isinstance(values, dict) or set(values) != {"process_preset"} or
+                    not isinstance(values["process_preset"], str) or
+                    len(values["process_preset"]) > 80 or not values["process_preset"].isprintable()):
+                raise SlicingError("Invalid process preset label")
+            checked[group] = values
+            continue
         if not isinstance(values, dict) or len(values) > MAX_SETTINGS_PER_GROUP:
             raise SlicingError("Invalid settings group")
         result = {}
@@ -184,6 +192,7 @@ def check_settings(settings: object) -> dict:
 
     # The server is the sole authority for the printer and firmware commands.
     checked["global"].update(MACHINE)
+    checked["extruder.0"]["machine_nozzle_size"] = MACHINE["machine_nozzle_size"]
     # Artillery PLA Basic defaults are applied unless the user selects a
     # value within the safety envelope, and never through another material.
     for key, value in PLA.items():
@@ -219,15 +228,44 @@ class SliceResult:
     filament_mm: float | None
 
 
-def finalized_gcode(gcode: str, engine_log: str) -> str:
+def finalized_gcode(gcode: str, engine_log: str, *, comments: str = "") -> str:
     # Sequential native Cura writes a placeholder header to the file (TIME 6666,
     # zero filament, empty bounds), then logs the final header after slicing.
     # Replace only that initial comment block, never any executable instruction.
     headers = re.findall(r"Gcode header after slicing: ((?:;[^\r\n]*\r?\n)+)", engine_log)
     initial = re.match(r"^(?:;[^\r\n]*\r?\n)+", gcode)
-    if headers and initial:
-        return headers[-1] + gcode[initial.end():]
-    return gcode
+    if initial:
+        header = headers[-1] if headers else initial[0]
+        return header + comments + gcode[initial.end():]
+    return comments + gcode
+
+
+def _profile_comments(settings: dict) -> str:
+    global_settings, extruder = settings["global"], settings["extruder.0"]
+    notes = [
+        "; filament_type = PLA",
+        f"; ad4_material = {AD4_MATERIAL}",
+        f"; nozzle_diameter = {MACHINE['machine_nozzle_size']}",
+    ]
+    for key, label, ceiling in (
+        ("speed_print", "print_speed", LIMITS["speed_print"][1]),
+        ("wall_line_count", "wall_line_count", 32767),
+        ("infill_sparse_density", "infill_sparse_density", 100),
+    ):
+        value = extruder.get(key, global_settings.get(key))
+        if isinstance(value, (int, float, str)) and not isinstance(value, bool):
+            try:
+                number = float(value)
+            except (ValueError, OverflowError):
+                continue
+            if 0 <= number <= ceiling:
+                notes.append(f"; {label} = {number:g}")
+    support = str(global_settings.get("support_enable")).lower()
+    if support in ("true", "false"):
+        notes.append(f"; support_enable = {support}")
+    if preset := settings.get("ad4", {}).get("process_preset"):
+        notes.append(f"; ad4_process_preset = {preset}")
+    return "\n".join(notes) + "\n"
 
 
 def slice_model(stl: bytes, settings: dict, *, timeout: int = 240, job_id: str = "",
@@ -242,7 +280,7 @@ def slice_model(stl: bytes, settings: dict, *, timeout: int = 240, job_id: str =
         model.write_bytes(stl)
         resolved = {
             group if group != "/tmp/input/model.stl" else str(model): values
-            for group, values in settings.items()
+            for group, values in settings.items() if group != "ad4"
         }
         settings_path.write_text(json.dumps(resolved, ensure_ascii=False), encoding="utf-8")
         argv = [executable, "slice", "-v", "-r", str(settings_path), "-o", str(output_path)]
@@ -279,7 +317,8 @@ def slice_model(stl: bytes, settings: dict, *, timeout: int = 240, job_id: str =
                 raise SlicingError("CuraEngine failed: " + log_text[-1200:])
             if not output_path.is_file() or output_path.stat().st_size > MAX_GCODE:
                 raise SlicingError("CuraEngine generated no output or an oversized G-code file")
-            gcode = finalized_gcode(output_path.read_text(encoding="utf-8", errors="replace"), log_text)
+            gcode = finalized_gcode(output_path.read_text(encoding="utf-8", errors="replace"),
+                                    log_text, comments=_profile_comments(settings))
             if not re.search(r"(?m)^(?:G0|G1|M104|M109)\b", gcode):
                 raise SlicingError("CuraEngine did not return executable G-code")
             match = re.search(r"(?m)^;TIME:(\d+)", gcode)

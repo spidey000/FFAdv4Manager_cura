@@ -142,9 +142,14 @@ no HTTP authentication or encryption; use it only on a trusted network.
 
 ### `upload`
 
-Upload a local G-code/GX file to printer storage. By default, the remote name is
-the local basename; `--remote-name NAME` selects another simple printer-side
-filename. The upload protocol sends an acknowledged M601/M115/M650/M119
+Upload a local G-code/GX file to printer storage. By default, GX names use
+time, filament length and model. Choose and order tags with `--gx-tags`, e.g.
+`--gx-tags model,material,layer`, or use `--gx-tags model` for the short name.
+Supported tags: `time`, `filament`, `model`, `material`, `layer`, `nozzle`,
+`speed`, `walls`, `infill`, `supports`, `preset`. When `--gx-tags` is supplied
+for an existing GX, the CLI preserves its basename rather than adding tags
+again. `--remote-name NAME` overrides automatic naming. The upload protocol
+sends an acknowledged M601/M115/M650/M119
 preamble on a separate connection, then sends the file size and
 `0:/user/NAME` destination in M28. It requires standalone `ok` lines for each
 preamble command, M28 readiness, and M29 completion before proceeding. It then

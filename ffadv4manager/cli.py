@@ -30,7 +30,9 @@ from ffadv4manager.core.gcode_to_gx import (
     is_gx,
 )
 from ffadv4manager.core.timelapse import capture_centered_frame
-from ffadv4manager.core.upload_naming import gx_remote_filename
+from ffadv4manager.core.upload_naming import (
+    DEFAULT_GX_TAGS, existing_gx_filename, gx_remote_filename, parse_gx_tags,
+)
 
 DEFAULT_PORT = 8899
 DEFAULT_TIMEOUT = 8.0
@@ -49,7 +51,7 @@ _HELP_TOPICS = {
     "camera open": "camera open [--camera-port PORT] [--camera-path PATH]\n  Ask Python's stdlib webbrowser module to open the MJPEG URL. This depends on a usable desktop browser; headless systems may not open a browser, in which case the URL is printed with guidance. The stream is plain HTTP and has no authentication.",
     "camera snapshot": "camera snapshot OUTPUT [--camera-port PORT] [--camera-path PATH]\n  Download and save the first complete JPEG frame, bounded by the helper's response-size limit. On success prints only the saved path. Requires the camera HTTP endpoint to be reachable; no printer TCP connection is used.",
     "camera timelapse": "camera timelapse DIRECTORY [--interval SECONDS] [--count N | --duration SECONDS]\n  Capture interval-based JPEGs only near the bed center (Y=0 ±1 mm). Skipped attempts do not count as frames.",
-    "upload": "upload LOCAL_FILE [--remote-name NAME] [--no-convert] [--start] [--force] [--log-file PATH]\n  Upload a local G-code/GX file; G-code is wrapped as GX automatically, preserving the original. --no-convert bypasses wrapping. Without --start, upload does not select or print the file; M661 does not verify size or content. --start explicitly selects and starts it after the listing check. Upload is refused when status reports printing unless --force is supplied. --log-file appends timestamped printer-response JSONL.",
+    "upload": "upload LOCAL_FILE [--remote-name NAME] [--gx-tags TAG,TAG,...] [--no-convert] [--start] [--force] [--log-file PATH]\n  Upload a local G-code/GX file; G-code is wrapped as GX automatically, preserving the original. Choose the automatic filename with ordered --gx-tags (default: time,filament,model). --no-convert bypasses wrapping. Without --start, upload does not select or print the file; M661 does not verify size or content. --start explicitly selects and starts it after the listing check. Upload is refused when status reports printing unless --force is supplied. --log-file appends timestamped printer-response JSONL.",
     "convert": "convert INPUT --output OUTPUT.gx\n  Locally wrap supported G-code as GX. Does not contact a printer.",
     "inspect": "inspect LOCAL_FILE\n  Inspect local size, SHA-256, format, and recognized G-code metadata; does not contact a printer.",
     "info": "info [--json]\n  Query identity and firmware fields reported by M115.",
@@ -261,6 +263,8 @@ def main(argv: list[str] | None = None) -> int:
     upload = sub.add_parser("upload")
     upload.add_argument("file")
     upload.add_argument("--remote-name")
+    upload.add_argument("--gx-tags", type=parse_gx_tags,
+                        help="Ordered tags for newly converted GX; explicit use keeps existing GX names")
     upload.add_argument("--start", action="store_true")
     upload.add_argument("--force", action="store_true", help="Allow upload while printer reports printing")
     upload.add_argument("--log-file", help="Append timestamped printer responses to this JSONL file")
@@ -469,7 +473,13 @@ def main(argv: list[str] | None = None) -> int:
                         # upload must retain its GX suffix.
                         remote_name = str(Path(remote_name).with_suffix(".gx"))
                     elif not remote_name and is_gx(upload_path):
-                        remote_name = gx_remote_filename(upload_path, Path(args.file).name)
+                        source = Path(args.file)
+                        if args.gx_tags is not None and upload_path == source:
+                            remote_name = existing_gx_filename(source.name)
+                        else:
+                            remote_name = gx_remote_filename(
+                                upload_path, source.name, tags=args.gx_tags or DEFAULT_GX_TAGS
+                            )
                     elif not remote_name and converted_name:
                         remote_name = converted_name
                     transaction_stage = 'upload_and_verify'

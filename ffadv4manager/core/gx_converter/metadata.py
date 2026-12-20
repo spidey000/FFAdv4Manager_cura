@@ -117,9 +117,9 @@ def extract_metadata(lines: list[str], profile: PrinterProfile | None = None) ->
                     continue
                 number, suffix = float(match.group(1)), match.group(2)
                 in_metres = suffix == "m" or (suffix is None and key == "filament used [m]")
-                millimetres = round(number * 1000) if in_metres else round(number)
-                if 0 <= millimetres <= 2147483647:
-                    vals.append(millimetres)
+                millimetres = number * 1000 if in_metres else number
+                if 0 <= millimetres < 2147483647.5:
+                    vals.append(round(millimetres))
             if vals:
                 meta.filament_right_mm = vals[0]
             if len(vals) > 1:
