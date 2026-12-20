@@ -29,6 +29,8 @@ with sync_playwright() as p:
         page.on("response",lambda r: errors.append(f"HTTP {r.status}: {r.url}") if r.status>=400 and "/api/" not in r.url else None)
         page.on("response",lambda r: print("BROWSER HTTP",width,r.status,r.url,flush=True) if r.status>=400 else None)
         page.goto(url,wait_until="domcontentloaded",timeout=30000)
+        if page.title()!="AD4 Studio":
+            failures.append(f"{width}: wrong browser title: {page.title()!r}")
         try:
             page.wait_for_function("""() => {
                 const loading=document.querySelector('#loading');

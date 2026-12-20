@@ -120,7 +120,22 @@ def build():
     # This build is a website, including the GitHub Pages demo. Mosaic's
     # extension-only import is not safe just because chrome.runtime exists.
     patch("src/gui/index.mjs", 'import { check_for_stl } from "./file.mjs";\n', "")
-    patch("src/gui/index.mjs", "\n  check_for_stl();\n", "\n")
+    patch("src/gui/index.mjs", 'import * as utils from "../utils.mjs";\n\n', "")
+    patch("src/gui/index.mjs", '''
+  //hardcoded sleeps are bad practice usually,
+  //but in this case there are some layout shifts with the three.js canvas that need to be hidden
+  await utils.sleep(100);
+  document.getElementById("loading").style.animation = "blur-out 0.25s";
+  await utils.sleep(250);
+  document.getElementById("loading").style.display = "none";
+
+  check_for_stl();
+''', "")
+    sheet = DEST / "styles/index.scss"
+    style = sheet.read_text()
+    start = style.index("\n#loading {")
+    end = style.index("\n#notifications {", start)
+    sheet.write_text(style[:start] + style[end:])
     patch("src/gui/file.mjs", "export let stl_file_name = null;",
           '''export let stl_file_name = null;
 export function restore_model_name(name) { stl_file_name = name; }''')
@@ -132,8 +147,9 @@ export function restore_model_name(name) { stl_file_name = name; }''')
     app_code='import "./gui/ad4-live-renderer.mjs";\n'+app_code
     app_code=app_code.replace('import * as resources from "./resources.mjs";',
       'import * as resources from "./resources.mjs";\\nimport {install_ad4_features} from "./gui/ad4-settings.mjs";\\nimport {install_ad4_icon_pack} from "./gui/ad4-icon-pack.mjs";'.replace('\\n','\n'))
-    app_code=app_code.replace('  console.log("Loaded GUI");',
-      '  console.log("Loaded GUI");\\n  install_ad4_features();'.replace('\\n','\n'))
+    app_code=app_code.replace('  console.log("Loaded GUI");', '''  install_ad4_features();
+  document.getElementById("loading").style.display = "none";
+  console.log("Loaded GUI");''')
     app_code=app_code.replace('main();','install_ad4_icon_pack();\\nmain();'.replace('\\n','\n'))
     # Prevent an exception in the loader from leaving users with an eternal spinner.
     app_code=app_code.replace('main();', '''
@@ -730,6 +746,17 @@ export function ad4_delete_model(uuid) {
         raise RuntimeError("Missing unique frontend revision placeholder")
     frontend_js.write_text(frontend_source.replace("__AD4_FRONTEND_REV__", revision),
                            encoding="utf-8")
+    patch("public/index.html", '''
+    <div class="fullscreen" id="loading">
+      <div class="flex-spacer"></div>
+      <h1><img src="img/logo.svg">MosaicSlicer</h1>
+      <p>Loading...</p>
+      <div class="flex-spacer"></div>
+    </div>
+''', "")
+    patch("public/index.html", "<title>MosaicSlicer</title>", "<title>AD4 Studio</title>")
+    patch("public/index.html", '<div id="viewer">\n',
+          '<div id="viewer">\n        <p id="loading" role="status">Preparing the model editor…</p>\n')
     html=DEST/"public/index.html"
     source=html.read_text()
     if "</body>" not in source or "<h1>MosaicSlicer</h1>" not in source:
