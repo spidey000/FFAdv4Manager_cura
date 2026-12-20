@@ -1,0 +1,70 @@
+/* Inlined in the document head so the first paint needs no asset downloads.
+   Keep the real editor laid out so its canvas can initialize at the right size. */
+body:not([data-ad4-editor-state="ready"]) > :not(#loading, #ad4-startup-error) {
+  visibility: hidden;
+}
+body:not([data-ad4-editor-state="loading"]) > #loading { display: none; }
+
+#loading {
+  position: fixed;
+  inset: 0;
+  z-index: 140;
+  display: grid;
+  grid-template-rows: 58px 75px minmax(0, 1fr) 86px 70px;
+  overflow: hidden;
+  background: #0b1013;
+  color: #eef4f0;
+  font: 600 14px/1.35 system-ui, sans-serif;
+}
+.ad4-boot-header, .ad4-boot-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-inline: 12px;
+  border-bottom: 1px solid #232c2e;
+}
+.ad4-boot-header { gap: 10px; }
+.ad4-boot-mark {
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+  border: 1px solid #31523d;
+  background: #193a26;
+}
+.ad4-boot-row { justify-content: space-around; }
+.ad4-boot-row i, .ad4-boot-chip {
+  display: block;
+  width: min(12%, 64px);
+  height: 18px;
+  border-radius: 7px;
+  background: #1d292b;
+}
+.ad4-boot-chip { width: 68px; margin-inline-start: auto; }
+.ad4-boot-view {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 16px;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid #292f31;
+  border-radius: 19px;
+  background: radial-gradient(ellipse at 50% 35%, #202829, #101416 65%);
+  color: #a8b7b1;
+}
+.ad4-boot-plate {
+  width: min(58vw, 360px, 54dvh);
+  aspect-ratio: 2 / 1;
+  transform: skewX(-24deg);
+  border: 1px solid #354241;
+  border-radius: 8px;
+  background: repeating-linear-gradient(90deg, transparent 0 23px, #293936 24px),
+              repeating-linear-gradient(0deg, #151e20 0 23px, #293936 24px);
+}
+.ad4-boot-view p { margin: 0; }
+.ad4-boot-actions i { flex: 1; height: 36px; border-radius: 11px; }
+.ad4-boot-actions i:first-child { flex: 1.4; background: #20362b; }
+.ad4-boot-tools i { width: 24px; height: 24px; }
+@media (max-width: 767px) {
+  #loading { grid-template-rows: 58px 68px minmax(0, 1fr) 58px 64px; }
+}
