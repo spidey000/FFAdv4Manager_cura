@@ -2,6 +2,7 @@
 
 Start the integrated UI/API with `.venv/bin/ffadv4manager-cura` or
 `.venv/bin/ffadv4manager slicer`. GitHub Pages remains a static editor preview.
+For step-by-step operation, see the [user guide](GUIA_DE_USO.md).
 
 The web editor does not invoke Chrome extension messaging, even when a browser
 extension exposes `chrome.runtime` on a normal webpage. Slice progress distinguishes
@@ -10,21 +11,31 @@ polling, result download and browser recovery storage. Numeric progress comes
 only from CuraEngine; an unknown phase is indeterminate. A cancelled job is not
 reported as cancelled until the server confirms it; errors remain dismissible.
 
-Completed G-code, source models and Cura profiles are stored in the browser's
-IndexedDB for **up to** seven days. App → Saved jobs lists them without loading
-large G-code files: search, restore a verified job into the normal editor,
-preview layers read-only, download G-code, or delete an individual copy. The
-library is limited to 20 jobs and 250 MB total; older jobs are evicted first
-when it fills, and the browser may evict them sooner. Existing single-job
-storage is migrated without discarding its G-code. On reload the selected
-saved job (or newest remaining job) is reopened. Replacing a loaded workspace
-requires confirmation. Normal re-slicing, GX conversion, export and printer
-operations are enabled **only if** the re-exported STL SHA-256 matches the
-original CuraEngine input and every Cura setting matches the saved profile.
-Legacy G-code-only entries and failed verifications remain view/download-only.
-The static GitHub Pages demo does not use this library. Closing a tab during
-an active slice does not reattach to the server job. Deleting a stored job does
-not delete a model or completed G-code already loaded in memory.
+## Browser recovery and saved jobs
+
+Completed G-code, source models and Cura settings are saved in the current
+browser profile and origin in IndexedDB for **up to** seven days.
+**App → Saved jobs** is collapsed by default, with the job count still visible.
+Opening it exposes search, Restore, read-only View layers, Download G-code, and
+Delete. The list reads metadata without loading large G-code files. Storage is
+limited to 20 jobs and 250 MB total; older jobs are evicted first, and the
+browser may evict them earlier. Unsliced model imports are not saved here.
+
+On a fresh page with an empty workspace, the prompt offers the selected saved
+job if it has a model, or the newest one that does. **Accept** attempts to
+restore it. **Discard** or a ten-second timeout keeps the workspace empty
+without deleting the job or suppressing the next page reload. A G-code-only
+entry does not trigger a prompt. Replacing an already loaded workspace via
+the library requires confirmation.
+
+Restoring a job as printable requires the re-exported STL SHA-256 to match the
+original CuraEngine input and every resolved Cura setting to match the saved
+one. G-code-only entries and failed verifications remain view/download-only.
+The static GitHub Pages demo does not use the library. Reloading does not
+reattach to a slice still running on the server. Deleting a library entry does
+not delete a model or G-code already open in the editor.
+
+## Printer setup and tools
 
 The fixed Adventurer 4 profile uses a 0.4 mm nozzle. Its built-in process
 choices are 0.20 mm and 0.30 mm layer height (with matching first layer);
@@ -36,11 +47,27 @@ Unverified SD trigger and home observations are documented separately in
 [AD4 SD trigger and coordinates](descubrimientos/AD4_DISPARO_SD_Y_HOMING.md).
 They do not justify adding automatic printer commands to this release.
 
-The existing Printer manager now includes:
+**Printer → Discover** runs on demand from the Linux server, not from the
+browser's network. It uses `iproute2` to find directly connected private IPv4
+LANs, checks TCP `8899` (up to 4096 addresses) and accepts only devices that
+report Adventurer 4 as their machine type in `M115`. The name and open port
+alone do not qualify. Wi-Fi works if the server can reach the printer; guest
+network isolation or a separate subnet can prevent discovery. This is separate
+from the CLI's [UDP discover command](CLI.md#discover).
 
-- Select a discovered printer, or add/edit a saved connection with TCP port,
-  timeout and camera configuration. Save/reset persistent server/CLI defaults
-  separately from the selected in-memory connection.
+If one printer is found, the UI selects it; with more than one, the user
+chooses. The server verifies the model again and saves its host and port as
+the persistent default before updating the active connection. Other settings
+and named profiles are not rewritten. Run Discover again if DHCP changes the
+address. Discovery neither runs in the background nor requests any motion,
+heating or print start. The [API reference](WEB_API.md#descubrimiento-y-guardado-de-la-conexión)
+describes the two separate requests.
+
+The Printer workspace also lets you:
+
+- Add or edit a named connection profile with TCP port, timeout and camera
+  configuration. Selecting a named profile alone does not save it as the
+  persistent default; Diagnostics exposes separate save/reset actions.
 - Upload an external GX/G-code, inspect its metadata and SHA-256, convert G-code
   to a downloadable GX, or export the current server slice as GX.
 - Printer files default to newest recorded upload date first (undated files follow).
@@ -123,7 +150,7 @@ printer address for managed workers.
 ## Model editor workflow
 
 **Layers** opens the read-only sliced preview (or a no-layers-yet explanation);
-**Generate toolpath** is the explicit CuraEngine slicing action. Move/Rotate
+**Slice model** is the explicit CuraEngine slicing action. Move/Rotate
 handles snap to 5 mm/5° when enabled; dragged Scale dimensions snap the driven
 axis to 5 mm. Exact numeric edits bypass snap. Visible Rotate and Scale resets
 restore 0° and 100% respectively (Scale respects locked axes). Clone focuses
@@ -147,6 +174,7 @@ cached observations; explicit Refresh bypasses browser and file-list caches.
 | Printer files | Opening Files, explicit refresh, or a completed upload while Files is visible |
 | Gallery | Opening Timelapses, explicit refresh, deletion, or recording completion |
 | Profiles | Opening Diagnostics or after editing a connection |
+| Printer discovery | Pressing Discover in the Printer header, never in the background |
 | History/wait telemetry | While Diagnostics is visible, in the opened history/wait panel, or for explicitly enabled browser alerts |
 | Engine availability | Initially; retry every minute only while unavailable and visible |
 | Backend version | Initially and on a later return to the tab, not periodically |
@@ -176,8 +204,9 @@ against a simulated API at 390 and 1280 px. It sends no commands to hardware.
 The **Verify native CuraEngine slicing** workflow compiles the pinned engine on
 Ubuntu 24.04 and exercises the real browser → HTTP API → native G-code → GX →
 deposited-layer parser flow. It intercepts printer requests and retains output
-and logs as artifacts. After installing the app, native engine and Playwright,
-the same check can be run locally with:
+and logs as artifacts. It also checks the Slice model label, the Saved jobs
+disclosure and recovery by acceptance, discard and timeout. With the app,
+native engine and Playwright installed, run the same check locally with:
 
 ```sh
 .venv/bin/python scripts/verify_native_slicing.py --output-dir /tmp/ad4-native-validation
@@ -283,33 +312,5 @@ working stock-AD4 downloader by itself. Its hardware transport must be validated
 independently before configuring it.
 
 `python tests/ui/live_job_browser.py` tests the actual bundled Three.js renderer,
-side-by-side camera layout, provenance labels, cleanup, and editor isolation at
-390 and 1280 px against a simulated printer API.
-
-
- 
-## Printer workspace unificado (interfaz 0.2.0)
-
-La pestaña superior **Printer** es ahora el único punto de entrada al gestor
-de la Adventurer 4. La opción anterior `App → Open printer manager` y el
-diálogo modal separado se eliminan de la navegación.
-
-El panel conserva las diez tarjetas de estado (siempre visibles, también
-sin impresora) y monta **el controlador de impresora existente** bajo ellas,
-sin duplicar lógica ni endpoints: controles de impresión y ventilador,
-archivos almacenados, cámara, galería de timelapse, conexiones y diagnósticos,
-y herramientas avanzadas del CLI. Las tarjetas enlazan mediante desplazamiento
-a sus funciones correspondientes.
-
-Diseño responsivo: tres columnas en escritorio ancho (a partir de 1100 px),
-dos columnas intermedias y una columna para tarjetas de funciones en móvil.
-Las tarjetas de resumen se mantienen en dos columnas cuando caben. Los
-controles físicos no se activan sin conexión y la demo pública mantiene las
-acciones deshabilitadas. La vista de cámara se cierra al abandonar Printer;
-no se abre automáticamente ni se inicia ninguna impresión al entrar.
-
-La verificación visual del diseño se obtiene de
-`tests/ui/pages_browser_smoke.py`, que guarda capturas con Chromium a
-320 px, 390 px y 1280 px en los artefactos de GitHub Actions. La prueba no
-contacta directamente con una impresora ni usa credenciales del servidor
-privado.
+side-by-side camera layout, discovery feedback, cleanup and editor isolation
+at 320, 390 and 1280 px against a simulated printer API.

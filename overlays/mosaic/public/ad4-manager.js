@@ -80,6 +80,7 @@ function publishResponse(path,result,options){
   }
   if(path==="/session")publishSession(result);
  }else if(/^\/(?:jobs|upload|selection|timelapse|timelapses\/delete|tools\/config)(?:[?\/]|$)/.test(path)){
+  if(path==="/selection")publishSession(result);
   recordingState=null;
   emit("ad4:printer-mutated",{path});
  }
@@ -379,7 +380,8 @@ for(const action of ["pause","resume","cancel","fan_on","fan_off"]){
   task("Printer "+action,()=>post("/actions",{action}));
  });
 }
-el("ad4-snapshot").addEventListener("click",async()=>{
+el("ad4-snapshot").addEventListener("click",async event=>{
+ if(event.currentTarget.closest("#ad4-live-job"))return;
  closeVideo();
  try{const blob=await api("/camera"),url=URL.createObjectURL(blob),img=el("ad4-camera");
   img.src=url;img.dataset.blob=url;img.hidden=false;say("Camera snapshot updated")}

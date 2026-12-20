@@ -9,7 +9,13 @@ import {KEY,GROUPS,LEVELS,TIERS,allowed,readLibrary,savePreset,configureCatalog,
 
 const $=id=>document.getElementById(id);
 const categories=["All",...Object.keys(GROUPS)];
-let selected="Quality",tier="All",library={},original={},autoTimer;
+const summarySettings=[
+ ["Layer","layer_height"," mm"],["Walls","wall_line_count",""],["Infill","infill_sparse_density","%"],
+ ["Speed","speed_print"," mm/s"],["Nozzle","material_print_temperature"," °C"],
+ ["Bed","material_bed_temperature"," °C"],["Supports","support_enable",""]
+];
+const DEFAULT_TIER="Basic";
+let selected="Quality",tier=DEFAULT_TIER,library={},original={},autoTimer;
 const printer=()=>active_containers.containers.extruders[0];
 const meta=id=>printer().settings[id]||active_containers.containers.global.settings[id];
 const value=id=>{try{return printer().resolve_setting(id)}catch{return undefined}};
@@ -43,7 +49,8 @@ function applyOverrides(values){
  $("slice-export-container")?.setAttribute("data-active","false");
  document.dispatchEvent(new Event("ad4:gcode-stale"));
  
- setTimeout(()=>{decorateRows();filterRows()},350);
+ refreshSettingSummary();
+ setTimeout(filterRows,350);
  reSlice();
 }
 function capture(type){
@@ -135,10 +142,7 @@ function decorateRows(){
        input.setAttribute("size","5");
       }
       if(input.matches('input[type="checkbox"]')){
-       input.classList.add("ad4-toggle-input");
        input.setAttribute("role","switch");
-       input.setAttribute("aria-checked",String(input.checked));
-       input.addEventListener("change",()=>input.setAttribute("aria-checked",String(input.checked)));
       }
     }
   }
@@ -163,13 +167,6 @@ function groupContains(section,group){
  const label=nativeCategoryLabel(section).toLowerCase();
  return (GROUPS[group]||[]).some(word=>id===word||id.includes(word)||label.includes(word.replaceAll("_"," ")));
 }
-function chooseFamily(group){
- selected=group;
- for(const button of $("ad4-categories").querySelectorAll("button"))
-  button.setAttribute("aria-pressed",String(button.dataset.name===group));
- // All and search expose every original Cura setting without a dropdown.
- filterRows();
-}
 function filterRows(){
  const search=($("setting-search")?.value||"").trim().toLowerCase();
  const clear=$("ad4-search-clear");if(clear)clear.hidden=!search;
@@ -185,7 +182,7 @@ function filterRows(){
    const name=row.querySelector(":scope > .setting-bar .setting-name")?.textContent?.toLowerCase()||"";
    const matches=!search||name.includes(search)||id.includes(search);
    const rank=TIERS[id]??2;
-   const allowedAtLevel=tier==="All"||tier==="Expert"||
+   const allowedAtLevel=Boolean(search)||tier==="All"||tier==="Expert"||
      (tier==="Basic"?rank===0:rank<=2);
    const visibleChild=[...row.querySelectorAll(".setting[data-setting_id]")].some(child=>!child.hidden);
    const show=Boolean(inGroup)&&((matches&&allowedAtLevel)||visibleChild);
@@ -210,16 +207,30 @@ function filterRows(){
  $("ad4-tuning-empty").textContent=search?"No settings match your search":"No parameters available in this category";
  decorateRows();
 }
-function tab(parent,labels,key,handler){
- const nav=$(parent);
+function refreshSettingSummary(){
+ const parts=[];
+ for(const [label,id,unit] of summarySettings){
+  const current=value(id);
+  if(current==null||current==="")continue;
+  const text=id==="support_enable"?(current===true||current==="true"?"On":"Off"):current+unit;
+  parts.push(label+" "+text);
+ }
+ const summary=$("ad4-preset-summary"),text=parts.join(" ; ");
+ if(summary.textContent!==text)summary.textContent=text;
+}
+function refreshSettings(){
+ refreshSettingSummary();filterRows();
+}
+function selectTab(nav,label){
+ for(const child of nav.children)child.setAttribute("aria-pressed",String(child.dataset.name===label));
+}
+function installTabs(nav,labels,current,choose){
  for(const label of labels){
   const b=element("button",{type:"button","data-name":label},label);
-  b.addEventListener("click",()=>{handler(label);for(const child of nav.children)child.setAttribute("aria-pressed",String(child===b));filterRows()});
+  b.addEventListener("click",()=>{choose(label);selectTab(nav,label);filterRows()});
   nav.append(b);
  }
- for(const child of nav.children)
-  child.setAttribute("aria-pressed",String(parent==="ad4-categories"?
-    child.dataset.name===selected:child===nav.firstChild));
+ selectTab(nav,current);
 }
 export function install_ad4_features(){
  if(!$("sidebar")||!active_containers)return;
@@ -229,8 +240,8 @@ export function install_ad4_features(){
  library=readLibrary(storage());
  for(const key of new Set([...allowed("process"),...allowed("material")]))original[key]=value(key);
  const root=element("div",{id:"ad4-tuning-controls"});
- const toggle=element("button",{id:"ad4-presets-toggle",type:"button","aria-expanded":"false","aria-controls":"ad4-presets-panel"},"Profiles & filters ⌄");
- root.append(toggle);
+ const toggle=element("button",{id:"ad4-presets-toggle",type:"button","aria-expanded":"false","aria-controls":"ad4-presets-panel"},"Profiles & filters");
+ root.append(toggle,element("p",{id:"ad4-preset-summary"}));
  const panel=element("div",{id:"ad4-presets-panel"});panel.hidden=true;
  const printerName=element("div",{class:"ad4-printer-fixed"},"Adventurer 4 · 0.4 mm nozzle");panel.append(printerName);
  for(const type of ["process","material"]){
@@ -283,8 +294,9 @@ export function install_ad4_features(){
  const clearSearch=element("button",{id:"ad4-search-clear",type:"button","aria-label":"Clear settings search"},"×");
  clearSearch.hidden=true;searchInput.after(clearSearch);
  clearSearch.addEventListener("click",()=>{searchInput.value="";filterRows();searchInput.focus()});
- tab("ad4-categories",categories,"category",chooseFamily);
- tab("ad4-complexity",LEVELS,"level",name=>tier=name);
+ const familyTabs=$("ad4-categories"),levelTabs=$("ad4-complexity");
+ installTabs(familyTabs,categories,selected,name=>selected=name);
+ installTabs(levelTabs,LEVELS,tier,name=>tier=name);
  function closeAllGroups(){
   for(const section of nativeSections()){
    section.dataset.closed="true";
@@ -293,7 +305,12 @@ export function install_ad4_features(){
    if(header){header.setAttribute("role","button");header.tabIndex=0;header.setAttribute("aria-expanded","false")}
   }
  }
- document.addEventListener("ad4:enter-settings",()=>{closeAllGroups();filterRows();});
+ document.addEventListener("ad4:enter-settings",event=>{
+  selected=event.detail.screen==="filament"?"Material":"Quality";
+  tier=DEFAULT_TIER;
+  selectTab(familyTabs,selected);selectTab(levelTabs,tier);
+  closeAllGroups();refreshSettings();
+ });
  sections.addEventListener("keydown",event=>{
   const title=event.target.closest(".section-title-container");
   if(title&&(event.key==="Enter"||event.key===" ")){event.preventDefault();title.click()}
@@ -305,8 +322,10 @@ export function install_ad4_features(){
   const section=header.closest(".section");
   if(section)queueMicrotask(()=>header.setAttribute("aria-expanded",String(section.dataset.closed!=="true")));
  });
- toggle.addEventListener("click",()=>{panel.hidden=!panel.hidden;toggle.setAttribute("aria-expanded",String(!panel.hidden));
-  toggle.textContent=panel.hidden?"Profiles & filters ⌄":"Profiles & filters ⌃"});
+ toggle.addEventListener("click",()=>{
+  panel.hidden=!panel.hidden;
+  toggle.setAttribute("aria-expanded",String(!panel.hidden));
+ });
 
  drawPresets();
  for(const type of ["process","material"])$("ad4-"+type+"-preset").addEventListener("change",e=>{
@@ -345,9 +364,9 @@ export function install_ad4_features(){
   $("slice-export-container")?.setAttribute("data-active","false");
   document.dispatchEvent(new Event("ad4:gcode-stale"));
   
-  setTimeout(()=>{decorateRows();filterRows()},360);reSlice()
+  setTimeout(refreshSettings,360);reSlice()
  });
  $("stl-file")?.addEventListener("change",()=>setTimeout(reSlice,900));
- const observer=new MutationObserver(()=>{decorateRows();filterRows()});observer.observe(sections,{childList:true});
- decorateRows();filterRows();
+ const observer=new MutationObserver(refreshSettings);observer.observe(sections,{childList:true});
+ refreshSettings();
 }

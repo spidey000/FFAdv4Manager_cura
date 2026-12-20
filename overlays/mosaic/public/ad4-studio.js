@@ -50,10 +50,15 @@
   // Cura's native AD4 settings module now owns category/complexity tabs,
   // saved presets, reset controls and parameter help. Never duplicate its IDs.
 
+  const syncLegacySheet = (open) => {
+    // The full Print/Filament routes own visibility in the v3 shell.
+    if (!document.body.dataset.ad4Screen)
+      sidebarContainer.setAttribute("aria-hidden", String(isMobile() && !open));
+  };
   const setSheet = (open) => {
     const next = Boolean(open && isMobile());
     document.body.classList.toggle("ad4-sheet-open", next);
-    sidebarContainer.setAttribute("aria-hidden", String(isMobile() && !next));
+    syncLegacySheet(next);
     settingsButton.setAttribute("aria-expanded", String(next));
     if (next) {
       closeSheet.focus({preventScroll:true});
@@ -72,11 +77,11 @@
   window.addEventListener("resize", () => {
     placeSettingsSheet();
     if (!isMobile()) document.body.classList.remove("ad4-sheet-open");
-    sidebarContainer.setAttribute("aria-hidden",
-      String(isMobile() && !document.body.classList.contains("ad4-sheet-open")));
-    settingsButton.setAttribute("aria-expanded", String(document.body.classList.contains("ad4-sheet-open")));
+    const open = document.body.classList.contains("ad4-sheet-open");
+    syncLegacySheet(open);
+    settingsButton.setAttribute("aria-expanded", String(open));
   });
-  sidebarContainer.setAttribute("aria-hidden", String(isMobile()));
+  syncLegacySheet(false);
 
   const pill = node("div", "ad4-model-pill");
   pill.innerHTML = '<span class="ad4-pill-dot"></span><strong>FlashForge Adventurer 4</strong>' +
@@ -275,15 +280,11 @@
     detailNode.textContent = engineNotice;
   }
   if (staticPreview) {
-    // Boot may finish before or after this independent UI overlay.
-    // Only auto-populate an EMPTY plate after the complete editor has loaded.
-    const timer = setInterval(() => {
-      const state = document.body.dataset.ad4EditorState;
-      if (state === "failed") return clearInterval(timer);
-      if (state !== "ready") return;
-      clearInterval(timer);
+    function populateDemo() {
       if (!globalThis.app?.gui?.file?.stl_file_name) loadDemoModel();
-    }, 400);
+    }
+    if (document.body.dataset.ad4EditorState === "ready") populateDemo();
+    else document.addEventListener("ad4:editor-ready", populateDemo, {once:true});
   }
   checkEngine();
   checkPrinter();

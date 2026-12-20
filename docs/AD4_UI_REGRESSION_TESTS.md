@@ -14,7 +14,7 @@ La UI viene de **MosaicSlicer fijado como submódulo** y de los overlays propios
 
 | ID | Interacción | Afirmación / evidencia |
 | --- | --- | --- |
-| R01 | Inicio de UI | Desaparece Loading, carga cubo STL 20 mm como geometría real, consola sin errores |
+| R01 | Inicio de UI | La pantalla de carga de AD4 Studio aparece desde el primer render y se retira al quedar listo el editor. Un fallo de catálogo ofrece reintentar; el cubo STL de 20 mm se importa como geometría real |
 | R02 | Importación | STL adicional se importa y aparece en el registro de modelos Three.js |
 | R03 | Modelos | Seleccionar, ocultar sin quitar del export STL, volver a mostrar y eliminar conserva estados correctos |
 | R04 | Eliminación final | Al borrar el último modelo se limpia la escena y los botones dependientes |
@@ -37,7 +37,13 @@ La UI viene de **MosaicSlicer fijado como submódulo** y de los overlays propios
 | R21 | Accesibilidad | Etiquetas en botones/inputs/rulers, keyboard dismiss, foco y estados disabled comprensibles |
 | R22 | Móvil | Sin overflow horizontal ni pie cortado, áreas táctiles alcanzables, scroll de Print y App |
 | R23 | End-to-end nativo | Prueba independiente con CuraEngine real y transporte de impresora simulado; **no prueba firmware físico** |
-| R24 | Publicación Pages | El HTML, recursos, subruta y capturas del README responden; no hay worker de CuraEngine en el frontend |
+| R24 | Publicación Pages | El HTML, recursos, subruta y capturas del README responden; el navegador no ejecuta CuraEngine |
+| R25 | Acción para laminar | **Slice model** aparece en Preview y en la vista sin capas; genera el trabajo en el servidor sin enviarlo a la impresora |
+| R26 | Recuperación al recargar | Con modelo guardado aparece el aviso; Accept restaura; Discard o el plazo de 10 s dejan el editor vacío sin borrar; solo G-code no muestra aviso |
+| R27 | Biblioteca en App | **Saved jobs** arranca plegado, conserva el contador, abre con teclado y mantiene filtro y accesos directos desde el visor |
+| R28 | Detectar impresora | El gestor muestra el resultado junto a Discover; con cero resultados no cambia la conexión, con varias se elige, con una se guarda su IP y se usa en las solicitudes siguientes |
+| R29 | Server activity | Desplegable visible y registro con contexto; 401/redirección ofrecen reautenticación, 403 informa de acceso denegado y los fallos de red no se confunden con Access |
+| R30 | Ajustes y switches | Print y Filament arrancan en Basic, la búsqueda sigue siendo global y los interruptores distinguen ambos estados |
 
 ## Capturas reales para el README
 
@@ -62,6 +68,13 @@ AD4_SKIP_ENGINE_BUILD=1 bash scripts/install.sh
 ~~~
 
 Para reproducir el smoke de Pages, sigue las etapas de `.github/workflows/ci.yml`: copiar `frontend/dist/` bajo `/tmp/ad4-pages/FFAdv4Manager_cura/`, añadir el flag estático, levantar `http.server` y ejecutar `tests/ui/pages_browser_smoke.py` contra ese origen. Las pruebas de gestor utilizan una API simulada; **no ejecutar pruebas automáticas contra hardware real**.
+
+R25–R27 se comprueban con `scripts/verify_native_slicing.py`, que usa CuraEngine
+nativo y bloquea la API de impresora. R28 se comprueba en Chromium con
+`tests/ui/printer_manager_browser.py` y `tests/ui/live_job_browser.py`. El
+filtro por modelo, los servicios ajenos y el cambio de IP se prueban sin
+hardware en `tests/server/test_printer_discovery.py` y
+`tests/server/test_printer_manager_bridge.py`.
 
 ## Pendientes de validación física
 

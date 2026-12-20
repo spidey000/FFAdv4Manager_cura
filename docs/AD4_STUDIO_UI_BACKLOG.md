@@ -1,10 +1,10 @@
 # AD4 Studio — Documento vivo de mejoras UX/UI
 
-> **Versión:** 0.2 · **Fecha:** 27 de octubre de 2026 · **Estado:** catálogo de componentes y requisitos confirmados, **sin implementar cambios de interfaz**.
+> **Referencia histórica de diseño:** 27 de octubre de 2026. Los estados de las tablas corresponden a esa revisión, no al producto actual. Para saber cómo se usa la aplicación hoy, consulta la [guía de uso](GUIA_DE_USO.md) y la [matriz de regresiones](AD4_UI_REGRESSION_TESTS.md).
 >
 > **Repositorio:** [FFAdv4Manager_cura](https://github.com/spidey000/FFAdv4Manager_cura) · **Referencia técnica revisada:** \`main\` @ \`ea0e9cb\` (AD4 Studio v3).
 >
-> Este documento es la fuente de decisiones para futuras mejoras. Se actualizará con nuevas ideas, diseños, hallazgos y criterios de aceptación **antes de crear PR de implementación**.
+> Este documento conserva las decisiones de diseño y los criterios de aceptación originales.
 
 ## 1. Objetivo y reglas del proyecto
 

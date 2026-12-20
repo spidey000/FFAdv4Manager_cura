@@ -110,6 +110,14 @@ is written through the local config store only after confirmation, preserving
 other config values. No eligible result or a declined/cancelled prompt leaves
 the config unchanged. `--json` and non-TTY use never prompt or write config.
 
+**Web discovery is different.** In AD4 Studio, **Printer → Discover** checks
+TCP `8899` on the Linux server's directly connected private LANs and uses
+`M115` to verify the Adventurer 4 model before saving its address. Use the web
+action if a printer is reachable over Wi-Fi but does not answer UDP discovery.
+Its changes apply to the config file of the service account, which may be
+different from your terminal user's config. See the [connection
+guide](GUIA_DE_USO.md#1-encuentra-la-impresora-opcional-para-laminar).
+
 ```sh
 ffadv4manager discover
 ffadv4manager discover --timeout 5 --json

@@ -13,7 +13,7 @@ Esta guía complementa las [instrucciones de instalación de AD4 Studio](../AGEN
 
 ## 1. Crear la protección de Cloudflare Access
 
-1. Abre **Zero Trust → Access controls → Applications → Add application → Self-hosted**.
+1. En **Zero Trust → Access controls → Applications**, crea una aplicación **Self-hosted and private** y selecciona **Add public hostname**.
 2. Protege el **hostname completo** que utilizarás, por ejemplo `impresora.example.com`, incluidas la web, cámara y rutas `/api/*`.
 3. Configura una política **Allow** que incluya **solo** tu correo o usuarios autorizados; activa MFA cuando esté disponible. No crees una política Bypass ni excepciones públicas.
 4. Guarda el **Application AUD tag** y tu dominio del equipo, por ejemplo `mi-equipo.cloudflareaccess.com`.
@@ -88,10 +88,32 @@ Con `--require-access`, el proceso **rechaza el arranque** si faltan las variabl
 ## 4. Verificación sin imprimir
 
 - Desde datos móviles o una red externa, abre `https://impresora.example.com`. Confirma que se exige iniciar sesión con Cloudflare Access.
-- Con el correo autorizado, comprueba que cargan el editor, los ajustes y la información de estado.
+- Con el correo autorizado, comprueba que cargan el editor, los ajustes y la información de estado. La esquina inferior derecha del visor muestra las versiones **UI** y **API** por separado.
 - Prueba un usuario no autorizado o una sesión anónima: **no** debe entrar.
 - Revisa que no hayas publicado excepciones para las rutas API, cámara o archivos.
 - No subas archivos, no actives ventiladores ni inicies impresiones solo para probar el túnel.
+
+## 5. Actualizar una instalación existente
+
+Actualiza con la impresora, el laminador y la grabación inactivos. Usa el
+directorio indicado por `systemctl show -p WorkingDirectory ad4-studio.service`
+y la cuenta con permiso de escritura sobre esa instalación. Si hay cambios
+locales, revísalos antes de actualizar la copia.
+
+```bash
+git pull --ff-only --recurse-submodules &&
+  sudo systemctl stop ad4-studio.service &&
+  bash scripts/install.sh &&
+  sudo systemctl start ad4-studio.service &&
+  systemctl is-active ad4-studio.service
+```
+
+Arranca el servicio solo si el instalador termina correctamente. No hace falta
+recrear el túnel, reiniciar `cloudflared` ni cambiar las políticas de Access.
+Recarga la web autenticada y comprueba las versiones y el estado. Si la IP de
+la impresora cambió, **Printer → Discover** la busca desde el servidor Linux
+y puede actualizar los valores predeterminados del usuario del servicio. No
+subas archivos ni inicies impresiones para verificar el despliegue.
 
 ## Problemas habituales
 
@@ -99,6 +121,6 @@ Con `--require-access`, el proceso **rechaza el arranque** si faltan las variabl
 - **401 después de iniciar sesión:** comprueba `CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD`, `CF_ACCESS_EMAIL`, `CF_ACCESS_PUBLIC_ORIGIN` y que no se esté modificando el encabezado `Host`.
 - **Access pide login pero la UI no carga:** revisa si la política cubre el hostname completo y los recursos/API.
 - **cloudflared service already installed:** usa el túnel existente; no reinstales ni elimines servicios compartidos.
-- **La web carga pero no hay impresora:** comprueba su IP LAN y ejecuta `.venv/bin/ffadv4manager doctor` como el usuario del servicio.
+- **La web carga pero no hay impresora:** abre [Printer → Discover](GUIA_DE_USO.md#1-encuentra-la-impresora-opcional-para-laminar). Comprueba que el servidor Linux puede alcanzar la impresora por la LAN, aunque se esté usando la web desde otra red. Si sigue sin aparecer, revisa `iproute2`, la IP y el aislamiento Wi‑Fi; ejecuta `.venv/bin/ffadv4manager doctor` como usuario del servicio, con la misma configuración de conexión.
 
 Fuentes: [crear Cloudflare Tunnel](https://developers.cloudflare.com/tunnel/get-started/), [proteger con Access](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/self-hosted-public-app/) y [tokens del túnel](https://developers.cloudflare.com/tunnel/reference/tunnel-tokens/).

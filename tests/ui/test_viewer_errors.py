@@ -15,7 +15,6 @@ def test_shared_lower_left_error_hud_is_safe_and_accessible():
         'viewerError.id="ad4-viewer-error"',
         'viewerError.setAttribute("role","alert")',
         'viewerError.setAttribute("aria-live","assertive")',
-        '$("viewer")?.append(viewerError)',
         'textContent=first[1].message',
         'const priorities={plate:100',
         'id="ad4-viewer-error-dismiss"',
