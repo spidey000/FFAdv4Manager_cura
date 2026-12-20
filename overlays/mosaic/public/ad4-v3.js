@@ -11,7 +11,7 @@ const root = document.body;
  * The build system replaces REVISION_UI with the exact frontend checkout hash.
  * Neither a GitHub Pages preview nor a failed API request may invent a backend version.
  */
-const VERSION_UI = "0.3.2";
+const VERSION_UI = "0.3.3";
 const REVISION_UI = "__AD4_FRONTEND_REV__";
 const validRevision = value => /^[0-9a-f]{7,40}$/i.test(value || "");
 const versionStamp = document.createElement("div");
@@ -533,7 +533,7 @@ let lastMoveLayer=-1,lastMoveTotal=-1,lastMoveDetail=false;
 function syncMoveScrub(force=false){
   const preview=globalThis.AD4GCodePreview;
   const total=preview?.moveCount||0;
-  const activeLayer=Number(document.getElementById("layer-number")?.value)||0;
+  const activeLayer=preview?.activeLayer||0;
   const detailed=preview?.detailed===true;
   if(!force&&activeLayer===lastMoveLayer&&total===lastMoveTotal&&detailed===lastMoveDetail)return;
   lastMoveLayer=activeLayer;lastMoveTotal=total;lastMoveDetail=detailed;
@@ -1805,12 +1805,13 @@ function renderSavedLibrary(){
 }
 $("ad4-saved-search")?.addEventListener("input",renderSavedLibrary);
 async function loadRecoveredSlice(){
- if(staticPreview)return;
- const gui=globalThis.app?.gui;
- if(!gui?.last_slice||!gui.model_viewer?.models||$("loading")?.style.display!=="none"){
+ const state=root.dataset.ad4EditorState;
+ if(staticPreview||state==="failed")return;
+ if(state!=="ready"){
   if(restoreRetries++<30)setTimeout(loadRecoveredSlice,500);
   return;
  }
+ const gui=globalThis.app.gui;
  try{
   savedEntries=await gui.last_slice.listSavedSlices();
   recoveredSlice=savedEntries.find(entry=>entry.id===selectedSavedId())||savedEntries[0]||null;
@@ -2043,4 +2044,5 @@ addEventListener("keydown",e=>{
 });
 activate("preview");
 queueMicrotask(()=>globalThis.AD4Icons?.hydrate());
+root.setAttribute("data-ad4-shell-ready","");
 })();

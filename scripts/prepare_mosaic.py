@@ -131,6 +131,7 @@ def build():
 
   check_for_stl();
 ''', "")
+    patch("styles/index.scss", '@use "gcode_viewer";\n', "")
     sheet = DEST / "styles/index.scss"
     style = sheet.read_text()
     start = style.index("\n#loading {")
@@ -148,17 +149,21 @@ export function restore_model_name(name) { stl_file_name = name; }''')
     app_code=app_code.replace('import * as resources from "./resources.mjs";',
       'import * as resources from "./resources.mjs";\\nimport {install_ad4_features} from "./gui/ad4-settings.mjs";\\nimport {install_ad4_icon_pack} from "./gui/ad4-icon-pack.mjs";'.replace('\\n','\n'))
     app_code=app_code.replace('  console.log("Loaded GUI");', '''  install_ad4_features();
-  document.getElementById("loading").style.display = "none";
+  // The separate AD4 shell module can finish before or after the Cura editor.
+  if (!document.body.hasAttribute("data-ad4-shell-ready")) {
+    if (document.readyState !== "complete")
+      await new Promise(resolve => addEventListener("load", resolve, {once: true}));
+    if (!document.body.hasAttribute("data-ad4-shell-ready"))
+      throw Error("The AD4 Studio interface could not be loaded.");
+  }
+  document.body.dataset.ad4EditorState = "ready";
   console.log("Loaded GUI");''')
     app_code=app_code.replace('main();','install_ad4_icon_pack();\\nmain();'.replace('\\n','\n'))
     # Prevent an exception in the loader from leaving users with an eternal spinner.
     app_code=app_code.replace('main();', '''
 main().catch(error => {
   console.error("AD4 Studio startup failed", error);
-  const loading=document.getElementById("loading");
-  if (loading) {
-    loading.style.display="none";
-  }
+  document.body.dataset.ad4EditorState = "failed";
   const problem=document.createElement("aside");
   problem.id="ad4-startup-error";
   problem.setAttribute("role","alert");
@@ -234,6 +239,29 @@ main().catch(error => {
     # Render a geometrically correct 220 x 200 mm build plate instead.
     # Give the Studio two real G-code visibility bounds; no fake geometry.
     gcode_file=DEST/"src/gui/viewer/gcode_viewer.mjs"
+    patch("src/gui/viewer/gcode_viewer.mjs",
+          '''const layer_slider_container = document.getElementById("layer-slider");
+const layer_slider = document.getElementById("layer-number");''',
+          "let activeLayer = 0;")
+    patch("src/gui/viewer/gcode_viewer.mjs", '''  if (gcode_mesh) {
+    layer_slider_container.style.display = "block";
+    return;
+  }''', '''  if (gcode_mesh)
+    return;''')
+    patch("src/gui/viewer/gcode_viewer.mjs", '''  layer_slider_container.style.display = "block";
+  layer_slider.max = parsed_data.length;
+  layer_slider.value = parsed_data.length;''', "  activeLayer = layers.length;")
+    patch("src/gui/viewer/gcode_viewer.mjs", '''
+layer_slider.addEventListener("input", () => {
+  if (!layers)
+    return;
+  for (let i in layers) {
+    if (i <= parseInt(layer_slider.value))
+      layers[i].visible = true;
+    else
+      layers[i].visible = false;
+  }
+});''', "")
     viewer_source=gcode_file.read_text()
     start=viewer_source.index("  for (let layer of parsed_data) {")
     stop=viewer_source.index("  let machine_settings =",start)
@@ -274,15 +302,15 @@ main().catch(error => {
     patch("src/gui/viewer/gcode_viewer.mjs",
           "  scene.remove(gcode_mesh);\n  gcode_mesh = null;\n  layers = [];",
           "  scene.remove(gcode_mesh);\n  gcode_mesh.userData.ad4RangeDetail?.dispose();\n  disposeGcodeLayers(gcode_mesh);\n"
-          "  gcode_mesh = null;\n  layers = [];\n"
+          "  gcode_mesh = null;\n  layers = [];\n  activeLayer = 0;\n"
           "  globalThis.AD4GcodePreviewStats = null;\n  renderer.invalidate();")
 
     gcode_file.write_text(gcode_file.read_text()+"""
-// Mirror the Mosaic and AD4 layer controls over the single ThreeSlicer
-// instanced mesh. All cuts and filters are GPU uniforms/colors, not 853 draws.
+// AD4 layer controls render through a single ThreeSlicer instanced mesh.
 globalThis.AD4GCodePreview = {
   get handle(){return gcode_mesh?.userData?.ad4Toolpath||null},
   get count(){return layers.length},
+  get activeLayer(){return activeLayer},
   get bounds(){
     if(!gcode_mesh)return null;
     const box=new THREE.Box3().setFromObject(gcode_mesh);
@@ -299,11 +327,11 @@ globalThis.AD4GCodePreview = {
   get moveCount(){
     const data=this.handle?.handle?.data;
     if(!data)return 0;
-    const top=Math.min(data.layerCount-1,Math.max(0,Number(layer_slider.value)-1));
+    const top=Math.min(data.layerCount-1,Math.max(0,activeLayer-1));
     return data.movePrefix[top+1]-data.movePrefix[top];
   },
   setMoveRange(at){
-    const selected=Math.min(this.count-1,Math.max(0,Number(layer_slider.value)-1));
+    const selected=Math.min(this.count-1,Math.max(0,activeLayer-1));
     const result=this.handle?.showMove(at,selected);
     renderer.invalidate();
     return result;
@@ -344,17 +372,12 @@ globalThis.AD4GCodePreview = {
     const detail=gcode_mesh?.userData?.ad4RangeDetail;
     if(detail)detail.setRange(a-1,b-1);
     else this.handle?.setRange(a-1,b-1);
-    layer_slider.value=String(b);
+    activeLayer=b;
     renderer.invalidate();
     return {from:a,to:b,count:layers.length};
   },
   updateLod(camera,height){if(!this.detailed)this.handle?.updateLod(camera,height)}
 };
-// Preserve Mosaic's own single-ended layer slider as a GPU uniform update.
-layer_slider.addEventListener("input",()=>{
-  const target=Math.max(1,Math.min(layers.length,Number(layer_slider.value)||1));
-  globalThis.AD4GCodePreview.setRange(1,target);
-});
 """)
     patch("src/gui/viewer/gcode_viewer.mjs", """  mesh.position.set(
     -machine_settings.machine_width.default_value / 2,
@@ -561,8 +584,7 @@ document.addEventListener("ad4:slice-progress", event => {
 });
 
 export function clear_gcode() {
-  previewGeneration++;
-  layer_slider_container.style.display = "none";''')
+  previewGeneration++;''')
     patch("src/gui/viewer/gcode_viewer.mjs",
           "  if (!exported_gcode) {",
           "  if (!savedPreview?.text && !exported_gcode) {")
@@ -621,7 +643,6 @@ export function clear_gcode() {
           '    layer_slider_container.style.display = "none";\n  }\n});',
           '''    previewGeneration++;
     document.dispatchEvent(new CustomEvent("ad4:preview-progress", {detail: {busy: false}}));
-    layer_slider_container.style.display = "none";
   }
 });''')
     model_source = DEST / "src/gui/viewer/model_viewer.mjs"
@@ -754,9 +775,24 @@ export function ad4_delete_model(uuid) {
       <div class="flex-spacer"></div>
     </div>
 ''', "")
+    patch("public/index.html", """
+        <div id="layer-slider">
+          <input type="range" id="layer-number">
+        </div>
+""", "")
     patch("public/index.html", "<title>MosaicSlicer</title>", "<title>AD4 Studio</title>")
-    patch("public/index.html", '<div id="viewer">\n',
-          '<div id="viewer">\n        <p id="loading" role="status">Preparing the model editor…</p>\n')
+    startup_css = (OV / "public/ad4-startup.css").read_text(encoding="utf-8")
+    patch("public/index.html", "</head>", f"<style>\n{startup_css}</style>\n  </head>")
+    patch("public/index.html", "<body>", '''<body data-ad4-editor-state="loading">
+    <div id="loading" role="status">
+      <div class="ad4-boot-header" aria-hidden="true">
+        <i class="ad4-boot-mark"></i><strong>AD4 Studio</strong><i class="ad4-boot-chip"></i>
+      </div>
+      <div class="ad4-boot-row" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+      <div class="ad4-boot-view"><i class="ad4-boot-plate" aria-hidden="true"></i><p>Preparing the model editor…</p></div>
+      <div class="ad4-boot-row ad4-boot-actions" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div class="ad4-boot-row ad4-boot-tools" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+    </div>''')
     html=DEST/"public/index.html"
     source=html.read_text()
     if "</body>" not in source or "<h1>MosaicSlicer</h1>" not in source:

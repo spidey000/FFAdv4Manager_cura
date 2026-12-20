@@ -277,12 +277,10 @@
   if (staticPreview) {
     // Boot may finish before or after this independent UI overlay.
     // Only auto-populate an EMPTY plate after the complete editor has loaded.
-    let sampleStarted = false;
     const timer = setInterval(() => {
-      if (sampleStarted) return clearInterval(timer);
-      const ready = byId("loading")?.style.display === "none";
-      if (!ready || byId("ad4-startup-error")) return;
-      sampleStarted = true;
+      const state = document.body.dataset.ad4EditorState;
+      if (state === "failed") return clearInterval(timer);
+      if (state !== "ready") return;
       clearInterval(timer);
       if (!globalThis.app?.gui?.file?.stl_file_name) loadDemoModel();
     }, 400);

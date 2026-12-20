@@ -20,6 +20,13 @@ assert ui_match, "Missing semantic UI version"
 ui_version=ui_match.group(1)
 with sync_playwright() as p:
     browser=p.chromium.launch(headless=True,executable_path=os.environ.get("CHROME_BIN") or None,args=["--no-sandbox","--disable-dev-shm-usage","--use-gl=angle","--use-angle=swiftshader"])
+    first_paint=browser.new_page(viewport={"width":390,"height":844},java_script_enabled=False)
+    first_paint.route(re.compile(r"\.css(?:\?|$)"),lambda route: route.abort())
+    first_paint.goto(url)
+    assert first_paint.get_by_role("status").filter(has_text="Preparing the model editor…").is_visible()
+    assert not first_paint.locator("#stl-viewer").is_visible()
+    assert first_paint.get_by_role("slider").count()==0
+    first_paint.close()
     for width,height in [(320,568),(360,780),(390,844),(430,932),(1280,800)]:
         page=browser.new_page(viewport={"width":width,"height":height},device_scale_factor=1)
         errors=[]
