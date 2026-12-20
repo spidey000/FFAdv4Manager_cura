@@ -1416,8 +1416,10 @@ addTag.addEventListener("click",()=>{
  if(!tagChoice.disabled)tagChoice.focus();else tagList.lastElementChild?.querySelector("button:not(:disabled)")?.focus();
 });
 resetTags.addEventListener("click",()=>changeGxTags(defaultTags));
-document.addEventListener("ad4:gcode-stale",refreshGxName);
-document.addEventListener("ad4:last-slice-changed",refreshGxName);
+const exportState=$("slice-export-container");
+if(exportState)new MutationObserver(refreshGxName).observe(exportState,{
+ attributes:true,attributeFilter:["data-active"]
+});
 renderGxTags();
 if(staticPreview){
  $("ad4-saved-search").disabled=true;

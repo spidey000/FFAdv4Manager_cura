@@ -30,7 +30,9 @@ from ffadv4manager.core.gcode_to_gx import (
     is_gx,
 )
 from ffadv4manager.core.timelapse import capture_centered_frame
-from ffadv4manager.core.upload_naming import DEFAULT_GX_TAGS, gx_remote_filename, parse_gx_tags
+from ffadv4manager.core.upload_naming import (
+    DEFAULT_GX_TAGS, existing_gx_filename, gx_remote_filename, parse_gx_tags,
+)
 
 DEFAULT_PORT = 8899
 DEFAULT_TIMEOUT = 8.0
@@ -261,8 +263,8 @@ def main(argv: list[str] | None = None) -> int:
     upload = sub.add_parser("upload")
     upload.add_argument("file")
     upload.add_argument("--remote-name")
-    upload.add_argument("--gx-tags", type=parse_gx_tags, default=DEFAULT_GX_TAGS,
-                        help="Comma-separated tags in the automatic GX name (default: time,filament,model)")
+    upload.add_argument("--gx-tags", type=parse_gx_tags,
+                        help="Ordered tags for newly converted GX; explicit use keeps existing GX names")
     upload.add_argument("--start", action="store_true")
     upload.add_argument("--force", action="store_true", help="Allow upload while printer reports printing")
     upload.add_argument("--log-file", help="Append timestamped printer responses to this JSONL file")
@@ -471,9 +473,13 @@ def main(argv: list[str] | None = None) -> int:
                         # upload must retain its GX suffix.
                         remote_name = str(Path(remote_name).with_suffix(".gx"))
                     elif not remote_name and is_gx(upload_path):
-                        remote_name = gx_remote_filename(
-                            upload_path, Path(args.file).name, tags=args.gx_tags
-                        )
+                        source = Path(args.file)
+                        if args.gx_tags is not None and upload_path == source:
+                            remote_name = existing_gx_filename(source.name)
+                        else:
+                            remote_name = gx_remote_filename(
+                                upload_path, source.name, tags=args.gx_tags or DEFAULT_GX_TAGS
+                            )
                     elif not remote_name and converted_name:
                         remote_name = converted_name
                     transaction_stage = 'upload_and_verify'

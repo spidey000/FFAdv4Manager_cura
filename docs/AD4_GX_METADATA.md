@@ -17,9 +17,10 @@ time, filament length and model (`00_22_1.30m_demo-cube-20mm.gx`). For a shorter
 name, keep only **Model name**, or put it first and append tags such as material
 and layer height. The preview uses the current completed slice; without one it
 shows the recorded metadata of a previously sliced 20 mm cube. The same order
-applies to GX downloads and uploads. Names use ASCII and are limited to 100
-characters including `.gx`. Keep a distinguishing tag in the name if you send
-different revisions to the printer.
+applies to GX downloads and to G-code converted for upload. An existing GX
+keeps its selected basename on web upload to avoid adding the same tags twice.
+Names use ASCII and are limited to 100 characters including `.gx`. Keep a
+distinguishing tag in the name if you send different revisions to the printer.
 
 ## Format
 

@@ -96,7 +96,10 @@ def test_convert_cli_local_output_and_upload_conversion(monkeypatch, tmp_path, c
     monkeypatch.setattr(cli, "FlashForgeClient", Client)
     assert cli.main(["--host", "printer", "upload", str(source)]) == 0
     assert cli.main(["--host", "printer", "upload", str(source), "--gx-tags", "model,time"]) == 0
-    assert uploaded == ["01_02_0.12m_part.gx", "part_01_02.gx"]
+    named_gx = tmp_path / "part_01_02.gx"
+    output.rename(named_gx)
+    assert cli.main(["--host", "printer", "upload", str(named_gx), "--gx-tags", "model,time"]) == 0
+    assert uploaded == ["01_02_0.12m_part.gx", "part_01_02.gx", "part_01_02.gx"]
     assert source.read_bytes() == original
 
 

@@ -57,6 +57,7 @@ def test_does_not_read_non_gx_bytes_as_header(tmp_path):
 def test_ordered_preview_matches_converted_gx_with_legacy_text_encoding(tmp_path):
     source = tmp_path / "Soporte R2.gcode"
     code = (";TIME:1341\n;Filament used: 1.29896m\n;Layer height: 0.2\n"
+            "; filament used [mm] = 1299, 500\n"
             "; print_speed = 47\n; wall_line_count = 3\n; filament_type = PLA\n"
             "; nozzle_diameter = 0.4\n; infill_sparse_density = 20\n; support_enable = true\n"
             "; ad4_process_preset = Café Č Draft\nG1 X5 E1\n")

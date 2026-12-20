@@ -71,8 +71,17 @@ def verify(output):
                 page.goto(base, wait_until='networkidle')
                 page.wait_for_function('globalThis.app?.gui?.file?.load_file && globalThis.app?.settings?.active_containers', timeout=30000)
                 configure_gx_tags(page)
-                page.locator('#stl-file').set_input_files(str(ROOT / 'overlays/mosaic/public/demo-cube-20mm.stl'))
+                page.locator('#stl-file').set_input_files({
+                    'name': '_demo-cube-20mm.stl', 'mimeType': 'model/stl',
+                    'buffer': (ROOT / 'overlays/mosaic/public/demo-cube-20mm.stl').read_bytes(),
+                })
                 page.wait_for_function('Object.keys(globalThis.app.gui.model_viewer.models).length === 1')
+                page.get_by_role('button', name='Print', exact=True).click()
+                page.locator('#ad4-presets-toggle').click()
+                page.locator('#ad4-process-preset').select_option('builtin:0.30')
+                page.once('dialog', lambda dialog: dialog.accept())
+                page.locator('#ad4-settings-reset').click()
+                page.get_by_role('navigation', name='Main sections').get_by_role('button', name='Preview', exact=True).click()
                 settings = page.evaluate('globalThis.app.settings.active_containers.export_settings()')
                 (output / 'browser-settings.json').write_text(json.dumps(settings))
                 print('Browser settings per group:', {key: len(value) for key, value in settings.items()}, flush=True)
@@ -81,6 +90,7 @@ def verify(output):
                         page.locator('#ad4-v3-run-slice').click()
                     assert receipt.value.status == 202
                     assert receipt.value.json()['job_id']
+                    page.get_by_role('button', name='App', exact=True).click()
                 response = pending.value
                 payload = response.json()
                 (output / 'slice-response.json').write_text(json.dumps(payload))
@@ -94,6 +104,8 @@ def verify(output):
                 page.wait_for_function('typeof globalThis.app.gui.slicer.exported_gcode === "string"')
                 assert page.evaluate('globalThis.app.gui.slicer.exported_gcode') == gcode
                 page.wait_for_function('document.getElementById("slice-export-container")?.dataset.active === "true"')
+                page.locator('#ad4-gx-preview-source').get_by_text('current slice', exact=False).wait_for()
+                page.get_by_role('navigation', name='Main sections').get_by_role('button', name='Preview', exact=True).click()
                 page.locator('#ad4-v3-nav-slice').click()
                 page.wait_for_function('globalThis.AD4GCodePreview?.count > 1 && document.body.dataset.ad4Screen === "sliced"')
                 browser_layers = page.evaluate('globalThis.AD4GCodePreview.count')
@@ -182,7 +194,8 @@ def verify_gx_downloads(page, gcode, settings, output):
     assert struct.unpack_from('<2h', gx, 46) == (
         settings['global']['wall_line_count'], round(settings['global']['speed_print']),
     )
-    assert '; nozzle_diameter = 0.4\n' in gcode and '; ad4_process_preset =' in gcode
+    assert '; nozzle_diameter = 0.4\n' in gcode
+    assert '; ad4_process_preset = Conservative · 0.20 mm\n' in gcode
 
     # Mouse and keyboard disclosure on a narrow viewport; escape restores focus.
     viewport = page.viewport_size
@@ -215,7 +228,32 @@ def verify_gx_downloads(page, gcode, settings, output):
     review = page.get_by_role('dialog', name='Review printer upload')
     expect(review.get_by_text('Nozzle mismatch:', exact=False)).to_contain_text('0.6 mm')
     review.get_by_role('button', name='Cancel').click()
+
+    page.route('**/api/printer/files?details=1', lambda route: route.fulfill(json=[{
+        'path': '/data/retained.gx', 'name': 'retained.gx', 'nozzle_diameter': 0.4,
+    }]))
+    page.get_by_role('button', name='Printer', exact=True).click()
+    printer_nav = page.get_by_role('navigation', name='Printer sections')
+    if not printer_nav.is_visible():
+        page.get_by_label('Printer status and navigation').click()
+    printer_nav.get_by_role('button', name='Files', exact=True).click()
+    page.get_by_role('button', name='Print retained.gx', exact=False).click()
+    review = page.get_by_role('dialog', name='Review print job')
+    expect(review.get_by_text('Nozzle mismatch:', exact=False)).to_contain_text('0.6 mm')
+    review.get_by_role('button', name='Cancel').click()
+
+    code = b';Layer height: 0.2\n; filament_type = PLA\nM104 S205\nM140 S55\nG1 X5\n'
+    page.locator('#ad4-local-job').set_input_files({
+        'name': 'part.gcode', 'mimeType': 'text/plain', 'buffer': code,
+    })
+    with page.expect_download() as downloaded:
+        page.locator('#ad4-convert-job').click()
+    assert downloaded.value.suggested_filename == 'part_PLA_0.20mm_60mms_2walls.gx'
+    assert Path(downloaded.value.path()).read_bytes()[GCODE_OFFSET:] == code
     page.unroute('**/api/printer/status')
+    page.unroute('**/api/printer/files?details=1')
+    page.get_by_role('navigation', name='Main sections').get_by_role('button', name='Preview', exact=True).click()
+    page.locator('#ad4-v3-nav-slice').click()
 
 
 if __name__ == '__main__':

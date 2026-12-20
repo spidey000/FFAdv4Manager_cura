@@ -74,9 +74,8 @@
  $("ad4-rename-machine").onclick=()=>{if(confirm("Rename the physical printer? The network may briefly reconnect."))run("Renaming printer",()=>P.post("/tools/rename",{name:$("ad4-machine-name").value.trim()}))};
  const chosen=()=>{const file=$("ad4-local-job").files[0];if(!file)throw Error("Choose a GX or G-code file first");if(file.size>100*1024*1024)throw Error("Maximum file size is 100 MB");return file};
  const fileCall=(route,file)=>P.api(route+"?name="+encodeURIComponent(file.name),{method:"POST",headers:{"Content-Type":"application/octet-stream"},body:file});
- const download=(blob,name)=>{const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
  $("ad4-inspect-job").onclick=()=>run("Inspecting file",async()=>{$("ad4-inspect-result").textContent=JSON.stringify(await fileCall("/tools/inspect",chosen()),null,2)});
- $("ad4-convert-job").onclick=()=>run("Converting GX",async()=>{const file=chosen();download(await fileCall("/tools/convert",file),file.name.replace(/\.[^.]+$/,"")+".gx")});
+ $("ad4-convert-job").onclick=()=>run("Converting GX",()=>P.downloadGx(chosen()));
  $("ad4-export-slice-gx").onclick=()=>run("Exporting sliced GX",P.downloadSliceGx);
  async function sendFile(start){
   try{
@@ -84,7 +83,7 @@
    const report=await fileCall("/tools/inspect",file);$("ad4-inspect-result").textContent=JSON.stringify(report,null,2);
    const tags=P.gxTags();
    const selected=await P.confirmPrint({filename:file.name,bytes:file.size,start,
-    slicedNozzle:report.metadata?.nozzle_diameter??null});
+    slicedNozzle:report.metadata?.nozzle_diameter,material:report.metadata?.material??report.metadata?.filament_type??null});
    if(!selected)return;
    await run(start?"Sending file and printing":"Sending file",()=>P.api("/upload?"+new URLSearchParams({
     name:file.name,gx_tags:tags,start:String(start),timelapse:String(selected.timelapse),

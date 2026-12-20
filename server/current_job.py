@@ -180,7 +180,6 @@ def known_layer_heights(bridge):
 
 def stored_source(handler, remote, bridge):
     """View a retained local source; never imply M662 downloaded a printer GX."""
-    from ffadv4manager.core.job_file import executable_gcode
     from server.manager_tools import reply_bytes
 
     if not remote or remote not in bridge.listed_files():
@@ -199,7 +198,13 @@ def stored_source(handler, remote, bridge):
     if hashlib.sha256(payload).hexdigest() != digest:
         raise ValueError('Retained source failed checksum verification')
     text = executable_gcode(payload, source['name'])
-    text.decode('utf-8')  # Never silently corrupt binary G-code in the viewer.
+    if not text.isascii():
+        try:
+            text.decode('utf-8')
+        except UnicodeDecodeError:
+            if Path(source['name']).suffix.lower() != '.gx':
+                raise
+            text = text.decode('latin-1').encode('utf-8')
     return reply_bytes(handler, text, 'text/plain; charset=utf-8')
 
 

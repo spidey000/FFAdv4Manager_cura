@@ -8,7 +8,8 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from .gcode_to_gx import GCODE_OFFSET, GCODE_SUFFIXES, validate_gx
+from .gcode_to_gx import GCODE_SUFFIXES
+from .job_file import GX_LAYOUT_PREFIX_SIZE, gx_gcode_offset
 
 _METADATA_PATTERNS = (
     ("slicer", re.compile(r"^generated\s+by\s+(.+?)\s*$", re.IGNORECASE)),
@@ -55,11 +56,12 @@ def inspect_file(path: str | os.PathLike[str]) -> FileInspection:
     if suffix == ".gx":
         file_format = "gx"
         try:
-            validate_gx(file_path)
+            with file_path.open("rb") as stream:
+                offset = gx_gcode_offset(stream.read(GX_LAYOUT_PREFIX_SIZE), size)
         except ValueError:
             metadata = {}
         else:
-            metadata = _read_gcode_metadata(file_path, offset=GCODE_OFFSET, encoding="latin-1")
+            metadata = _read_gcode_metadata(file_path, offset=offset, encoding="latin-1")
     elif suffix in GCODE_SUFFIXES:
         file_format = "gcode"
         metadata = _read_gcode_metadata(file_path)

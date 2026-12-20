@@ -205,6 +205,37 @@ def test_retained_file_view_is_read_only_scoped_and_checksum_verified(setup_job,
     assert handler.json.call_args.args[0] == 409
 
 
+def test_retained_gx_uses_declared_offset_and_preserves_nozzle_and_latin1(setup_job, monkeypatch, tmp_path):
+    import struct
+
+    from ffadv4manager.core.gcode_to_gx import GCODE_OFFSET, convert_gcode_to_gx
+    from ffadv4manager.core.inspect_file import inspect_file
+    from ffadv4manager.core.upload_naming import gx_remote_filename
+
+    text = "; nozzle_diameter = 0.4\n; ad4_process_preset = Café\nG1 X5\n"
+    source = tmp_path / 'test.gcode'
+    source.write_text(text, encoding='utf-8')
+    gx = convert_gcode_to_gx(source, tmp_path / 'test.gx')
+    payload = bytearray(gx.read_bytes())
+    payload[GCODE_OFFSET:GCODE_OFFSET] = b'\0' * 24
+    struct.pack_into("<II", payload, 20, GCODE_OFFSET + 24, GCODE_OFFSET + 24)
+    struct.pack_into("<I", payload, 60, GCODE_OFFSET + 24 - 58)
+    gx.write_bytes(payload)
+
+    monkeypatch.setattr(bridge, 'FILE_METADATA_PATH', tmp_path / 'metadata.json')
+    monkeypatch.setattr(bridge, 'listed_files', lambda force=False: ['/data/test.gx'])
+    scope, _ = jobs.connection(bridge)
+    jobs.remember(bridge, scope, '/data/test.gx', bytes(payload), 'test.gx')
+    bridge.save_upload_metadata('test.gx', bridge.inspect_upload_metadata(gx))
+    assert bridge.printer_file_details()[0]['nozzle_diameter'] == 0.4
+    assert inspect_file(gx).metadata['process_preset'] == 'Café'
+    assert gx_remote_filename(gx, 'test.gx', tags=('model', 'nozzle', 'preset')) == 'test_nozzle-0.4mm_Cafe.gx'
+    handler = Mock()
+    handler.wfile = io.BytesIO()
+    jobs.stored_source(handler, '/data/test.gx', bridge)
+    assert handler.wfile.getvalue() == text.encode('utf-8')
+
+
 def test_file_details_with_multiple_stored_files_keeps_retained_index(setup_job, monkeypatch):
     monkeypatch.setattr(bridge, 'listed_files',
                         lambda force=False: ['/data/test.gx', '/data/unknown.gx', '/data/second.gx'])

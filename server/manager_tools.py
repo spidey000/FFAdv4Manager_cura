@@ -25,7 +25,7 @@ GX_NAME_SAMPLE = """;TIME:1341
 ; wall_line_count = 2
 ; infill_sparse_density = 20
 ; support_enable = false
-; ad4_process_preset = Default
+; ad4_process_preset = Conservative · 0.20 mm
 """
 MONITOR = None
 WAITER = None

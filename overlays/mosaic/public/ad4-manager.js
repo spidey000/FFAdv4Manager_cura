@@ -11,20 +11,25 @@ const gxTags=()=>el("ad4-job-files")?.dataset.tags||"time,filament,model";
 const nozzleFromGcode=gcode=>gcode.slice(0,65536).match(/^;\s*nozzle_diameter\s*=\s*(\d+(?:\.\d+)?)\s*$/im)?.[1]??null;
 function slicedFile(){
  const gcode=globalThis.app?.gui?.slicer?.exported_gcode;
- if(!gcode||el("slice-export-container")?.dataset.active!=="true")
-  throw Error("Slice the current model on the server first");
+ if(!gcode)throw Error("Slice a model on the server first");
+ if(el("slice-export-container")?.dataset.active!=="true")
+  throw Error("G-code is stale: re-slice with current settings first");
  const model=globalThis.app?.gui?.file?.stl_file_name||"model.stl";
  const stem=model.split(/[\\/]/).pop().replace(/\.[^.]+$/,"")
-  .normalize("NFKD").replace(/\p{M}/gu,"").replace(/[^A-Za-z0-9_. -]/g,"_").slice(0,85);
+  .normalize("NFKD").replace(/\p{M}/gu,"").replace(/[^A-Za-z0-9_. -]/g,"_")
+  .replace(/^[^A-Za-z0-9]+/,"").slice(0,85);
  return {gcode,name:(stem||"model")+".gcode"};
 }
 async function downloadSliceGx(){
  const {gcode,name}=slicedFile();
+ return downloadGx(new Blob([gcode]),name);
+}
+async function downloadGx(source,name=source.name){
  const query=new URLSearchParams({name,gx_tags:gxTags()});
  const file=await globalThis.AD4Requests.request(root+"/tools/convert?"+query,{
   method:"POST",attachment:true,redirect:"manual",signal:AbortSignal.timeout(120000),
   headers:{"Content-Type":"application/octet-stream","X-Requested-With":"XMLHttpRequest"},
-  body:new Blob([gcode])
+  body:source
  });
  const url=URL.createObjectURL(file),link=document.createElement("a");
  link.href=url;link.download=file.name;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
@@ -206,7 +211,8 @@ async function printStored(file,expectedSession=null,slicedNozzle=null){
   if(expectedSession&&JSON.stringify(await api("/session"))!==expectedSession)
    return say("Printer selection changed; reopen the stored file",true);
   const selection=await confirmPrint({filename:file.name,time:file.estimated_seconds!=null?"≈"+duration(file.estimated_seconds):null,
-   nozzle:file.hotend,bed:file.bed,remoteFile:file.path,start:true,slicedNozzle,
+   nozzle:file.hotend,bed:file.bed,remoteFile:file.path,start:true,
+   slicedNozzle:slicedNozzle??file.nozzle_diameter,material:null,
    remoteWarning:true});
   if(selection&&expectedSession&&JSON.stringify(await api("/session"))!==expectedSession)
    return say("Printer selection changed during confirmation; nothing was sent",true);
@@ -447,12 +453,14 @@ async function confirmPrint({
  detail("Material",material);
  detail("Nozzle temperature",nozzle==null?null:nozzle+" °C");
  const installedNozzle=Number(el("ad4-installed-nozzle")?.value);
- detail("Nozzle diameter · sliced",slicedNozzle==null?null:slicedNozzle+" mm");
+ const diameter=Number(slicedNozzle);
+ const knownDiameter=Number.isFinite(diameter)&&diameter>0;
+ detail("Nozzle diameter · sliced",knownDiameter?diameter+" mm":null);
  detail("Nozzle diameter · declared",installedNozzle>0?installedNozzle+" mm":null);
  const nozzleNote=document.createElement("p");nozzleNote.className="ad4-preflight-warning";
- if(slicedNozzle!=null&&installedNozzle>0&&Number(slicedNozzle)!==installedNozzle)
-  nozzleNote.textContent=`Nozzle mismatch: sliced for ${slicedNozzle} mm; App says the installed nozzle is ${installedNozzle} mm. Verify the physical nozzle before printing.`;
- else if(slicedNozzle!=null&&!(installedNozzle>0))
+ if(knownDiameter&&installedNozzle>0&&diameter!==installedNozzle)
+  nozzleNote.textContent=`Nozzle mismatch: sliced for ${diameter} mm; App says the installed nozzle is ${installedNozzle} mm. Verify the physical nozzle before printing.`;
+ else if(knownDiameter&&!(installedNozzle>0))
   nozzleNote.textContent="Installed nozzle not reported. Check it on the printer or record it in App → Job files.";
  nozzleNote.hidden=!nozzleNote.textContent;
  detail("Bed temperature",bed==null?null:bed+" °C");
@@ -622,7 +630,7 @@ async function upload(start){
 el("ad4-upload").addEventListener("click",()=>upload(false));
 el("ad4-send-print").addEventListener("click",()=>upload(true));
 globalThis.AD4Printer={upload,refresh,loadVisibleData,api,post,task,confirmPrint,printStored,say,closeVideo,
- downloadSliceGx,previewGxName,gxTags,nozzleFromGcode,
+ downloadSliceGx,downloadGx,previewGxName,gxTags,nozzleFromGcode,
  get busy(){return busy},get status(){return lastPrinterState},
  setFileSearch:()=>{page=0;renderFiles()}};
 // One status reader when the manager is closed. The manager's own poller owns

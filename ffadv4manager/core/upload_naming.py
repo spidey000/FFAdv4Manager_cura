@@ -1,14 +1,16 @@
 """Printer-safe GX filenames from an ordered list of job metadata tags."""
 from __future__ import annotations
 
+import os
 import re
 import struct
 import unicodedata
 from pathlib import Path
 
-from .gcode_to_gx import GCODE_OFFSET, GX_MAGIC, HEADER_SIZE
 from .gx_converter.metadata import PrintMetadata, extract_metadata
+from .gx_converter.printers.registry import get_profile
 from .inspect_file import gcode_comment_metadata
+from .job_file import GX_LAYOUT_PREFIX_SIZE, GX_MAGIC, gx_gcode_offset
 
 DEFAULT_GX_TAGS = ("time", "filament", "model")
 GX_TAGS = frozenset((*DEFAULT_GX_TAGS, "material", "layer", "nozzle", "speed",
@@ -28,6 +30,12 @@ def parse_gx_tags(value: str) -> tuple[str, ...]:
 def _token(value: str) -> str:
     ascii_name = unicodedata.normalize("NFKD", value).encode("ascii", "ignore").decode("ascii")
     return re.sub(r"[^A-Za-z0-9._-]+", "_", ascii_name).strip("._-")
+
+
+def existing_gx_filename(source: str) -> str:
+    """Preserve the selected basename of a ready-to-print GX, within printer limits."""
+    stem = _token(Path(source).stem)[:96].rstrip("._-") or "unnamed"
+    return stem + ".gx"
 
 
 def _filename(source: str, tags: tuple[str, ...], metadata: PrintMetadata, comments: dict) -> str:
@@ -61,21 +69,22 @@ def _filename(source: str, tags: tuple[str, ...], metadata: PrintMetadata, comme
 
 
 def preview_gx_filename(source: str, tags: tuple[str, ...], gcode_header: str) -> str:
-    return _filename(source, tags, extract_metadata(gcode_header.splitlines()),
-                     gcode_comment_metadata(gcode_header.encode("latin-1", "replace").decode("latin-1")))
+    metadata = extract_metadata(gcode_header.splitlines(), profile=get_profile("adventurer4"))
+    comments = gcode_comment_metadata(gcode_header.encode("latin-1", "replace").decode("latin-1"))
+    return _filename(source, tags, metadata, comments)
 
 
 def gx_remote_filename(gx_path: str | Path, source_filename: str,
                        *, tags: tuple[str, ...] = DEFAULT_GX_TAGS) -> str:
     with Path(gx_path).open("rb") as stream:
-        header = stream.read(HEADER_SIZE)
-        if len(header) != HEADER_SIZE or not header.startswith(GX_MAGIC):
+        header = stream.read(GX_LAYOUT_PREFIX_SIZE)
+        if len(header) != GX_LAYOUT_PREFIX_SIZE or not header.startswith(GX_MAGIC):
             raise ValueError("Cannot name a non-GX upload from GX metadata")
         seconds, right_mm, left_mm = struct.unpack_from("<iii", header, 28)
         layer, _, walls, speed = struct.unpack_from("<4h", header, 42)
         comments = {}
-        if _COMMENT_TAGS.intersection(tags) and struct.unpack_from("<2i", header, 20) == (GCODE_OFFSET,) * 2:
-            stream.seek(GCODE_OFFSET)
+        if _COMMENT_TAGS.intersection(tags):
+            stream.seek(gx_gcode_offset(header, os.fstat(stream.fileno()).st_size))
             comments = gcode_comment_metadata(stream.read(GX_NAME_HEADER_LIMIT).decode("latin-1"))
     metadata = PrintMetadata(print_time=seconds, filament_right_mm=right_mm, filament_left_mm=left_mm,
                              layer_height_um=layer, perimeter_shells=walls, print_speed=speed)

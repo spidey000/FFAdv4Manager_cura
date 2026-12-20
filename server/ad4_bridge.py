@@ -336,7 +336,7 @@ def estimated_layer_height(payload):
     """Read explicit layer-height metadata; use a documented default otherwise."""
     if not isinstance(payload, (bytes, bytearray)):
         return 0.2
-    match = re.search(rb'(?im)^;\s*layer_height\s*[:=]\s*(0\.\d{1,3})\s*$',
+    match = re.search(rb'(?im)^;\s*layer[ _]height\s*[:=]\s*(0\.\d{1,3})\s*$',
                       payload[:1024 * 1024])
     if match:
         value = float(match.group(1))
@@ -426,7 +426,8 @@ def inspect_upload_metadata(file):
     with file.open('rb') as handle:
         prefix = handle.read(1024 * 1024)
     metadata = {'estimated_seconds': None, 'hotend': None, 'bed': None,
-                'remote_size_bytes': None}
+                'remote_size_bytes': None, 'nozzle_diameter': None}
+    offset = 0
     if prefix.startswith(b'xgcode 1.0\n\0') and len(prefix) >= 58:
         metadata['remote_size_bytes'] = file.stat().st_size
         seconds = struct.unpack_from('<i', prefix, 28)[0]
@@ -437,8 +438,13 @@ def inspect_upload_metadata(file):
             metadata['hotend'] = gx_values[5]
         if 0 < gx_values[4] <= 150:
             metadata['bed'] = gx_values[4]
-        return metadata
-    if b'\0' in prefix:
+        from ffadv4manager.core.job_file import gx_gcode_offset
+        offset = gx_gcode_offset(prefix, metadata['remote_size_bytes'])
+    nozzle = re.search(rb'(?im)^;\s*nozzle_diameter\s*=\s*(\d{1,2}(?:\.\d{1,4})?)\s*$',
+                       prefix[offset:offset + 65536])
+    if nozzle:
+        metadata['nozzle_diameter'] = float(nozzle[1])
+    if offset or b'\0' in prefix:
         return metadata
     body = prefix.decode('utf-8', errors='replace')
     for line in body.splitlines():
@@ -521,6 +527,7 @@ def printer_file_details(force=False):
         result.append({'path': name, 'name': basename,
                        'estimated_seconds': fields.get('estimated_seconds'),
                        'hotend': fields.get('hotend'), 'bed': fields.get('bed'),
+                       'nozzle_diameter': fields.get('nozzle_diameter') if has_retained_source else None,
                        'uploaded_at': fields.get('uploaded_at'),
                        'viewable': viewable, 'view_reason': reason,
                        'source_downloaded': viewable and source.get('remote_verified') is True})
