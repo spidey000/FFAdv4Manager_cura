@@ -11,7 +11,7 @@ const root = document.body;
  * The build system replaces REVISION_UI with the exact frontend checkout hash.
  * Neither a GitHub Pages preview nor a failed API request may invent a backend version.
  */
-const VERSION_UI = "0.4.0";
+const VERSION_UI = "0.5.0";
 const REVISION_UI = "__AD4_FRONTEND_REV__";
 const validRevision = value => /^[0-9a-f]{7,40}$/i.test(value || "");
 const versionStamp = document.createElement("div");
@@ -27,7 +27,7 @@ apiStamp.textContent = staticPreview ? "API —" : "API …";
 apiStamp.title = staticPreview ? "No backend on GitHub Pages" : "Checking backend version";
 versionStamp.append(uiStamp, apiStamp);
 document.getElementById("viewer")?.append(versionStamp);
-let versionChecking=false,versionCheckedAt=0;
+let versionChecking=false,versionCheckedAt=0,syncAppSystemStatus=()=>{};
 async function refreshBackendVersion() {
   if (staticPreview||document.hidden||versionChecking||Date.now()-versionCheckedAt<60000) return;
   versionChecking=true;versionCheckedAt=Date.now();
@@ -51,6 +51,7 @@ async function refreshBackendVersion() {
     apiStamp.title = "Backend disconnected or version endpoint unavailable";
   } finally {
     clearTimeout(timeout);versionChecking=false;
+    syncAppSystemStatus?.();
   }
 }
 if (!staticPreview) {
@@ -450,6 +451,10 @@ function activate(name){
  if(name==="app"){
   loadRecoveredSlice();
   refreshGxName();
+  updatePresetCounts();
+  updateCostSummary();
+  syncAppSystemStatus();
+  refreshAppEngineStatus();
  }else gxNameRequest?.abort();
  if(pose)requestAnimationFrame(()=>{
    cam.position.copy(pose.position);
@@ -1362,69 +1367,190 @@ handle?.addEventListener("pointerup",e=>{
  dispatchEvent(new Event("resize"));requestAnimationFrame(initRulers);
 });
 const AD4_RATED_WATTS=320,PRINT_COST_KEY="ad4-print-costs";
+const appIcon=name=>'<span class="ad4-app-icon" aria-hidden="true">'+svg(name)+'</span>';
 const app=make("section","ad4-v3-app");app.id="ad4-v3-app";
-app.innerHTML='<h2>App settings</h2><p>AD4 Studio · FlashForge Adventurer 4</p>'+
-'<details class="ad4-v3-app-card ad4-app-disclosure" id="ad4-saved-library">'+
-'<summary><strong>Saved jobs</strong><span id="ad4-saved-count" role="status">—</span></summary>'+
-'<div class="ad4-saved-content"><small>On this device · up to 7 days · up to 20 jobs / 250 MB</small>'+
-'<label class="ad4-saved-search">Find a job<input id="ad4-saved-search" type="search" placeholder="Model or G-code name" autocomplete="off"></label>'+
-'<div id="ad4-saved-list" class="ad4-saved-list" aria-live="polite"></div></div></details>'+
-'<div class="ad4-v3-app-card"><strong>Slicing engine</strong><span>CuraEngine · authenticated Linux server</span><small>The public demo cannot slice or control a printer.</small></div>'+
-'<section class="ad4-v3-app-card" id="ad4-job-files" aria-labelledby="ad4-job-files-title"><strong id="ad4-job-files-title">GX job files</strong>'+
-'<p>Build the filename by adding, removing or reordering tags. This is used for GX downloads and printer uploads.</p>'+
-'<ol id="ad4-gx-tags" aria-label="GX filename tag order"></ol>'+
-'<div class="ad4-gx-tag-tools"><label>Add tag<select id="ad4-gx-tag-choice"></select></label>'+
-'<button id="ad4-gx-tag-add" type="button">Add</button><button id="ad4-gx-tag-reset" type="button">Reset order</button></div>'+
-'<div class="ad4-gx-preview"><small id="ad4-gx-preview-source">Filename preview</small>'+
-'<output id="ad4-gx-preview" aria-labelledby="ad4-gx-preview-source"></output></div>'+
-'<label>Installed nozzle<select id="ad4-installed-nozzle"><option value="">Not set</option><option value="0.3">0.3 mm</option><option value="0.4">0.4 mm</option><option value="0.6">0.6 mm</option></select></label>'+
-'<small>The installed nozzle is a manual comparison for uploads; it does not change the 0.4 mm slicer profile.</small></section>'+
-'<div class="ad4-v3-app-card"><strong>Custom presets</strong><span>Your browser-local process and material presets</span><div class="ad4-v3-app-actions"><button id="ad4-v3-export-profiles">'+svg("upload")+' Export presets</button><button id="ad4-v3-import-profiles">'+svg("file")+' Import presets</button></div><input id="ad4-v3-profile-file" type="file" accept=".json,application/json" hidden></div>'+
-'<details class="ad4-v3-app-card ad4-app-disclosure" id="ad4-print-costs">'+
-'<summary><strong>Print costs</strong></summary>'+
-'<form id="ad4-print-cost-form" class="ad4-cost-form">'+
-'<p>Set prices in the same currency. Leave a price blank if you don’t know it yet.</p>'+
-'<div class="ad4-cost-fields">'+
-'<label>Currency code<input name="currency" value="EUR" maxlength="3" pattern="[A-Za-z]{3}" required></label>'+
-'<label>Spool price<input name="spoolPrice" type="number" min="0" step="any" inputmode="decimal"></label>'+
-'<label>Net spool weight (g)<input name="spoolGrams" type="number" min="1" step="any" inputmode="decimal" value="1000" required></label>'+
-'<label>Electricity price per kWh<input name="energyRate" type="number" min="0" step="any" inputmode="decimal"></label>'+
-'<label>Power used for estimate (W)<input name="watts" type="number" min="1" step="any" inputmode="decimal" value="'+AD4_RATED_WATTS+'" required></label></div>'+
-'<small>The <a href="https://en.fss.flashforge.com/10000/software/635e457a8071d9ccc1c37d1371145d02.pdf#page=6" target="_blank" rel="noopener noreferrer">Flashforge manual</a> lists a '+AD4_RATED_WATTS+' W power supply, not measured print consumption. Enter a measured average from a power meter if available.</small>'+
-'<div class="ad4-cost-actions"><button type="submit">Save print costs</button><span id="ad4-cost-status" role="status"></span></div></form></details>'+
-'<details class="ad4-v3-app-card ad4-app-disclosure" id="ad4-observability">'+
-'<summary><span><strong>Server activity</strong><small>Logs, errors and printer transactions</small></span></summary>'+
-'<div class="ad4-obs-content">'+
-'<div class="ad4-obs-toolbar"><label>Period<select id="ad4-obs-hours"><option value="1">1 hour</option><option value="24" selected>24 hours</option><option value="168">7 days</option><option value="720">30 days</option></select></label>'+
-'<button type="button" id="ad4-obs-refresh">Refresh</button></div>'+
-'<div class="ad4-obs-feedback"><p id="ad4-obs-status" role="status"></p><button type="button" id="ad4-obs-sign-in" hidden>Reload to sign in</button></div>'+
-'<div class="ad4-obs-content" id="ad4-obs-data" hidden>'+
-'<section class="ad4-obs-section" aria-labelledby="ad4-obs-overview-title"><h3 id="ad4-obs-overview-title">Server overview</h3>'+
-'<div id="ad4-obs-metrics" class="ad4-obs-metrics"></div>'+
-'<figure class="ad4-obs-trend"><figcaption>Events over time <small>Log entries per interval</small></figcaption>'+
-'<div id="ad4-obs-chart" class="ad4-obs-chart" role="img"></div></figure></section>'+
-'<section class="ad4-obs-section" aria-labelledby="ad4-obs-events-title"><div class="ad4-obs-list-head"><h3 id="ad4-obs-events-title">Event log</h3>'+
-'<button type="button" id="ad4-obs-export">Export page</button></div>'+
-'<p>Each row is one server log entry. Open a row for details. Related requests share a trace ID.</p>'+
-'<div class="ad4-obs-filters"><label>Severity<select id="ad4-obs-level"><option value="">All</option><option value="error">Errors</option><option value="warning">Warnings</option><option value="info">Info</option></select></label>'+
-'<label>Event<input id="ad4-obs-event" placeholder="slice, upload, command…" maxlength="120"></label>'+
-'<label>Trace ID<input id="ad4-obs-trace" placeholder="Filter one operation" maxlength="120"></label>'+
-'<label>Search<input id="ad4-obs-query" type="search" placeholder="Filename, response, error…" maxlength="120"></label></div>'+
-'<p id="ad4-obs-count"></p><div id="ad4-obs-events" class="ad4-obs-events"></div>'+
-'<div class="ad4-obs-pages"><button type="button" id="ad4-obs-prev">Previous</button><span id="ad4-obs-page"></span><button type="button" id="ad4-obs-next">Next</button></div>'+
-'</section></div></div></details>'+
-'<div class="ad4-v3-app-card"><strong>Project</strong><a href="https://github.com/spidey000/FFAdv4Manager_cura" target="_blank" rel="noopener noreferrer">FFAdv4Manager_cura on GitHub</a></div>';
+app.innerHTML=
+'<div class="ad4-app-shell">'+
+ '<header class="ad4-app-header">'+
+  '<div class="ad4-app-ident">'+
+   '<span class="ad4-app-logo" aria-hidden="true">'+svg("gear")+'</span>'+
+   '<div class="ad4-app-heading"><h2>App settings</h2><p>AD4 Studio · FlashForge Adventurer 4</p></div>'+
+  '</div>'+
+  '<div class="ad4-app-badges" aria-label="Application status">'+
+   '<span class="ad4-app-badge" id="ad4-app-ui-badge">UI v'+VERSION_UI+'</span>'+
+   '<span class="ad4-app-badge" id="ad4-app-mode-chip">'+(staticPreview?"Public demo":"Checking server…")+'</span>'+
+  '</div>'+
+ '</header>'+
+
+ '<section class="ad4-app-group" aria-labelledby="ad4-app-group-workspace-title">'+
+  '<h3 class="ad4-app-group-title" id="ad4-app-group-workspace-title">Workspace &amp; files</h3>'+
+  '<div class="ad4-app-grid">'+
+
+   '<details class="ad4-v3-app-card ad4-app-disclosure ad4-app-span-2" id="ad4-saved-library">'+
+    '<summary><span class="ad4-app-summary-lead">'+appIcon("save")+
+     '<span class="ad4-app-summary-copy"><strong>Saved jobs</strong><small>Stored on this device · up to 7 days · 20 jobs / 250 MB</small></span></span>'+
+     '<span id="ad4-saved-count" class="ad4-app-pill" role="status">—</span></summary>'+
+    '<div class="ad4-saved-content">'+
+     '<label class="ad4-saved-search" for="ad4-saved-search"><span>Find a job</span>'+
+      '<input id="ad4-saved-search" type="search" placeholder="Search model or G-code name…" autocomplete="off"></label>'+
+     '<div id="ad4-saved-list" class="ad4-saved-list" aria-live="polite"></div>'+
+    '</div>'+
+   '</details>'+
+
+   '<section class="ad4-v3-app-card ad4-app-presets-card" id="ad4-app-presets" aria-labelledby="ad4-app-presets-title">'+
+    '<div class="ad4-app-card-head">'+appIcon("sliders")+
+     '<div class="ad4-app-card-copy"><strong id="ad4-app-presets-title">Custom presets</strong>'+
+      '<small id="ad4-app-preset-counts">Local process and material profiles</small></div></div>'+
+    '<div class="ad4-v3-app-actions">'+
+     '<button type="button" id="ad4-v3-export-profiles">'+svg("download")+'<span>Export presets</span></button>'+
+     '<button type="button" id="ad4-v3-import-profiles">'+svg("upload")+'<span>Import presets</span></button>'+
+    '</div>'+
+    '<small class="ad4-app-hint">Importing a JSON backup replaces your browser-local presets after confirmation.</small>'+
+    '<input id="ad4-v3-profile-file" type="file" accept=".json,application/json" hidden>'+
+   '</section>'+
+
+   '<section class="ad4-v3-app-card ad4-app-files-card ad4-app-span-2" id="ad4-job-files" aria-labelledby="ad4-job-files-title">'+
+    '<div class="ad4-app-card-head">'+appIcon("file")+
+     '<div class="ad4-app-card-copy"><strong id="ad4-job-files-title">GX job files</strong>'+
+      '<small>Filename pattern for downloads and uploads, plus installed nozzle check</small></div></div>'+
+
+    '<div class="ad4-app-subblock ad4-nozzle-row">'+
+     '<div class="ad4-nozzle-copy"><label for="ad4-installed-nozzle">Installed nozzle</label>'+
+      '<small>Manual comparison for uploads; does not change the 0.4 mm slicer profile.</small></div>'+
+     '<div class="ad4-nozzle-control"><span class="ad4-app-pill" id="ad4-nozzle-badge">Not set</span>'+
+      '<select id="ad4-installed-nozzle"><option value="">Not set</option><option value="0.3">0.3 mm</option><option value="0.4">0.4 mm</option><option value="0.6">0.6 mm</option></select></div>'+
+    '</div>'+
+
+    '<div class="ad4-app-subblock">'+
+     '<div class="ad4-app-subhead"><span>Filename tags</span>'+
+      '<button id="ad4-gx-tag-reset" class="ad4-app-ghost-btn" type="button">'+svg("back")+'<span>Reset order</span></button></div>'+
+     '<p class="ad4-app-hint">Drag to reorder or use the arrows to arrange the tags used in exported GX filenames.</p>'+
+     '<ol id="ad4-gx-tags" aria-label="GX filename tag order"></ol>'+
+     '<div class="ad4-gx-tag-tools">'+
+      '<label for="ad4-gx-tag-choice"><span>Add tag</span><select id="ad4-gx-tag-choice"></select></label>'+
+      '<button id="ad4-gx-tag-add" class="ad4-app-secondary-btn" type="button">'+svg("plus")+'<span>Add</span></button>'+
+     '</div>'+
+     '<div class="ad4-gx-preview">'+
+      '<div class="ad4-gx-preview-head"><small id="ad4-gx-preview-source">Filename preview</small>'+
+       '<button id="ad4-gx-copy" class="ad4-app-ghost-btn" type="button" aria-label="Copy filename preview"><span>Copy</span></button></div>'+
+      '<output id="ad4-gx-preview" aria-labelledby="ad4-gx-preview-source"></output>'+
+     '</div>'+
+    '</div>'+
+   '</section>'+
+  '</div>'+
+ '</section>'+
+
+ '<section class="ad4-app-group" id="ad4-app-group-estimates" aria-labelledby="ad4-app-group-estimates-title">'+
+  '<h3 class="ad4-app-group-title" id="ad4-app-group-estimates-title">Estimates</h3>'+
+  '<details class="ad4-v3-app-card ad4-app-disclosure" id="ad4-print-costs">'+
+   '<summary><span class="ad4-app-summary-lead">'+appIcon("filament")+
+    '<span class="ad4-app-summary-copy"><strong>Print costs</strong><small>Estimate filament and electricity cost in Print info</small></span></span>'+
+    '<span id="ad4-cost-summary" class="ad4-app-pill">Not set</span></summary>'+
+   '<form id="ad4-print-cost-form" class="ad4-cost-form">'+
+    '<p class="ad4-app-hint">Set prices in the same currency. Leave a price blank if you don’t know it yet.</p>'+
+    '<div class="ad4-cost-live-rates" aria-live="polite">'+
+     '<div><span>Filament rate</span><strong id="ad4-cost-rate-gram">—</strong></div>'+
+     '<div><span>Power rate</span><strong id="ad4-cost-rate-hour">—</strong></div>'+
+    '</div>'+
+    '<fieldset class="ad4-cost-fieldset"><legend>Filament</legend>'+
+     '<div class="ad4-cost-fields ad4-cost-fields-3">'+
+      '<label><span>Currency code</span><input name="currency" value="EUR" maxlength="3" pattern="[A-Za-z]{3}" required></label>'+
+      '<label><span>Spool price</span><input name="spoolPrice" type="number" min="0" step="any" inputmode="decimal" placeholder="0.00"></label>'+
+      '<label><span>Net spool weight (g)</span><input name="spoolGrams" type="number" min="1" step="any" inputmode="decimal" value="1000" required></label>'+
+     '</div>'+
+    '</fieldset>'+
+    '<fieldset class="ad4-cost-fieldset"><legend>Electricity</legend>'+
+     '<div class="ad4-cost-fields">'+
+      '<label><span>Electricity price per kWh</span><input name="energyRate" type="number" min="0" step="any" inputmode="decimal" placeholder="0.00"></label>'+
+      '<label><span>Power used for estimate (W)</span><input name="watts" type="number" min="1" step="any" inputmode="decimal" value="'+AD4_RATED_WATTS+'" required></label>'+
+     '</div>'+
+     '<small class="ad4-app-hint">The <a href="https://en.fss.flashforge.com/10000/software/635e457a8071d9ccc1c37d1371145d02.pdf#page=6" target="_blank" rel="noopener noreferrer">Flashforge manual</a> lists a '+AD4_RATED_WATTS+' W power supply, not measured print consumption. Enter a measured average from a power meter if available.</small>'+
+    '</fieldset>'+
+    '<div class="ad4-cost-actions">'+
+     '<button type="submit" class="ad4-app-primary-btn">Save print costs</button>'+
+     '<button type="button" id="ad4-cost-reset" class="ad4-app-ghost-btn">Reset defaults</button>'+
+     '<span id="ad4-cost-status" role="status"></span>'+
+    '</div>'+
+   '</form>'+
+  '</details>'+
+ '</section>'+
+
+ '<section class="ad4-app-group" aria-labelledby="ad4-app-group-system-title">'+
+  '<h3 class="ad4-app-group-title" id="ad4-app-group-system-title">Diagnostics &amp; system</h3>'+
+
+  '<details class="ad4-v3-app-card ad4-app-disclosure" id="ad4-observability">'+
+   '<summary><span class="ad4-app-summary-lead">'+appIcon("layers")+
+    '<span class="ad4-app-summary-copy"><strong>Server activity</strong><small>Logs, errors and printer transactions</small></span></span></summary>'+
+   '<div class="ad4-obs-content">'+
+    '<div class="ad4-obs-toolbar">'+
+     '<label><span>Period</span><select id="ad4-obs-hours"><option value="1">1 hour</option><option value="24" selected>24 hours</option><option value="168">7 days</option><option value="720">30 days</option></select></label>'+
+     '<button type="button" id="ad4-obs-refresh" class="ad4-app-secondary-btn">'+svg("refresh")+'<span>Refresh</span></button>'+
+    '</div>'+
+    '<div class="ad4-obs-feedback"><p id="ad4-obs-status" role="status"></p><button type="button" id="ad4-obs-sign-in" class="ad4-app-primary-btn" hidden>Reload to sign in</button></div>'+
+    '<div class="ad4-obs-content" id="ad4-obs-data" hidden>'+
+     '<section class="ad4-obs-section" aria-labelledby="ad4-obs-overview-title">'+
+      '<h3 id="ad4-obs-overview-title">Server overview</h3>'+
+      '<div id="ad4-obs-metrics" class="ad4-obs-metrics"></div>'+
+      '<figure class="ad4-obs-trend"><figcaption>Events over time <small>Log entries per interval</small></figcaption>'+
+       '<div id="ad4-obs-chart" class="ad4-obs-chart" role="img"></div></figure>'+
+     '</section>'+
+     '<section class="ad4-obs-section" aria-labelledby="ad4-obs-events-title">'+
+      '<div class="ad4-obs-list-head"><h3 id="ad4-obs-events-title">Event log</h3>'+
+       '<div class="ad4-obs-list-actions">'+
+        '<button type="button" id="ad4-obs-clear" class="ad4-app-ghost-btn" hidden>Clear filters</button>'+
+        '<button type="button" id="ad4-obs-export" class="ad4-app-secondary-btn">'+svg("download")+'<span>Export page</span></button>'+
+       '</div>'+
+      '</div>'+
+      '<p class="ad4-app-hint">Each row is one server log entry. Open a row for details. Related requests share a trace ID.</p>'+
+      '<div class="ad4-obs-filters">'+
+       '<label><span>Severity</span><select id="ad4-obs-level"><option value="">All</option><option value="error">Errors</option><option value="warning">Warnings</option><option value="info">Info</option></select></label>'+
+       '<label><span>Event</span><input id="ad4-obs-event" placeholder="slice, upload, command…" maxlength="120"></label>'+
+       '<label><span>Trace ID</span><input id="ad4-obs-trace" placeholder="Filter one operation" maxlength="120"></label>'+
+       '<label><span>Search</span><input id="ad4-obs-query" type="search" placeholder="Filename, response, error…" maxlength="120"></label>'+
+      '</div>'+
+      '<p id="ad4-obs-count"></p><div id="ad4-obs-events" class="ad4-obs-events"></div>'+
+      '<div class="ad4-obs-pages"><button type="button" id="ad4-obs-prev" class="ad4-app-secondary-btn">Previous</button><span id="ad4-obs-page"></span><button type="button" id="ad4-obs-next" class="ad4-app-secondary-btn">Next</button></div>'+
+     '</section>'+
+    '</div>'+
+   '</div>'+
+  '</details>'+
+
+  '<div class="ad4-app-info-grid">'+
+   '<section class="ad4-v3-app-card ad4-app-info-card" aria-labelledby="ad4-app-engine-title">'+
+    '<div class="ad4-app-card-head">'+appIcon("wrench")+
+     '<div class="ad4-app-card-copy"><strong id="ad4-app-engine-title">Slicing engine</strong>'+
+      '<span id="ad4-app-engine-state">'+(staticPreview?"Public demo · no server slicing":"CuraEngine · checking…")+'</span></div></div>'+
+    '<small class="ad4-app-hint">Slicing runs on the authenticated Linux server. The public demo cannot slice or control a printer.</small>'+
+   '</section>'+
+   '<section class="ad4-v3-app-card ad4-app-info-card" aria-labelledby="ad4-app-about-title">'+
+    '<div class="ad4-app-card-head">'+appIcon("info")+
+     '<div class="ad4-app-card-copy"><strong id="ad4-app-about-title">About AD4 Studio</strong>'+
+      '<span id="ad4-app-version-summary">UI v'+VERSION_UI+'</span></div></div>'+
+    '<a class="ad4-app-repo-link" href="https://github.com/spidey000/FFAdv4Manager_cura" target="_blank" rel="noopener noreferrer">FFAdv4Manager_cura on GitHub'+svg("chevron-right")+'</a>'+
+   '</section>'+
+  '</div>'+
+ '</section>'+
+'</div>';
 root.append(app);
+
 const jobFiles=$("ad4-job-files"),tagList=$("ad4-gx-tags"),tagChoice=$("ad4-gx-tag-choice");
 const addTag=$("ad4-gx-tag-add"),resetTags=$("ad4-gx-tag-reset"),installedNozzle=$("ad4-installed-nozzle");
+const nozzleBadge=$("ad4-nozzle-badge"),copyGxName=$("ad4-gx-copy");
 const tagLabels={time:"Print time",filament:"Filament length",model:"Model name",material:"Material",
  layer:"Layer height",nozzle:"Nozzle diameter",speed:"Print speed",walls:"Wall count",infill:"Infill",
  supports:"Supports",preset:"Process preset"};
 const defaultTags=["time","filament","model"],tagPref="ad4-gx-filename-tags";
-let filenameTags=defaultTags,gxNameRequest;
+let filenameTags=defaultTags,gxNameRequest,draggedTagIndex=null,copyGxTimer;
 jobFiles.hidden=staticPreview;
+$("ad4-app-group-estimates").hidden=staticPreview;
 function saveJobPref(key,value){
  try{localStorage.setItem(key,value)}catch{notify("Saved only for this session: browser storage is unavailable")}
+}
+function syncNozzleBadge(){
+ if(!nozzleBadge)return;
+ const val=installedNozzle.value;
+ nozzleBadge.textContent=val?val+" mm":"Not set";
+ nozzleBadge.dataset.state=val?"set":"unset";
 }
 try{
  const saved=JSON.parse(localStorage.getItem(tagPref));
@@ -1432,15 +1558,49 @@ try{
  installedNozzle.value=localStorage.getItem(installedNozzle.id)||"";
  if(installedNozzle.selectedIndex<0)installedNozzle.value="";
 }catch{}
-installedNozzle.addEventListener("change",()=>saveJobPref(installedNozzle.id,installedNozzle.value));
+syncNozzleBadge();
+installedNozzle.addEventListener("change",()=>{saveJobPref(installedNozzle.id,installedNozzle.value);syncNozzleBadge()});
 function renderGxTags(){
  jobFiles.dataset.tags=filenameTags.join(",");
  tagList.replaceChildren();
  for(const [index,tag] of filenameTags.entries()){
   const row=make("li"),content=make("div","ad4-gx-tag");
+  row.draggable=filenameTags.length>1;
+  row.dataset.index=String(index);
+  row.addEventListener("dragstart",e=>{
+   draggedTagIndex=index;
+   row.classList.add("is-dragging");
+   if(e.dataTransfer){e.dataTransfer.effectAllowed="move";e.dataTransfer.setData("text/plain",String(index))}
+  });
+  row.addEventListener("dragover",e=>{
+   if(draggedTagIndex===null||draggedTagIndex===index)return;
+   e.preventDefault();
+   if(e.dataTransfer)e.dataTransfer.dropEffect="move";
+   row.classList.add("is-drop-target");
+  });
+  row.addEventListener("dragleave",()=>row.classList.remove("is-drop-target"));
+  row.addEventListener("drop",e=>{
+   e.preventDefault();
+   row.classList.remove("is-drop-target");
+   if(draggedTagIndex===null||draggedTagIndex===index)return;
+   const next=filenameTags.slice();
+   const [moved]=next.splice(draggedTagIndex,1);
+   next.splice(index,0,moved);
+   draggedTagIndex=null;
+   changeGxTags(next);
+  });
+  row.addEventListener("dragend",()=>{
+   draggedTagIndex=null;
+   for(const item of tagList.querySelectorAll(".is-dragging,.is-drop-target"))
+    item.classList.remove("is-dragging","is-drop-target");
+  });
+  const labelWrap=make("span","ad4-gx-tag-name");
+  const idx=make("span","ad4-gx-tag-index",String(index+1));
+  idx.setAttribute("aria-hidden","true");
+  labelWrap.append(idx,make("span",null,tagLabels[tag]));
   const controls=make("span","ad4-gx-tag-actions");
   for(const [offset,label,icon] of [[-1,"Move earlier","chevron"],[1,"Move later","chevron"],[0,"Remove","x"]]){
-   const button=make("button",offset===-1?"ad4-gx-tag-up":"");
+   const button=make("button",offset===-1?"ad4-gx-tag-up":offset===0?"ad4-gx-tag-remove":"");
    button.type="button";button.innerHTML=svg(icon);
    button.setAttribute("aria-label",label+" "+tagLabels[tag]);
    button.disabled=offset===0?filenameTags.length===1:index+offset<0||index+offset>=filenameTags.length;
@@ -1456,7 +1616,7 @@ function renderGxTags(){
    });
    controls.append(button);
   }
-  content.append(make("span",null,tagLabels[tag]),controls);row.append(content);tagList.append(row);
+  content.append(labelWrap,controls);row.append(content);tagList.append(row);
  }
  const available=Object.keys(tagLabels).filter(tag=>!filenameTags.includes(tag));
  tagChoice.replaceChildren(...available.map(tag=>new Option(tagLabels[tag],tag)));
@@ -1475,13 +1635,25 @@ async function refreshGxName(){
  const hasSlice=hasModel()&&sliceReady(),output=$("ad4-gx-preview");
  $("ad4-gx-preview-source").textContent=hasSlice?"Filename preview · current slice":"Filename preview · example: 20 mm cube";
  output.textContent="Calculating…";
+ copyGxName.disabled=true;
  try{
   const result=await globalThis.AD4Printer.previewGxName(hasSlice,request.signal);
-  if(!request.signal.aborted)output.textContent=result.name;
+  if(!request.signal.aborted){output.textContent=result.name;copyGxName.disabled=!result.name}
  }catch(error){
-  if(!request.signal.aborted)output.textContent="Preview unavailable: "+error.message;
+  if(!request.signal.aborted){output.textContent="Preview unavailable: "+error.message;copyGxName.disabled=true}
  }
 }
+copyGxName.addEventListener("click",async()=>{
+ const value=$("ad4-gx-preview").textContent.trim();
+ if(!value||/^(Calculating|Preview unavailable)/.test(value))return;
+ try{
+  await navigator.clipboard.writeText(value);
+  clearTimeout(copyGxTimer);
+  copyGxName.innerHTML=svg("check")+"<span>Copied</span>";
+  globalThis.AD4Icons?.hydrate(copyGxName);
+  copyGxTimer=setTimeout(()=>{copyGxName.innerHTML="<span>Copy</span>"},1600);
+ }catch{notify("Could not copy filename to clipboard")}
+});
 addTag.addEventListener("click",()=>{
  if(!tagChoice.value)return;
  changeGxTags([...filenameTags,tagChoice.value]);
@@ -1509,6 +1681,41 @@ function readPrintCostForm(){
   watts:costFields.watts.valueAsNumber
  };
 }
+function formatCostRate(amount,currency,unit){
+ if(!Number.isFinite(amount)||amount<0)return "—";
+ const code=/^[A-Z]{3}$/.test(currency)?currency:"EUR";
+ try{
+  const fmt=new Intl.NumberFormat(undefined,{style:"currency",currency:code,minimumFractionDigits:2,maximumFractionDigits:4});
+  return fmt.format(amount)+" / "+unit;
+ }catch{
+  return amount.toFixed(3)+" "+code+" / "+unit;
+ }
+}
+function updateCostLiveRates(){
+ const prefs=readPrintCostForm();
+ const perGram=prefs.spoolPrice!==null&&Number.isFinite(prefs.spoolPrice)&&Number.isFinite(prefs.spoolGrams)&&prefs.spoolGrams>0
+  ?prefs.spoolPrice/prefs.spoolGrams:NaN;
+ const perHour=prefs.energyRate!==null&&Number.isFinite(prefs.energyRate)&&Number.isFinite(prefs.watts)&&prefs.watts>0
+  ?prefs.energyRate*prefs.watts/1000:NaN;
+ const gramEl=$("ad4-cost-rate-gram"),hourEl=$("ad4-cost-rate-hour");
+ if(gramEl)gramEl.textContent=formatCostRate(perGram,prefs.currency,"g");
+ if(hourEl)hourEl.textContent=formatCostRate(perHour,prefs.currency,"h");
+}
+function updateCostSummary(){
+ const pill=$("ad4-cost-summary");if(!pill)return;
+ const parts=[];
+ if(printCosts.spoolPrice!==null&&Number.isFinite(printCosts.spoolPrice))
+  parts.push(printCosts.spoolPrice+" / "+printCosts.spoolGrams+"g");
+ if(printCosts.energyRate!==null&&Number.isFinite(printCosts.energyRate))
+  parts.push(printCosts.energyRate+"/kWh");
+ if(parts.length){
+  pill.textContent=printCosts.currency+" · "+parts.join(" · ");
+  pill.dataset.state="set";
+ }else{
+  pill.textContent="Not set";
+  pill.dataset.state="unset";
+ }
+}
 try{
  const stored=JSON.parse(localStorage.getItem(PRINT_COST_KEY));
  if(stored)for(const field of costForm.querySelectorAll("input[name]")){
@@ -1517,27 +1724,83 @@ try{
  if(!costForm.checkValidity())costForm.reset();
 }catch{costForm.reset()}
 let printCosts=readPrintCostForm();
-costForm.addEventListener("input",()=>$("ad4-cost-status").textContent="");
+updateCostLiveRates();updateCostSummary();
+costForm.addEventListener("input",()=>{
+ $("ad4-cost-status").textContent="";
+ $("ad4-cost-status").removeAttribute("data-error");
+ updateCostLiveRates();
+});
 costForm.addEventListener("submit",event=>{
  event.preventDefault();
  const prefs=readPrintCostForm();
  try{
   localStorage.setItem(PRINT_COST_KEY,JSON.stringify(prefs));printCosts=prefs;
+  updateCostLiveRates();updateCostSummary();
   $("ad4-cost-status").textContent="Print costs saved in this browser.";
+  $("ad4-cost-status").removeAttribute("data-error");
  }catch{
   $("ad4-cost-status").textContent="Could not save print costs. Check browser storage and try again.";
+  $("ad4-cost-status").dataset.error="true";
  }
 });
+$("ad4-cost-reset").addEventListener("click",()=>{
+ costForm.reset();
+ try{localStorage.removeItem(PRINT_COST_KEY)}catch{}
+ printCosts=readPrintCostForm();
+ updateCostLiveRates();updateCostSummary();
+ $("ad4-cost-status").textContent="Reset to default values.";
+ $("ad4-cost-status").removeAttribute("data-error");
+});
+
+let appEngineChecking=false,appEngineCheckedAt=0;
+syncAppSystemStatus=()=>{
+ const modeChip=$("ad4-app-mode-chip"),versionSummary=$("ad4-app-version-summary");
+ if(versionSummary)versionSummary.textContent=uiStamp.textContent+" · "+apiStamp.textContent;
+ if(!modeChip)return;
+ if(staticPreview){modeChip.textContent="Public demo";modeChip.dataset.state="demo";return}
+ const apiText=apiStamp.textContent||"";
+ if(/offline/i.test(apiText)){modeChip.textContent="API offline";modeChip.dataset.state="error"}
+ else if(/API v/.test(apiText)){modeChip.textContent="Server ready";modeChip.dataset.state="ready"}
+ else{modeChip.textContent="Checking server…";modeChip.dataset.state="checking"}
+};
+async function refreshAppEngineStatus(){
+ const target=$("ad4-app-engine-state");if(!target)return;
+ if(staticPreview){target.textContent="Public demo · no server slicing";return}
+ if(appEngineChecking||Date.now()-appEngineCheckedAt<15000)return;
+ appEngineChecking=true;appEngineCheckedAt=Date.now();
+ try{
+  const res=await fetch("./api/slice/engine",{cache:"no-store",signal:AbortSignal.timeout(5000)});
+  const data=await res.json();
+  if(res.ok&&data.available===true&&data.location==="server"){
+   target.textContent="CuraEngine ready · server";target.dataset.state="ready";
+  }else{
+   target.textContent=data.error||"Server engine unavailable";target.dataset.state="error";
+  }
+ }catch{
+  target.textContent="Cannot reach server CuraEngine";target.dataset.state="error";
+ }finally{appEngineChecking=false}
+}
+syncAppSystemStatus();
 
 let obsOffset=0,obsTotal=0,obsPage=[],obsRequest=0,obsTimer;
 const obs=id=>$("ad4-obs-"+id);
-function obsMetric(label,value){const box=make("div","ad4-obs-metric");const title=make("small"),number=make("b");title.textContent=label;number.textContent=value;box.append(title,number);return box}
+function syncObsClearButton(){
+ const active=Boolean(obs("level").value||obs("event").value.trim()||obs("trace").value.trim()||obs("query").value.trim());
+ obs("clear").hidden=!active;
+}
+function obsMetric(label,value,alert=false){
+ const box=make("div","ad4-obs-metric");
+ if(alert)box.dataset.alert="true";
+ const title=make("small"),number=make("b");title.textContent=label;number.textContent=value;box.append(title,number);return box;
+}
 function renderObservability(summary,result){
+ const errors=summary.levels.error||0,sliceFailed=summary.slices.failed||0,cmdFailures=summary.printer_command_failures||0;
  obs("metrics").replaceChildren(
-  obsMetric("Events",summary.events_total),obsMetric("Errors",summary.levels.error||0),
-  obsMetric("Slices",summary.slices.completed+" / "+summary.slices.failed+" failed"),
+  obsMetric("Events",summary.events_total),
+  obsMetric("Errors",errors,errors>0),
+  obsMetric("Slices",summary.slices.completed+" / "+sliceFailed+" failed",sliceFailed>0),
   obsMetric("Uploads",summary.uploads.confirmed),
-  obsMetric("Printer command failures",summary.printer_command_failures),
+  obsMetric("Printer command failures",cmdFailures,cmdFailures>0),
   obsMetric("API latency (p95)",summary.http_latency_ms.p95==null?"—":summary.http_latency_ms.p95+" ms"),
   obsMetric("Server uptime",Math.floor(summary.uptime_seconds/3600)+"h "+Math.floor(summary.uptime_seconds%3600/60)+"m"),
   obsMetric("Server memory",summary.server.memory_rss_bytes==null?"—":Math.round(summary.server.memory_rss_bytes/1048576)+" MiB"),
@@ -1547,7 +1810,7 @@ function renderObservability(summary,result){
  chart.setAttribute("aria-label",`Events over time: ${summary.events_total} in the last ${summary.window_hours} hours`);
  for(const item of buckets){
   const bar=make("span","ad4-obs-bar");
-  bar.style.height=item.count/maximum*100+"%";
+  bar.style.height=(item.count>0?Math.max(6,item.count/maximum*100):0)+"%";
   bar.title=new Date(item.hour).toLocaleString()+" · "+item.count+" events";chart.append(bar);
  }
  obsPage=result.events;obsTotal=result.total;
@@ -1555,7 +1818,7 @@ function renderObservability(summary,result){
  obs("page").textContent=result.total?`${result.offset+1}–${Math.min(result.offset+result.limit,result.total)} of ${result.total}`:"0 results";
  obs("prev").disabled=obsOffset===0;obs("next").disabled=obsOffset+result.limit>=result.total;
  const list=obs("events");list.replaceChildren();
- if(!obsPage.length)list.append(make("p",null,"No events match these filters."));
+ if(!obsPage.length)list.append(make("p","ad4-obs-empty","No events match these filters."));
  for(const entry of obsPage){
   const row=make("details","ad4-obs-event");row.dataset.level=entry.level;
   const head=make("summary"),meta=make("span","ad4-obs-event-meta");
@@ -1615,8 +1878,12 @@ async function loadObservability(){
 $("ad4-observability")?.addEventListener("toggle",()=>{if($("ad4-observability").open)loadObservability()});
 obs("refresh").addEventListener("click",loadObservability);
 obs("sign-in").addEventListener("click",()=>location.reload());
-for(const key of ["hours","level"]){obs(key).addEventListener("change",()=>{obsOffset=0;loadObservability()})}
-for(const key of ["event","trace","query"]){obs(key).addEventListener("input",()=>{clearTimeout(obsTimer);obsTimer=setTimeout(()=>{obsOffset=0;loadObservability()},350)})}
+for(const key of ["hours","level"]){obs(key).addEventListener("change",()=>{syncObsClearButton();obsOffset=0;loadObservability()})}
+for(const key of ["event","trace","query"]){obs(key).addEventListener("input",()=>{syncObsClearButton();clearTimeout(obsTimer);obsTimer=setTimeout(()=>{obsOffset=0;loadObservability()},350)})}
+obs("clear").addEventListener("click",()=>{
+ obs("level").value="";obs("event").value="";obs("trace").value="";obs("query").value="";
+ syncObsClearButton();obsOffset=0;loadObservability();
+});
 obs("prev").addEventListener("click",()=>{obsOffset=Math.max(0,obsOffset-100);loadObservability()});
 obs("next").addEventListener("click",()=>{if(obsOffset+100<obsTotal){obsOffset+=100;loadObservability()}});
 obs("export").addEventListener("click",()=>{
@@ -1624,6 +1891,18 @@ obs("export").addEventListener("click",()=>{
  const link=make("a");link.href=url;link.download="ad4-server-events.json";link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 });
 const PRESET_KEY="ffadv4-mosaic-custom-presets-v1";
+function updatePresetCounts(){
+ const el=$("ad4-app-preset-counts");if(!el)return;
+ try{
+  const parsed=JSON.parse(localStorage.getItem(PRESET_KEY)||"null");
+  const proc=Array.isArray(parsed?.process)?parsed.process.length:0;
+  const mat=Array.isArray(parsed?.material)?parsed.material.length:0;
+  el.textContent=proc+mat>0?`${proc} process · ${mat} material saved locally`:"No custom presets saved on this browser yet";
+ }catch{
+  el.textContent="Local process and material profiles";
+ }
+}
+updatePresetCounts();
 $("ad4-v3-export-profiles").addEventListener("click",()=>{
  const json=localStorage.getItem(PRESET_KEY)||'{"process":[],"material":[]}';
  const url=URL.createObjectURL(new Blob([json],{type:"application/json"}));
@@ -1650,6 +1929,7 @@ $("ad4-v3-profile-file").addEventListener("change",async e=>{
   }
   if(!confirm("Import browser-local presets? Existing custom presets will be replaced after refreshing the page."))return;
   localStorage.setItem(PRESET_KEY,JSON.stringify(clean));
+  updatePresetCounts();
   notify("Profiles imported. Reload the app to use them.");
  }catch(error){notify("Profile import failed: "+error.message)}finally{e.target.value=""}
 });
