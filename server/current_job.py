@@ -20,14 +20,20 @@ TRACKERS = OrderedDict()
 MAX_STORED_VIEW_BYTES = 70 * 1024 * 1024  # Bound full-text browser previews.
 
 
-def connection(bridge):
-    values = dict(config.load_config())
-    with bridge.STATE_LOCK:
-        selection = dict(bridge.SELECTED)
+def connection_values(bridge, selection):
+    values = config.load_config()
     if selection['profile']:
         values.update(profiles.get_profile(selection['profile']))
     elif selection['host'] or bridge.HOST:
         values['host'] = selection['host'] or bridge.HOST
+    return values
+
+
+def connection(bridge, *, selection=None):
+    if selection is None:
+        with bridge.STATE_LOCK:
+            selection = dict(bridge.SELECTED)
+    values = connection_values(bridge, selection)
     scope = hashlib.sha256(json.dumps(values, sort_keys=True).encode()).hexdigest()
     return scope, values
 
@@ -106,14 +112,16 @@ def snapshot(bridge, *, fresh=False, include_position=True):
     # Display reads never wait behind a transfer. Validation callers already
     # own the write lock; its RLock remains reentrant for those fresh reads.
     with bridge.read_slot(bridge.PRINTER_WRITE_LOCK):
-        argv = bridge.cli_argv()
-        scope, values = connection(bridge)
+        with bridge.STATE_LOCK:
+            selection = dict(bridge.SELECTED)
+            argv = bridge.cli_argv()
+        scope, values = connection(bridge, selection=selection)
         status = (_read(bridge, argv, 'status', '--json') if fresh else
                   bridge.cached_status(argv, reader=lambda: _read(bridge, argv, 'status', '--json')))
         if not fresh:
             # The live monitoring endpoint shares this status with the dashboard.
             # Decorate locally, without a second printer read.
-            status = bridge.with_estimated_print_times(status)
+            status = bridge.with_estimated_print_times(status, scope=bridge._metadata_scope(values))
         try:
             active = (status.get('status_available') is not False and not status.get('stale') and
                       status.get('machine_status') in ('PRINTING', 'BUILDING', 'BUILDING_FROM_SD', 'PAUSED', 'PAUSED_FROM_SD'))

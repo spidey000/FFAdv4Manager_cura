@@ -2,6 +2,7 @@
 import json
 import struct
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import threading
 import unittest
 from unittest.mock import patch
@@ -196,6 +197,26 @@ class BridgeChecks(unittest.TestCase):
         self.assertEqual(result['remote_name'], '01_02_1.23m_Benchy.gx')
         self.assertEqual(result['remote_path'], '0:/user/01_02_1.23m_Benchy.gx')
         self.assertFalse(result['started'])
+
+    def test_confirmed_upload_with_missing_profile_reports_preview_error_without_archiving(self):
+        base = 'http://127.0.0.1:' + str(self.port)
+        req = Request(base + '/api/printer/upload?name=part.gcode', data=b';TIME:61\nG1 X5\n',
+                      headers={'Origin': base, 'Content-Type': 'application/octet-stream'})
+        with TemporaryDirectory() as directory:
+            data_dir = Path(directory)
+            metadata_path = data_dir / 'uploaded-files.json'
+            with patch.dict('os.environ', {'XDG_CONFIG_HOME': directory,
+                                           'FFADV4MANAGER_CONFIG': str(data_dir / 'config.ini')}), \
+                    patch.object(bridge, 'DATA_DIR', data_dir), \
+                    patch.object(bridge, 'FILE_METADATA_PATH', metadata_path), \
+                    patch.object(bridge, 'SELECTED', {'host': None, 'profile': 'removed'}), \
+                    patch.object(bridge, 'command', return_value='Uploaded and listed: 0:/user/part.gx'):
+                with urlopen(req, timeout=4) as response:
+                    result = json.load(response)
+            self.assertEqual(result['remote_name'], 'part.gx')
+            self.assertIn('removed', result['preview_error'])
+            self.assertFalse(metadata_path.exists())
+            self.assertFalse((data_dir / 'print-sources').exists())
 
     def test_failed_transfer_reports_phase_and_never_repeats_send(self):
         base = 'http://127.0.0.1:' + str(self.port)
