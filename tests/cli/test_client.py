@@ -238,6 +238,15 @@ def test_chamber_fan_commands_use_m651_and_m652(monkeypatch):
     assert fake.sent == [b"~M651 P100\r\n", b"~M652\r\n"]
 
 
+def test_extruder_light_commands_use_m146_rgb(monkeypatch):
+    fake = FakeSocket([b"ok\n", b"ok\n"])
+    monkeypatch.setattr(socket, "create_connection", lambda *_args, **_kwargs: fake)
+    client = FlashForgeClient("printer")
+    assert client.light_on() == "ok\n"
+    assert client.light_off() == "ok\n"
+    assert fake.sent == [b"~M146 r255 g255 b255 F0\r\n", b"~M146 r0 g0 b0 F0\r\n"]
+
+
 def test_download_stored_uses_safe_glob_and_callback(monkeypatch):
     fake = FakeSocket([b"ok\n", b"ok\n"])
     monkeypatch.setattr(socket, "create_connection", lambda *_args, **_kwargs: fake)

@@ -1067,7 +1067,8 @@ class Handler(SimpleHTTPRequestHandler):
                 simple = {'pause': ('pause',), 'resume': ('resume',), 'cancel': ('cancel',),
                           'fan_on': ('fan', 'on'), 'fan_off': ('fan', 'off'),
                           'chamber_fan_on': ('fan', 'chamber', 'on'),
-                          'chamber_fan_off': ('fan', 'chamber', 'off')}
+                          'chamber_fan_off': ('fan', 'chamber', 'off'),
+                          'light_on': ('light', 'on'), 'light_off': ('light', 'off')}
                 if action == 'print':
                     auto_timelapse = body.get('timelapse') is True
                     capture_mode = body.get('timelapse_mode', 'interval')

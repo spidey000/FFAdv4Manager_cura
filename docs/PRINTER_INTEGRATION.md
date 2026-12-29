@@ -81,7 +81,10 @@ IPv4 printer addresses. Diagnostics remain available if the printer is offline.
 Fan control remains on/off: the layer fan uses M106/M107 and the chamber/enclosure
 fan uses M651 P100/M652. The AD4 firmware references examined do not establish
 variable physical speed control over LAN. Printer controls present both fans with
-their On/Off pairs on the same compact row. The read-only live status view
+their On/Off pairs on the same compact row. Extruder light control uses M146
+with white RGB values (`r255 g255 b255 F0` on, `r0 g0 b0 F0` off) and has its
+own On/Off pair; the command was verified physically through camera brightness.
+The read-only live status view
 provides the equivalent of CLI `watch`; CLI `camera open` is represented by the
 embedded camera and does not open a browser on the Linux host. `--force` and
 `--no-convert` remain terminal-only options.

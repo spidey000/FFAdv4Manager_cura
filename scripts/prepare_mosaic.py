@@ -754,6 +754,9 @@ export function ad4_delete_model(uuid) {
       <div class="ad4-printer-fan-group"><span class="ad4-printer-fan-name">Layer fan</span><button id="ad4-fan_on" type="button" aria-label="Turn layer fan on">On</button><button id="ad4-fan_off" type="button" aria-label="Turn layer fan off">Off</button></div>
       <div class="ad4-printer-fan-group"><span class="ad4-printer-fan-name">Chamber fan</span><button id="ad4-chamber_fan_on" type="button" aria-label="Turn chamber fan on">On</button><button id="ad4-chamber_fan_off" type="button" aria-label="Turn chamber fan off">Off</button></div>
     </div>
+    <div id="ad4-light-controls" class="ad4-printer-fan-controls" role="group" aria-label="Light controls">
+      <div class="ad4-printer-fan-group"><span class="ad4-printer-fan-name">Extruder light</span><button id="ad4-light_on" type="button" aria-label="Turn extruder light on">On</button><button id="ad4-light_off" type="button" aria-label="Turn extruder light off">Off</button></div>
+    </div>
   </section>
   <section class="ad4-section">
     <div class="ad4-section-title"><h3>Printer files</h3><button id="ad4-refresh-files">Refresh files</button></div>

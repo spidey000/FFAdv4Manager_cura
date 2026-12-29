@@ -68,6 +68,7 @@ _HELP_TOPICS = {
     "notify": "notify --events paused,offline [--interval SECONDS] [--count N]\n  Send Linux desktop notifications via notify-send. A failed delivery exits 1 without emitting a JSON event for it.",
     "printer rename": "printer rename NAME\n  Set the reported printer name with M610 and verify it with M115.",
     "fan": "fan {on,off} | fan layer {on,off} | fan chamber {on,off}\n  Control the layer/part-cooling fan (M106/M107) or the enclosure/chamber fan (M651 P100/M652). LAN speed control is not established.",
+    "light": "light {on,off}\n  Control the extruder light with M146 white on/off. Acknowledgements are not proof of physical light state.",
     "profiles": "profiles {list,show,add,update,delete}\n  Manage named local connection/camera profiles; use --profile NAME before another command.",
     "print": "print REMOTE_NAME [--force]\n  Select a file already on the printer and start it. Use the printer-side name, with or without /data/. This starts a physical print. It is refused while status reports printing unless --force is supplied.",
     "pause": "pause\n  Pause the current print.",
@@ -122,6 +123,7 @@ SUPPORTED COMMANDS
   profiles     Manage named local printer profiles.
   printer      Rename the printer-reported name.
   fan          Control the layer fan (on/off) or chamber fan (chamber on/off).
+  light        Control the extruder light (on/off).
   slicer       Run the integrated web UI/API (build frontend first).
 
 CONNECTION AND CONFIGURATION
@@ -304,6 +306,10 @@ def main(argv: list[str] | None = None) -> int:
     fan_layer_parser.add_argument("state", choices=("on", "off"))
     fan_chamber_parser = fan_sub.add_parser("chamber", help="Control the enclosure/chamber fan")
     fan_chamber_parser.add_argument("state", choices=("on", "off"))
+    light_cmd = sub.add_parser("light", help="Control the extruder light")
+    light_sub = light_cmd.add_subparsers(dest="light_action", required=True)
+    light_sub.add_parser("on")
+    light_sub.add_parser("off")
 
     profiles_cmd = sub.add_parser("profiles", help="Manage named printer profiles")
     profiles_sub = profiles_cmd.add_subparsers(dest="profiles_action", required=True)
@@ -509,6 +515,9 @@ def main(argv: list[str] | None = None) -> int:
                     response = client.set_chamber_fan() if state == "on" else client.chamber_fan_off()
                 else:
                     response = client.set_fan(255) if state == "on" else client.fan_off()
+                print(response.rstrip())
+            elif args.command == "light":
+                response = client.light_on() if args.light_action == "on" else client.light_off()
                 print(response.rstrip())
             elif args.command == "upload":
                 status = client.status()

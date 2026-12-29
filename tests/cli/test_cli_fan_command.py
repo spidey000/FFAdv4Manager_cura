@@ -51,3 +51,29 @@ def test_chamber_fan_commands_dispatch_to_m651_m652(monkeypatch, tmp_path, capsy
     assert cli.main(["--host", "printer", "fan", "chamber", "off"]) == 0
     capsys.readouterr()
     assert Client.calls == ["M651 P100", "M652"]
+
+
+def test_light_commands_dispatch_to_m146(monkeypatch, tmp_path, capsys):
+    monkeypatch.setenv("FFADV4MANAGER_CONFIG", str(tmp_path / "config.ini"))
+
+    class Client:
+        calls = []
+
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        def light_on(self):
+            self.calls.append("M146 r255 g255 b255 F0")
+            return "ok"
+
+        def light_off(self):
+            self.calls.append("M146 r0 g0 b0 F0")
+            return "ok"
+
+    monkeypatch.setattr(cli, "FlashForgeClient", Client)
+    Client.calls.clear()
+    assert cli.main(["--host", "printer", "light", "on"]) == 0
+    capsys.readouterr()
+    assert cli.main(["--host", "printer", "light", "off"]) == 0
+    capsys.readouterr()
+    assert Client.calls == ["M146 r255 g255 b255 F0", "M146 r0 g0 b0 F0"]

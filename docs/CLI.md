@@ -352,6 +352,8 @@ ffadv4manager fan layer on
 ffadv4manager fan layer off
 ffadv4manager fan chamber on
 ffadv4manager fan chamber off
+ffadv4manager light on
+ffadv4manager light off
 ```
 
 Profiles live separately in `profiles.json`; within each setting, explicit
@@ -360,9 +362,10 @@ connection flags override the selected profile, which overrides global config.
 this verifies reported state, not persistence across reboot. `fan on|off`
 (and `fan layer on|off`) controls the layer/part-cooling fan with M106/M107.
 `fan chamber on|off` controls the enclosure/chamber fan with M651 P100/M652.
-LAN speed control is not established: the printer accepts on/off commands.
-Rename and fan commands change printer state; acknowledgements are not proof of
-physical effect.
+`light on|off` controls the extruder light with M146 white on/off
+(`r255 g255 b255 F0` / `r0 g0 b0 F0`). LAN speed control is not established:
+the printer accepts on/off commands. Rename, fan and light commands change
+printer state; acknowledgements are not proof of physical effect.
 
 ## Exit behavior and safety
 

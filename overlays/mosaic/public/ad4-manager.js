@@ -129,7 +129,7 @@ const printerStateLabel=s=>s?.connection_status==="partial"?"Partial response ·
  s?.status_available===false||!s?.machine_status?"Printer status unavailable":String(s.machine_status);
 function setHardwareAvailability(available){
  hardwareConnected=available;
- for(const id of ["ad4-fan_on","ad4-fan_off","ad4-chamber_fan_on","ad4-chamber_fan_off","ad4-snapshot","ad4-live-toggle"]){
+ for(const id of ["ad4-fan_on","ad4-fan_off","ad4-chamber_fan_on","ad4-chamber_fan_off","ad4-light_on","ad4-light_off","ad4-snapshot","ad4-live-toggle"]){
   const button=el(id);if(button)button.disabled=!available;
  }
  for(const id of ["ad4-upload","ad4-send-print"]){el(id).disabled=!available||!printerReady||activeJob||busy}
@@ -402,7 +402,7 @@ el("ad4-refresh-files").addEventListener("click",()=>loadFiles(true).catch(e=>sa
 for(const id of ["ad4-file-sort","ad4-page-size"])el(id).addEventListener("change",()=>{page=0;renderFiles()});
 el("ad4-files-prev").addEventListener("click",()=>{page--;renderFiles()});
 el("ad4-files-next").addEventListener("click",()=>{page++;renderFiles()});
-for(const action of ["pause","resume","cancel","fan_on","fan_off","chamber_fan_on","chamber_fan_off"]){
+for(const action of ["pause","resume","cancel","fan_on","fan_off","chamber_fan_on","chamber_fan_off","light_on","light_off"]){
  el("ad4-"+action).addEventListener("click",()=>{
   if(action==="cancel"&&!confirm("Cancel the current physical print?"))return;
   task("Printer "+action,()=>post("/actions",{action}));

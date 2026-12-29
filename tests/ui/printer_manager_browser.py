@@ -100,7 +100,7 @@ def run():
                     assert page.evaluate('window.testStoredFile.file.source_downloaded') is True
                     assert any(method == 'POST' and path == '/files/open' for method, path, _ in calls)
                     assert 'Loading printer status' not in page.locator('#ad4-manager-status').inner_text()
-                    for fan_id in ('#ad4-fan_on', '#ad4-fan_off', '#ad4-chamber_fan_on', '#ad4-chamber_fan_off'):
+                    for fan_id in ('#ad4-fan_on', '#ad4-fan_off', '#ad4-chamber_fan_on', '#ad4-chamber_fan_off', '#ad4-light_on', '#ad4-light_off'):
                         assert page.locator(fan_id).is_visible(), fan_id
                     page.get_by_role('button', name='Delete test.gx from printer memory').click()
                     page.wait_for_function('document.getElementById("ad4-file-list").textContent.includes("No files stored on the printer")')

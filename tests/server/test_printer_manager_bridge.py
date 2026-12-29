@@ -314,6 +314,18 @@ class BridgeChecks(unittest.TestCase):
             self.assertEqual(self.request('/api/printer/actions',
                               {'action': 'chamber_fan_off'})['detail'], 'ok')
 
+    def test_extruder_light_actions_are_whitelisted(self):
+        def cmd(*args, **kwargs):
+            self.assertEqual(args, ('light', 'on') if self.call == 0 else ('light', 'off'))
+            self.call += 1
+            return 'ok'
+        self.call = 0
+        with patch.object(bridge, 'command', side_effect=cmd):
+            self.assertEqual(self.request('/api/printer/actions',
+                              {'action': 'light_on'})['detail'], 'ok')
+            self.assertEqual(self.request('/api/printer/actions',
+                              {'action': 'light_off'})['detail'], 'ok')
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -144,6 +144,18 @@ class FlashForgeClient:
         _require_ack("M652 chamber fan control", response, "M652")
         return response
 
+    def light_on(self) -> str:
+        """Turn the extruder light on using M146 white RGB."""
+        response = self.command("M146 r255 g255 b255 F0")
+        _require_ack("M146 extruder light control", response, "M146")
+        return response
+
+    def light_off(self) -> str:
+        """Turn the extruder light off using M146 zero RGB."""
+        response = self.command("M146 r0 g0 b0 F0")
+        _require_ack("M146 extruder light control", response, "M146")
+        return response
+
     @staticmethod
     def _listed_remote(remote_path: str, listed: list[str]) -> tuple[str, str]:
         normalized = _validated_remote_path(remote_path)
