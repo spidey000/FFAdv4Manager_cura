@@ -283,6 +283,7 @@ class BridgeChecks(unittest.TestCase):
 
 
     def test_stored_file_download_receives_bounded_post_and_returns_bytes(self):
+        from server import stored_files
         from urllib.request import Request, urlopen
         payload = valid_test_gx()
         base = 'http://127.0.0.1:' + str(self.port)
@@ -295,7 +296,8 @@ class BridgeChecks(unittest.TestCase):
                 return str(args[args.index('--output') + 1])
             raise AssertionError(args)
 
-        with patch.object(bridge, 'command', side_effect=fake_command):
+        with patch.object(stored_files, '_selected_connection', return_value='192.168.1.42'), \
+                patch.object(bridge, 'command', side_effect=fake_command):
             req = Request(base + '/api/printer/files/download',
                           data=json.dumps({'file': '/data/test.gx'}).encode(),
                           headers={'Origin': base, 'Content-Type': 'application/json'}, method='POST')
