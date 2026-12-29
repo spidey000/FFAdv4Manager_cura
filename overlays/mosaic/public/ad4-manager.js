@@ -7,6 +7,23 @@ let lastSessionKey=null;
 let lastPrinterReceivedAt=0;
 let lastPrinterState=null, hardwareConnected=false, printerReady=false, activeJob=false, recordingState=null, refreshPromise=null;
 const encode=encodeURIComponent;
+const scheduleLocked=()=>Boolean(globalThis.AD4Schedule?.isLocked?.());
+function scheduleLock(button,baseDisabled=false,baseTitle=""){
+ if(!button)return;
+ if(globalThis.AD4Schedule)globalThis.AD4Schedule.lock(button,baseDisabled,baseTitle);
+ else button.disabled=Boolean(baseDisabled);
+}
+function scheduleBlockedMessage(){
+ return "A scheduled print is pending. Cancel it in Printer before sending or printing another job.";
+}
+async function freshStatusForSchedule(){
+ let status=await api("/status",{force:true});
+ for(let attempt=0;attempt<12&&status?.refreshing;attempt++){
+  await new Promise(resolve=>setTimeout(resolve,300));
+  status=await api("/status");
+ }
+ return status;
+}
 const gxTags=()=>el("ad4-job-files")?.dataset.tags||"time,filament,model";
 const nozzleFromGcode=gcode=>gcode.slice(0,65536).match(/^;\s*nozzle_diameter\s*=\s*(\d+(?:\.\d+)?)\s*$/im)?.[1]??null;
 function slicedFile(){
@@ -133,7 +150,12 @@ function setHardwareAvailability(available){
  for(const id of ["ad4-fan_on","ad4-fan_off","ad4-snapshot","ad4-live-toggle"]){
   const button=el(id);if(button)button.disabled=!available;
  }
- for(const id of ["ad4-upload","ad4-send-print"]){el(id).disabled=!available||!printerReady||activeJob||busy}
+ for(const id of ["ad4-upload","ad4-send-print"]){
+  const base=!available||!printerReady||activeJob||busy;
+  const reason=busy?"Another printer action is running":!available?"Printer disconnected":
+   !printerReady?"Printer not ready":activeJob?"A print is already running":"";
+  scheduleLock(el(id),base,reason);
+ }
  el("ad4-timelapse-start").disabled=!available||!recordingState||recordingState.running||recordingState.encoding;
  el("ad4-timelapse-stop").disabled=!recordingState?.running||recordingState?.encoding;
  if(!available){
@@ -193,9 +215,10 @@ function renderFiles(){
     document.dispatchEvent(new CustomEvent("ad4:stored-file-preview",{detail:{file,text:await blob.text(),selection}}));
    }catch(error){say("Cannot view stored file: "+error.message,true)}
   });
-  const start=document.createElement("button");start.textContent="Print";start.disabled=busy||!hardwareConnected||!printerReady||activeJob;
+  const start=document.createElement("button");start.textContent="Print";
   const reason=busy?"Another printer action is running":!hardwareConnected?"Printer disconnected":activeJob?"A print is already running":"Review and start this stored file";
   start.title=reason;start.setAttribute("aria-label","Print "+file.name+" — "+reason);
+  scheduleLock(start,busy||!hardwareConnected||!printerReady||activeJob,reason);
   start.addEventListener("click",()=>printStored(file));
   line.append(meta,view,start);holder.append(line);
  }
@@ -206,8 +229,9 @@ function renderFiles(){
  el("ad4-files-prev").disabled=page===0;
  el("ad4-files-next").disabled=page>=pages-1;
 }
-async function printStored(file,expectedSession=null,slicedNozzle=null){
- try{
+ async function printStored(file,expectedSession=null,slicedNozzle=null){
+  try{
+  if(scheduleLocked())return say(scheduleBlockedMessage(),true);
   if(!file?.path||!files.some(item=>item.path===file.path))return say("Refresh the printer file list before printing",true);
   if(expectedSession&&JSON.stringify(await api("/session"))!==expectedSession)
    return say("Printer selection changed; reopen the stored file",true);
@@ -543,7 +567,8 @@ async function confirmPrint({
  }
  function ready(){
   const activeRecording=enabled.checked&&start;
-  if(!stillSliced())issue.textContent="G-code changed or settings invalidated the slice. Re-slice before sending.";
+  if(scheduleLocked())issue.textContent=scheduleBlockedMessage();
+  else if(!stillSliced())issue.textContent="G-code changed or settings invalidated the slice. Re-slice before sending.";
   else if(!printerOk)issue.textContent="Printer not ready or status cannot be verified. Sending is blocked.";
   else if(activeRecording&&!recordingOk)issue.textContent="A timelapse is already recording or encoding, or recording status is unavailable.";
   else issue.textContent="";
@@ -569,14 +594,15 @@ async function confirmPrint({
  mode.addEventListener("change",refreshPrediction);
  interval.addEventListener("change",refreshPrediction);
  fps.addEventListener("change",refreshPrediction);
- const stale=()=>{ready()};
- document.addEventListener("ad4:gcode-stale",stale);
+  const stale=()=>{ready()};
+  document.addEventListener("ad4:gcode-stale",stale);
+  document.addEventListener("ad4:schedule-state",stale);
  refreshPrediction();ready();
  let poll=null;
  return new Promise(resolve=>{
   const finish=selection=>{
    if(done)return;
-   done=true;globalThis.AD4PreflightOpen=false;clearInterval(poll);document.removeEventListener("ad4:gcode-stale",stale);
+   done=true;globalThis.AD4PreflightOpen=false;clearInterval(poll);document.removeEventListener("ad4:gcode-stale",stale);document.removeEventListener("ad4:schedule-state",stale);
    if(thumbnailURL)URL.revokeObjectURL(thumbnailURL);
    dlg.close();dlg.remove();resolve(selection);
   };
@@ -596,9 +622,10 @@ async function confirmPrint({
   poll=setInterval(()=>{if(dlg.open)checkHardware()},5000);
  });
 }
-async function upload(start){
- try{await refresh()}catch(e){return say(e.message,true)}
- if(!hardwareConnected||!printerReady||activeJob)return say(activeJob?"A print is already active (including paused jobs)":"Printer status unavailable or not ready",true);
+ async function upload(start){
+  try{await refresh()}catch(e){return say(e.message,true)}
+  if(scheduleLocked())return say(scheduleBlockedMessage(),true);
+  if(!hardwareConnected||!printerReady||activeJob)return say(activeJob?"A print is already active (including paused jobs)":"Printer status unavailable or not ready",true);
  let file;
  try{file=slicedFile()}catch(error){return say(error.message,true)}
  const {gcode,name}=file,tags=gxTags();
@@ -631,10 +658,105 @@ async function upload(start){
 }
 el("ad4-upload").addEventListener("click",()=>upload(false));
 el("ad4-send-print").addEventListener("click",()=>upload(true));
-globalThis.AD4Printer={upload,refresh,loadVisibleData,api,post,task,confirmPrint,printStored,say,closeVideo,
+function localDateValue(value){
+ const pad=n=>String(n).padStart(2,"0");
+ return value.getFullYear()+"-"+pad(value.getMonth()+1)+"-"+pad(value.getDate());
+}
+function localTimeValue(value){
+ const pad=n=>String(n).padStart(2,"0");
+ return pad(value.getHours())+":"+pad(value.getMinutes());
+}
+function openScheduleDialog(){
+ if(globalThis.__AD4_STATIC_PREVIEW__===true)return say("Schedule requires the authenticated server",true);
+ if(scheduleLocked())return say(scheduleBlockedMessage(),true);
+ let file;
+ try{file=slicedFile()}catch(error){return say(error.message,true)}
+ const {gcode,name}=file,tags=gxTags();
+ const dlg=document.createElement("dialog");dlg.className="ad4-schedule-dialog";
+ dlg.setAttribute("aria-label","Send and schedule");
+ const heading=document.createElement("h3");heading.textContent="Send and schedule";
+ const intro=document.createElement("p");intro.className="ad4-schedule-intro";
+ intro.textContent="The sliced GX is uploaded now. The printer will start it automatically at the selected local date and time.";
+ const summary=document.createElement("dl");summary.className="ad4-schedule-summary";
+ const row=(label,text)=>{const dt=document.createElement("dt"),dd=document.createElement("dd");dt.textContent=label;dd.textContent=text;summary.append(dt,dd)};
+ row("File",name);
+ row("Printer","Flashforge Adventurer 4 · selected connection");
+ const estimate=el("gcode-time-estimate")?.textContent?.trim();
+ row("Print time · estimate",estimate||"Not reported");
+ row("Time zone",Intl.DateTimeFormat().resolvedOptions().timeZone||"Local browser time");
+ const fields=document.createElement("div");fields.className="ad4-schedule-fields";
+ const dateLabel=document.createElement("label");dateLabel.textContent="Start date";
+ const dateInput=document.createElement("input");dateInput.type="date";dateInput.id="ad4-schedule-date";dateInput.required=true;
+ dateLabel.append(dateInput);
+ const timeLabel=document.createElement("label");timeLabel.textContent="Start time";
+ const timeInput=document.createElement("input");timeInput.type="time";timeInput.id="ad4-schedule-time";timeInput.required=true;
+ timeLabel.append(timeInput);
+ fields.append(dateLabel,timeLabel);
+ const defaultDue=new Date(Date.now()+60*60*1000);
+ defaultDue.setMinutes(Math.ceil(defaultDue.getMinutes()/5)*5,0,0);
+ dateInput.value=localDateValue(defaultDue);timeInput.value=localTimeValue(defaultDue);
+ dateInput.min=localDateValue(new Date());
+ const warning=document.createElement("p");warning.className="ad4-schedule-warning";
+ warning.textContent="While this scheduled print exists, sending another file or starting another print is blocked. Manage or cancel it in Printer → Overview.";
+ const issue=document.createElement("p");issue.className="ad4-schedule-issue";issue.setAttribute("role","status");
+ const actions=document.createElement("div");actions.className="ad4-schedule-actions";
+ const cancel=document.createElement("button");cancel.type="button";cancel.textContent="Cancel";
+ const accept=document.createElement("button");accept.type="button";accept.className="ad4-primary";accept.textContent="Send and schedule";
+ actions.append(cancel,accept);
+ dlg.append(heading,intro,summary,fields,warning,issue,actions);document.body.append(dlg);
+ let done=false;
+ const finish=()=>{if(done)return;done=true;dlg.close();dlg.remove()};
+ cancel.addEventListener("click",finish);
+ dlg.addEventListener("cancel",event=>{event.preventDefault();finish()});
+ accept.addEventListener("click",async()=>{
+  if(done||busy)return;
+  const due=new Date(dateInput.value+"T"+timeInput.value);
+  if(!dateInput.value||!timeInput.value||Number.isNaN(due.getTime())){issue.textContent="Choose a valid date and time.";return}
+  if(due.getTime()<=Date.now()+1000){issue.textContent="The start date and time must be in the future.";return}
+  if(globalThis.app?.gui?.slicer?.exported_gcode!==gcode||el("slice-export-container")?.dataset.active!=="true"){
+   issue.textContent="The G-code changed. Re-slice before scheduling.";return;
+  }
+  accept.disabled=true;cancel.disabled=true;issue.textContent="Checking printer status…";
+  try{
+   const [status,scheduleState]=await Promise.all([freshStatusForSchedule(),globalThis.AD4Schedule?.refresh?.()]);
+   if(scheduleState?.scheduled){issue.textContent=scheduleBlockedMessage();return}
+   if(!printerCanStart(status)){issue.textContent="Printer not ready or status cannot be verified. Scheduling is blocked.";return}
+   if(globalThis.app?.gui?.slicer?.exported_gcode!==gcode||el("slice-export-container")?.dataset.active!=="true"){
+    issue.textContent="The G-code changed. Re-slice before scheduling.";return;
+   }
+   issue.textContent="Uploading and saving schedule…";
+   finish();
+   const result=await task("Scheduling print",async()=>{
+    const params=new URLSearchParams({start:"false",name,gx_tags:tags,schedule_at:due.toISOString()});
+    const traceHeaders={"Content-Type":"text/plain; charset=utf-8"};
+    if(globalThis.AD4SliceTraceID)traceHeaders["X-Trace-ID"]=globalThis.AD4SliceTraceID;
+    const response=await api("/jobs?"+params,{method:"POST",headers:traceHeaders,body:gcode});
+    globalThis.AD4SliceTraceID=null;
+    await globalThis.AD4Schedule?.refresh?.();
+    return response;
+   });
+   if(result?.scheduled){
+    const message="Scheduled "+result.scheduled.name+" · "+globalThis.AD4Schedule.formatDue(result.scheduled.due_at);
+    say(message);
+    emit("ad4:printer-feedback",{phase:"success",message});
+   }
+  }catch(error){
+   issue.textContent=error.message;
+  }finally{
+   if(dlg.isConnected){accept.disabled=false;cancel.disabled=false}
+  }
+ });
+ dlg.addEventListener("close",()=>{if(dlg.isConnected)dlg.remove()},{once:true});
+ dlg.showModal();dateInput.focus();
+}
+globalThis.AD4Printer={upload,schedule:openScheduleDialog,refresh,loadVisibleData,api,post,task,confirmPrint,printStored,say,closeVideo,
  downloadSliceGx,downloadGx,previewGxName,gxTags,nozzleFromGcode,
  get busy(){return busy},get status(){return lastPrinterState},
  setFileSearch:()=>{page=0;renderFiles()}};
+document.addEventListener("ad4:schedule-state",()=>{
+ setHardwareAvailability(hardwareConnected);
+ renderFiles();
+});
 // One status reader when the manager is closed. The manager's own poller owns
 // status while open; never compete with it, preflight, or a mutation. No camera,
 // M114 or other printer command is issued by the global status strip.

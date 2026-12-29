@@ -11,7 +11,7 @@ const root = document.body;
  * The build system replaces REVISION_UI with the exact frontend checkout hash.
  * Neither a GitHub Pages preview nor a failed API request may invent a backend version.
  */
-const VERSION_UI = "0.4.1";
+const VERSION_UI = "0.5.0";
 const REVISION_UI = "__AD4_FRONTEND_REV__";
 const validRevision = value => /^[0-9a-f]{7,40}$/i.test(value || "");
 const versionStamp = document.createElement("div");
@@ -463,6 +463,21 @@ function activate(name){
 for(const [symbol,label,route] of TOP){
  const b=navButton(symbol,label,()=>activate(route));b.dataset.route=route;top.append(b);
 }
+const printerTopButton=top.querySelector('button[data-route="printer"]');
+function updatePrinterScheduleBadge(state){
+ const scheduled=Boolean(state?.scheduled);
+ if(globalThis.AD4Schedule)globalThis.AD4Schedule.badge(printerTopButton,scheduled);
+ if(!printerTopButton)return;
+ if(scheduled){
+  printerTopButton.title="Scheduled print pending · "+globalThis.AD4Schedule.formatDue(state.scheduled.due_at);
+  printerTopButton.dataset.scheduled="true";
+ }else{
+  printerTopButton.removeAttribute("title");
+  delete printerTopButton.dataset.scheduled;
+ }
+}
+document.addEventListener("ad4:schedule-state",event=>updatePrinterScheduleBadge(event.detail));
+updatePrinterScheduleBadge(globalThis.AD4Schedule?.state);
 const printerPage=make("section","ad4-v3-info-page");printerPage.id="ad4-v3-printer-page";
 printerPage.innerHTML='<h2>Adventurer 4</h2><p id="ad4-v3-printer-page-state">Checking printer connection…</p>';
 root.append(printerPage);
@@ -1392,6 +1407,11 @@ app.innerHTML='<h2>App settings</h2><p>AD4 Studio · FlashForge Adventurer 4</p>
 '<label>Power used for estimate (W)<input name="watts" type="number" min="1" step="any" inputmode="decimal" value="'+AD4_RATED_WATTS+'" required></label></div>'+
 '<small>The <a href="https://en.fss.flashforge.com/10000/software/635e457a8071d9ccc1c37d1371145d02.pdf#page=6" target="_blank" rel="noopener noreferrer">Flashforge manual</a> lists a '+AD4_RATED_WATTS+' W power supply, not measured print consumption. Enter a measured average from a power meter if available.</small>'+
 '<div class="ad4-cost-actions"><button type="submit">Save print costs</button><span id="ad4-cost-status" role="status"></span></div></form></details>'+
+'<details class="ad4-v3-app-card ad4-app-disclosure" id="ad4-notifications">'+
+'<summary><span><strong>Notifications</strong><small>Scheduled prints and other server notices</small></span><span id="ad4-notifications-count" class="ad4-notification-count" hidden>0</span></summary>'+
+'<div class="ad4-notification-content">'+
+'<div class="ad4-notification-actions"><button type="button" id="ad4-notifications-read">Mark all read</button><button type="button" id="ad4-notifications-clear">Clear</button></div>'+
+'<div id="ad4-notifications-list" class="ad4-notification-list" aria-live="polite"></div></div></details>'+
 '<details class="ad4-v3-app-card ad4-app-disclosure" id="ad4-observability">'+
 '<summary><span><strong>Server activity</strong><small>Logs, errors and printer transactions</small></span></summary>'+
 '<div class="ad4-obs-content">'+
@@ -1415,6 +1435,49 @@ app.innerHTML='<h2>App settings</h2><p>AD4 Studio · FlashForge Adventurer 4</p>
 '</section></div></div></details>'+
 '<div class="ad4-v3-app-card"><strong>Project</strong><a href="https://github.com/spidey000/FFAdv4Manager_cura" target="_blank" rel="noopener noreferrer">FFAdv4Manager_cura on GitHub</a></div>';
 root.append(app);
+const notificationsList=$("ad4-notifications-list"),notificationsCount=$("ad4-notifications-count");
+function renderNotifications(state){
+ if(!notificationsList)return;
+ const items=Array.isArray(state?.notifications)?state.notifications:[];
+ notificationsList.replaceChildren();
+ notificationsCount.hidden=!state?.unread;
+ notificationsCount.textContent=String(state?.unread||0);
+ if(staticPreview){
+  notificationsList.append(make("p",null,"Notifications require the authenticated server."));
+  return;
+ }
+ if(!items.length){
+  notificationsList.append(make("p",null,"No notifications."));
+  return;
+ }
+ for(const item of items.slice(0,30)){
+  const row=make("article","ad4-notification-item");
+  row.dataset.severity=item.severity||"info";
+  row.dataset.kind=item.kind||"notice";
+  row.classList.toggle("ad4-notification-unread",!item.read);
+  const head=make("div","ad4-notification-head");
+  const title=make("strong",null,item.title||"Notification");
+  const when=make("small",null,item.created_at?new Date(item.created_at).toLocaleString():"");
+  head.append(title,when);
+  const message=make("p",null,item.message||"");
+  row.append(head,message);notificationsList.append(row);
+ }
+}
+$("ad4-notifications-read")?.addEventListener("click",()=>{
+ if(staticPreview)return;
+ globalThis.AD4Schedule?.mutate("mark_read").catch(error=>notify("Could not update notifications: "+error.message));
+});
+$("ad4-notifications-clear")?.addEventListener("click",()=>{
+ if(staticPreview)return;
+ if(!confirm("Clear all notifications?"))return;
+ globalThis.AD4Schedule?.mutate("clear").catch(error=>notify("Could not clear notifications: "+error.message));
+});
+document.addEventListener("ad4:schedule-state",event=>renderNotifications(event.detail));
+document.addEventListener("ad4:schedule-notification",event=>{
+ const item=event.detail;
+ if(item?.title||item?.message)notify([item.title,item.message].filter(Boolean).join(": "),9000);
+});
+renderNotifications(globalThis.AD4Schedule?.state);
 const jobFiles=$("ad4-job-files"),tagList=$("ad4-gx-tags"),tagChoice=$("ad4-gx-tag-choice");
 const addTag=$("ad4-gx-tag-add"),resetTags=$("ad4-gx-tag-reset"),installedNozzle=$("ad4-installed-nozzle");
 const tagLabels={time:"Print time",filament:"Filament length",model:"Model name",material:"Material",
@@ -1865,7 +1928,21 @@ function updateSliceActions(sliced){
  exportGx.disabled=staticPreview||downloadingGx||!sliced;
  exportToggle.disabled=exportGcode.disabled=!sliced;
  if(!sliced&&!exportOptions.hidden)setExportOptions(false);
- upload.disabled=print.disabled=staticPreview||!sliced;
+ const sendBase=staticPreview||!sliced;
+ if(globalThis.AD4Schedule){
+  globalThis.AD4Schedule.lock(sendOnly,sendBase,"");
+  globalThis.AD4Schedule.lock(print,staticPreview||!sliced,"");
+  globalThis.AD4Schedule.lock(storedPrint,staticPreview,STORED_PRINT_TITLE);
+  const locked=globalThis.AD4Schedule.isLocked();
+  sendToggle.disabled=sendBase||locked;
+  sendSchedule.disabled=sendBase||locked;
+  globalThis.AD4Schedule.badge(sendToggle,false);
+  globalThis.AD4Schedule.badge(sendSchedule,false);
+ }else{
+  sendOnly.disabled=sendToggle.disabled=sendSchedule.disabled=print.disabled=sendBase;
+  storedPrint.disabled=staticPreview;
+ }
+ if(sendBase&&!sendOptions.hidden)setSendOptions(false);
 }
 function printInfoList(rows){
  const list=make("dl");
@@ -2094,13 +2171,48 @@ const storedDetails=actionButton("ad4-v3-stored-info","File info",()=>{
  panel.append(heading,note,list,close);document.body.append(panel);
  panel.addEventListener("close",()=>panel.remove(),{once:true});panel.showModal();
 });
+const STORED_PRINT_TITLE="Review status and start the listed printer file; a retained upload copy does not verify its GX contents";
 const storedPrint=actionButton("ad4-v3-stored-print","Print stored file",()=>{
  const record=globalThis.AD4StoredPreview;
  if(record)globalThis.AD4Printer?.printStored(record.file,record.selection,record.slicedNozzle);
 },true);
-storedPrint.title="Review status and start the listed printer file; a retained upload copy does not verify its GX contents";
-const upload=actionButton("ad4-v3-send","Send only",()=>{if(!staticPreview)globalThis.AD4Printer?.upload(false)});
-upload.setAttribute("aria-label","Send to printer without printing");
+storedPrint.title=STORED_PRINT_TITLE;
+const sendOnly=actionButton("ad4-v3-send","Send only",()=>{if(!staticPreview)globalThis.AD4Printer?.upload(false)});
+sendOnly.setAttribute("aria-label","Send to printer without printing");
+const sendOptions=make("div","ad4-send-options");
+sendOptions.id="ad4-v3-send-menu";
+sendOptions.hidden=true;
+const sendSchedule=actionButton("ad4-v3-send-schedule","Send and schedule",()=>{
+ setSendOptions(false);
+ if(!staticPreview)globalThis.AD4Printer?.schedule?.();
+});
+sendSchedule.setAttribute("aria-label","Send to printer and schedule the print start");
+sendOptions.append(sendSchedule);
+const sendToggle=actionButton("ad4-v3-send-options","",()=>setSendOptions(sendOptions.hidden));
+sendToggle.setAttribute("aria-label","More send options");
+sendToggle.setAttribute("aria-controls","ad4-v3-send-menu");
+sendToggle.innerHTML=svg("chevron");
+const sendSplit=make("div","ad4-send-split");
+sendSplit.setAttribute("role","group");
+sendSplit.setAttribute("aria-label","Send to printer");
+sendSplit.append(sendOnly,sendToggle,sendOptions);
+function setSendOptions(open,restoreFocus=false){
+ sendOptions.hidden=!open;
+ sendToggle.setAttribute("aria-expanded",String(open));
+ if(restoreFocus)sendToggle.focus();
+}
+sendSplit.addEventListener("keydown",event=>{
+ if(event.key==="Escape"&&!sendOptions.hidden){
+  event.preventDefault();event.stopPropagation();setSendOptions(false,true);
+ }
+});
+sendSplit.addEventListener("focusout",event=>{
+ if(!sendSplit.contains(event.relatedTarget))setSendOptions(false);
+});
+document.addEventListener("pointerdown",event=>{
+ if(!sendOptions.hidden&&!sendSplit.contains(event.target))setSendOptions(false);
+});
+globalThis.AD4Icons?.hydrate?.(sendToggle);
 const print=actionButton("ad4-v3-print","Send + print",()=>{if(!staticPreview)globalThis.AD4Printer?.upload(true)},true);
 print.setAttribute("aria-label","Send to printer and start printing");
 const runSlice=actionButton("ad4-v3-run-slice","Slice model",()=>{if(!staticPreview)$("ad4-dock-slice")?.click();else notify("Slicing requires the private CuraEngine server")},true);
@@ -2112,10 +2224,10 @@ function renderTools(){
  }else if(current==="sliced"){
   if(globalThis.AD4StoredPreview)tools=[previewLayers,storedDetails,storedPrint];
   else if(savedPreviewOpen)tools=[previewLayers,openLibrary];
-  else tools=[previewLayers,sliceDetails,exportSplit,upload,print];
+  else tools=[previewLayers,sliceDetails,exportSplit,sendSplit,print];
  }
  if(tools.length!==action.childElementCount||tools.some((tool,index)=>tool!==action.children[index])){
-  setExportOptions(false);action.replaceChildren(...tools);
+  setExportOptions(false);setSendOptions(false);action.replaceChildren(...tools);
  }
  // Profile save/update actions live inside "Profiles & filters". Do not duplicate
  // them as a large green action that only toggles the panel (and can close it).
@@ -2142,6 +2254,10 @@ function renderTools(){
  previewLayers.hidden=!sliceReady()&&!savedPreviewOpen;
  updateSliceActions(hasModel()&&sliceReady());
 }
+document.addEventListener("ad4:schedule-state",()=>{
+ updatePrinterScheduleBadge(globalThis.AD4Schedule?.state);
+ updateSliceActions(hasModel()&&sliceReady());
+});
 function checkStatus(){}
 $("ad4-v3-file-label")?.addEventListener("click",()=>$("ad4-dock-model")?.click());
 $("stl-file")?.addEventListener("change",()=>{activate("preview");setTimeout(refreshState,500)});

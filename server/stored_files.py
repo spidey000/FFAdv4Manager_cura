@@ -73,6 +73,10 @@ def delete(handler, body, bridge):
     remote = body.get("file")
     if not isinstance(remote, str) or not remote.startswith("/data/"):
         raise ValueError("A /data/ file is required")
+    from . import print_scheduler
+    if print_scheduler.is_scheduled_file(bridge, remote):
+        return handler.json(409, {
+            "error": "Este archivo está reservado por la impresión programada. Cancela la programación primero."})
     listed = _listed_files(bridge)
     if remote not in listed:
         raise ValueError("File is not in the current printer listing")

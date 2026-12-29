@@ -68,13 +68,37 @@ La biblioteca pertenece a ese navegador, perfil y sitio; no se sincroniza con ot
 | --- | --- |
 | **Download GX** | Descarga el archivo para Adventurer 4 con miniatura y metadatos. Lo puedes copiar a una memoria USB sin conectar la impresora al servidor. |
 | **Flecha junto a Download GX → Download G-code** | Descarga el G-code en texto. No usa la impresora. |
-| **Send only** | Sube el archivo al almacenamiento de la Adventurer 4 sin solicitar el inicio. En el envío normal, el servidor prepara el formato **GX** que espera la impresora (G-code con cabecera y metadatos). |
+| **Send only** | Sube el archivo al almacenamiento de la Adventurer 4 sin solicitar el inicio. En el envío normal, el servidor prepara el formato **GX** que espera la impresora (G-code con cabecera y metadatos). La flecha junto al botón abre **Send and schedule**. |
+| **Send and schedule** | Sube el archivo ahora y programa el inicio para un día y hora locales. Mientras exista una impresión programada, el resto de envíos e impresiones quedan bloqueados con un reloj ámbar. |
 | **Send + print** | Tras la revisión y confirmación, sube el archivo y solicita iniciar la impresión en la máquina seleccionada. |
 | **Printer → Files** | Lista archivos de la impresora. En la sección de carga puedes inspeccionar un GX/G-code propio o convertir G-code a GX. Si el servidor conserva una copia para un archivo listado, **View** abre sus capas para revisión; no descarga ni verifica los bytes de la impresora. **Print stored file** es una acción separada. |
 
 **App → GX job files** permite añadir, quitar y ordenar etiquetas del nombre: modelo, material, altura de capa, tiempo, filamento y otros datos del perfil. La vista previa muestra el nombre del laminado activo o, si todavía no has laminado, el de un cubo de ejemplo. Puedes dejar solo **Model name** o conservar el orden inicial (**tiempo, filamento y modelo**). La misma preferencia se aplica al descargar y al enviar GX. En esa sección también puedes anotar la boquilla instalada para recibir un aviso si no coincide con la del archivo; no cambia el perfil de laminado.
 
-Antes de confirmar un inicio, comprueba la impresora destinataria, el estado, el material, las temperaturas y que la cama física esté libre y preparada. Supervisa el arranque. Un mensaje de aceptación del comando no sustituye la comprobación física.
+ Antes de confirmar un inicio, comprueba la impresora destinataria, el estado, el material, las temperaturas y que la cama física esté libre y preparada. Supervisa el arranque. Un mensaje de aceptación del comando no sustituye la comprobación física.
+
+### Programar una impresión
+
+En **Layers**, abre la flecha de **Send only** y elige **Send and schedule**. El
+cuadro muestra el archivo, la impresora y la zona horaria del navegador; elige
+el día y la hora de inicio y pulsa **Send and schedule**. El GX se sube en ese
+momento y el servidor guarda el trabajo como programado.
+
+Mientras hay un trabajo programado:
+
+- Los botones de enviar o imprimir de **Layers**, **Printer → Files**, las
+  herramientas de archivo y los archivos almacenados aparecen deshabilitados
+  con un reloj ámbar. **Printer**, en el menú superior, también muestra el reloj.
+- **Printer → Overview** muestra **Scheduled print** con el archivo, la hora y
+  los botones **Reschedule** y **Cancel schedule**, y **Current print** indica
+  **Scheduled**.
+- No se puede enviar ni iniciar otro trabajo, cambiar la conexión seleccionada
+  ni borrar el archivo reservado hasta cancelar o reprogramar el schedule.
+- Al llegar la hora, el servidor comprueba que la impresora esté disponible y
+  que el archivo siga existiendo. Si no puede iniciarlo, o si la hora se perdió
+  por más de cinco minutos, cancela el schedule y deja el aviso en
+  **App → Notifications**. La misma sección muestra otros avisos relevantes del
+  servidor y permite marcarlos como leídos o limpiarlos.
 
 ## 5. Sigue la impresión
 

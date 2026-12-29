@@ -105,9 +105,11 @@ Ninguna de estas peticiones se deja esperando en una cola ni se reintenta sola.
 
 | Método | Ruta | Función |
 | --- | --- | --- |
-| POST | `/api/printer/jobs?name=...&start=...` | Subida del slice desde la UI (texto G-code) |
-| POST | `/api/printer/upload?name=...&start=...` | Subida binaria de G-code o GX (límite 100 MiB) |
+| POST | `/api/printer/jobs?name=...&start=...&schedule_at=...` | Subida del slice desde la UI (texto G-code); con `schedule_at` guarda una impresión programada |
+| POST | `/api/printer/upload?name=...&start=...&schedule_at=...` | Subida binaria de G-code o GX (límite 100 MiB); admite `schedule_at` |
 | POST | `/api/printer/actions` | Lista de acciones permitidas: `print`, `pause`, `resume`, `cancel`, `fan_on`, `fan_off` |
+| GET | `/api/printer/schedule` | Impresión programada, notificaciones y hora del servidor |
+| POST | `/api/printer/schedule` | Gestiona el schedule: `cancel`, `reschedule`, `mark_read`, `dismiss`, `clear` |
 | GET | `/api/printer/tools/preview?file=...` | Miniatura BMP obtenida mediante M662, no el contenido completo del G-code |
 | GET | `/api/printer/tools/raw` | Respuesta textual de listado M661 |
 | POST | `/api/printer/files/download` | Descarga autenticada de un archivo `/data/...` presente en el listado actual; requiere `{"file":"/data/name.gx"}` y READY/IDLE |
@@ -126,6 +128,25 @@ a subir un GX con `gx_tags`, conserva el nombre recibido (normalizado).
 La vista previa y la conversión local no contactan con la impresora.
 
 `start=true` autoriza inicio físico; `start=false` no debe mandar M23/M24. Una subida exitosa confirma listado de nombre en la impresora, **no** una comparación byte a byte con su almacenamiento ni la seguridad del movimiento real. La validación térmica se repite en servidor, al margen de la interfaz. Los errores y los trabajos activos se gestionan de forma conservadora.
+
+### Impresión programada
+
+`schedule_at` acepta una fecha ISO-8601 con zona horaria y debe estar entre el
+futuro inmediato y un año. La subida se guarda con `start=false`; el archivo
+se transfiere en ese momento, pero el servidor solo solicita `print` cuando
+llega la hora. Mientras existe un schedule pendiente se rechazan con `409`
+otras subidas, `actions` con `action=print`, cambios de selección/perfil y el
+borrado del archivo reservado. El schedule se guarda en
+`DATA_DIR/print-schedule.json` y sobrevive a un reinicio.
+
+El worker del servidor comprueba el estado real al vencer: solo inicia si la
+impresora está `READY`/`IDLE`, el archivo sigue en el listado M661 y la
+conexión original sigue disponible. Si no puede ejecutarlo, o si la hora se
+perdió por más de cinco minutos, consume el schedule y añade una notificación
+`Scheduled print failed` visible en **App → Notifications**. Un inicio
+correcto deja una notificación `Scheduled print started`. Las notificaciones
+se limitan a las últimas 40 y se pueden marcar como leídas, descartar o
+limpiar con `POST /api/printer/schedule`.
 
 `/api/printer/files/download` y `/api/printer/files/delete` usan la inyección
 descubierta en M28/M29 solo después de comprobar que el nombre pertenece al
@@ -212,6 +233,7 @@ de FPS usan 10 por compatibilidad.
 | GET | `/api/printer/tools/log` | Descarga JSONL del monitor |
 | POST | `/api/printer/tools/wait` | Esperar estado o temperatura de cama con límite de tiempo |
 | POST | `/api/printer/notifications` | Iniciar/parar notificaciones Linux vía `notify-send` |
+| GET / POST | `/api/printer/schedule` | Consultar o gestionar la impresión programada y sus notificaciones |
 
 Los nombres de las acciones son allowlists, no ejecución de comandos arbitrarios. La monitorización/espera está limitada a una hora y se descartan valores de configuración no admitidos. Los controles urgentes de pausa/reanudar/cancelar se atienden sin mantener bloqueada la operación completa de transferencia o codificación.
 

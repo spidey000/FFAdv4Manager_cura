@@ -36,12 +36,12 @@ jobs:
           index=root/"index.html"
           assert index.is_file()
           html=index.read_text()
-          assert all(x in html for x in ("ad4-studio.js","ad4-studio.css","ad4-v3.js","ad4-v3.css","ad4-printer-dashboard.js"))
+          assert all(x in html for x in ("ad4-studio.js","ad4-studio.css","ad4-v3.js","ad4-v3.css","ad4-schedule.js","ad4-printer-dashboard.js"))
           assert (root/"js/app.mjs").is_file()
           assert (root/"ad4-manager.js").is_file()
           assert (root/"ad4-studio.js").is_file()
           assert (root/"ad4-studio.css").is_file()
-          assert (root/"ad4-v3.js").is_file() and (root/"ad4-v3.css").is_file() and (root/"ad4-printer-dashboard.js").is_file()
+          assert (root/"ad4-v3.js").is_file() and (root/"ad4-v3.css").is_file() and (root/"ad4-schedule.js").is_file() and (root/"ad4-printer-dashboard.js").is_file()
           assert (root/"demo-benchy.stl").is_file()
           assert (root/"demo-benchy.gcode").is_file()
           import json
@@ -62,7 +62,7 @@ jobs:
           import os
           revision=os.environ["GITHUB_SHA"][:12]
           for asset in ("js/app.mjs","main.css","ad4.css","ad4-settings.css",
-                        "ad4-studio.css","ad4-manager.js","ad4-studio.js","ad4-v3.css","ad4-v3.js","ad4-printer-dashboard.js"):
+                        "ad4-studio.css","ad4-manager.js","ad4-schedule.js","ad4-studio.js","ad4-v3.css","ad4-v3.js","ad4-printer-dashboard.js"):
               html=html.replace('"' + asset + '"','"' + asset + '?v=' + revision + '"')
           index.write_text(html)
           (root/".nojekyll").touch()
