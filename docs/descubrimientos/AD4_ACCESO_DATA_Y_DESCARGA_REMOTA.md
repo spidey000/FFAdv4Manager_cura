@@ -13,6 +13,7 @@ Este documento registra la investigación completa: superficie de red, protocolo
 - El firmware incluye **`curl` 7.55.1** utilizable desde la shell inyectada. Con `curl` se envió por HTTP el archivo real `/data/AD4_00_CONTROL.gx` al equipo de pruebas.
 - Archivo recuperado: **14 926 bytes**, SHA-256 `39640ba23a44df18d05e8daba400857c2c0208566e2811b9ae945acd418becb6`. El BMP de `M662` para ese archivo (14 454 bytes) coincide exactamente con el contenido en el offset 58.
 - El proceso `adventurer4-arm` (interfaz táctil y red) se colgó o reinició en varios intentos. Tras uno de los cuelgues la impresora perdió su configuración y pidió idioma de nuevo; el firmware siguió siendo v2.2.4 y los **94 archivos de `/data` se conservaron**. Al terminar, la impresora quedó en `READY`, sin trabajo activo.
+- **Borrado remoto de archivos GX**: no hay comando nativo de eliminación en el protocolo TCP 8899, pero la misma inyección de `M28`/`M29` permite ejecutar `rm` desde la shell. Se verificó creando y borrando un archivo de prueba (`M661` pasó de 94 a 95 y volvió a 94), sin tocar los 94 archivos existentes ni iniciar impresión.
 
 ## Identificación y superficie de red
 
@@ -112,6 +113,31 @@ El `POST` fue recibido y el archivo se guardó localmente en `/tmp/exfil_AD4_00_
 
 La coincidencia byte a byte del BMP de la impresora con un segmento del archivo descargado confirma que lo recibido es el archivo real de la impresora, no una reconstrucción ni una copia local del servidor.
 
+## Borrado remoto de archivos GX
+
+### Sin comando nativo por red
+
+`ServerListener::cmdReceived` de v2.2.4 implementa los comandos `M23-M29`, `M661-M663` y los demás comandos M/G de control; no existe un `M30` ni otro comando nativo de borrado en el protocolo TCP 8899. El puerto 8080 es solo la cámara. La pantalla local sí contiene `BuildFileManage::on_deleteFile_clicked()`, `CFileManager::deleteFile()` y `ffsdk::FileManager::remove()`, pero no se localizó un llamador remoto de `CFileManager::deleteFile()`.
+
+### Borrado remoto mediante `M28`/`M29` + `rm`
+
+La inyección de comandos del nombre de archivo permite ejecutar `rm` durante `M29`, con las mismas restricciones descritas para la descarga (sin `/` literales, usar tabuladores o `${IFS}` como separadores y mantener el basename en el límite de 255 bytes).
+
+Prueba realizada sobre un archivo propio de verificación, nunca sobre los archivos del usuario:
+
+1. Se creó `/data/del_verify_20261229.gx` vacío con `~M28 0 0:/user/del_verify_20261229.gx` y `~M29`. `M661` pasó de **94 a 95 archivos**.
+2. Se envió el nombre en `/tmp`:
+
+```text
+../tmp/delx.gx;S=$(printf<TAB>\\57);rm<TAB>-f<TAB>${S}data${S}del_verify_20261229.gx;#
+```
+
+3. `M29` respondió `Done saving file. ok` en unos 0,1 s.
+4. `M119` siguió en `READY` con `CurrentFile:` vacío.
+5. `M661` volvió a **94 archivos**; el archivo de prueba desapareció. Los otros 94 archivos no se modificaron.
+
+Conclusión: **sí se pueden borrar archivos GX de la impresora por red**, pero solo mediante la ejecución de comandos de la inyección `M28`/`M29`; no hay una API nativa de borrado. Es una operación destructiva y cualquier integración debe exigir autenticación, confirmación explícita y validación estricta de la ruta. Queda pendiente probar nombres reales con espacios y caracteres especiales y limpiar restos temporales en `/tmp` de la impresora.
+
 ## Otras vías investigadas
 
 - **Descarga nativa por red en 2.2.4**: no encontrada. `M661`/`M662` no devuelven el archivo completo y no se localizó FTP, SMB, HTTP de gestión ni otro puerto de archivos.
@@ -130,7 +156,8 @@ La coincidencia byte a byte del BMP de la impresora con un segmento del archivo 
 - No exponer los puertos **8899** ni **8080** a Internet; mantener la impresora en una LAN aislada o VLAN restringida.
 - Tratar cualquier nombre de archivo que se envíe a la impresora como entrada no confiable. Una futura integración de descarga/gestión remota debería evitar la inyección en el servidor o actualizar el firmware si hay corrección oficial.
 - Restringir las salidas de la impresora: el firmware tiene `curl`, `wget` y `telnet`, y puede iniciar conexiones salientes cuando se ejecuta una orden inyectada.
-- Hasta disponer de una operación de descarga verificada, no ofrecer un botón de descarga de GX en AD4 Studio que dependa de esta inyección; documentar esta prueba como PoC de laboratorio y no como API estable.
+ - Hasta disponer de una operación de descarga verificada, no ofrecer un botón de descarga de GX en AD4 Studio que dependa de esta inyección; documentar esta prueba como PoC de laboratorio y no como API estable.
+ - El borrado remoto mediante `rm` requiere la misma inyección y es destructivo: no exponerlo sin autenticación, confirmación y lista blanca de rutas; no ejecutarlo mientras haya una impresión en curso.
 
 ## Reproducción resumida
 
