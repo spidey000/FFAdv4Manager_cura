@@ -67,7 +67,7 @@ _HELP_TOPICS = {
     "monitor": "monitor --output PATH [--interval SECONDS] [--snapshots DIR]\n  Append printer status and state transitions to JSONL; optional still-image capture on change.",
     "notify": "notify --events paused,offline [--interval SECONDS] [--count N]\n  Send Linux desktop notifications via notify-send. A failed delivery exits 1 without emitting a JSON event for it.",
     "printer rename": "printer rename NAME\n  Set the reported printer name with M610 and verify it with M115.",
-    "fan": "fan {on,off}\n  Switch the layer/part-cooling fan. This does not control the enclosure fan.",
+    "fan": "fan {on,off} | fan layer {on,off} | fan chamber {on,off}\n  Control the layer/part-cooling fan (M106/M107) or the enclosure/chamber fan (M651 P100/M652). LAN speed control is not established.",
     "profiles": "profiles {list,show,add,update,delete}\n  Manage named local connection/camera profiles; use --profile NAME before another command.",
     "print": "print REMOTE_NAME [--force]\n  Select a file already on the printer and start it. Use the printer-side name, with or without /data/. This starts a physical print. It is refused while status reports printing unless --force is supplied.",
     "pause": "pause\n  Pause the current print.",
