@@ -159,6 +159,20 @@ Conclusión: **sí se pueden borrar archivos GX de la impresora por red**, pero 
  - Hasta disponer de una operación de descarga verificada, no ofrecer un botón de descarga de GX en AD4 Studio que dependa de esta inyección; documentar esta prueba como PoC de laboratorio y no como API estable.
  - El borrado remoto mediante `rm` requiere la misma inyección y es destructivo: no exponerlo sin autenticación, confirmación y lista blanca de rutas; no ejecutarlo mientras haya una impresión en curso.
 
+## Acceso al MCU y control avanzado de ventiladores
+
+La aplicación Linux de la impresora se comunica con el **MCU HC32F460** por `/dev/ttyS1` mediante `SerialObject`/`serialCheckCode`. El firmware del MCU tiene su propio intérprete de comandos, separado del servidor TCP de la aplicación.
+
+- El parser del MCU contempla valores PWM para los ventiladores:
+  - **Ventilador de capa**: `M106 S0-255` y `M107`.
+  - **Ventilador de caja**: `M651 P0-100` y `M652`.
+- El servidor TCP de la aplicación **no reenvía el valor recibido**: `cmd_M106` envía siempre `M106 S255` y `cmd_M651` envía siempre `M651 P100`. Por red solo se confirmó encender y apagar; el control de velocidad/RPM por LAN no está confirmado en v2.2.4.
+- No existe un puente genérico de G-code arbitrario por TCP 8899: los comandos están en una lista cerrada. Algunos manejadores reenvían parámetros (`G92`, `M653`, `M654`), pero `M653`/`M654` solo activan o desactivan un GPIO del MCU y no permiten inyectar comandos avanzados.
+- El **RCE de `M28`/`M29`** permite obtener una shell en la placa Linux y, en principio, escribir directamente en `/dev/ttyS1` para usar los comandos PWM del MCU. La vía está identificada, pero **no se probó la escritura concurrente** ni se desarrolló ningún comando nuevo; la aplicación ya mantiene abierto el puerto serie y las respuestas podrían mezclarse.
+- El **ventilador del hotend** no aparece como comando independiente en el parser del MCU ni en el firmware de aplicación. Las rutinas térmicas de la aplicación solo envían `M105`, `M104 S...` y `M140 S...`; no se encontró `M109` ni una orden de ventilador condicionada por la temperatura del hotend. Su activación parece gestionarla internamente el firmware térmico del MCU.
+- `M144`, `M145` y `M146` corresponden a iluminación, no a ventiladores. No se localizaron canales adicionales para el ventilador de electrónica/fuente.
+- Estado al cerrar esta investigación: impresora en `READY`, sin impresión iniciada, ventiladores de capa y caja apagados. No se enviaron comandos nuevos durante la documentación.
+
 ## Reproducción resumida
 
 1. Confirmar que la impresora está en `READY` y sin trabajo activo.
