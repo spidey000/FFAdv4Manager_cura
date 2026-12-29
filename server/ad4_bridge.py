@@ -4,6 +4,7 @@ The GitHub Pages demo has no printer API. Protected remote access must use
 Cloudflare Access JWT verification at this loopback-only origin.
 """
 import atexit
+from configparser import Error as ConfigError
 from contextlib import contextmanager
 from datetime import datetime, timezone
 import hashlib
@@ -24,6 +25,8 @@ import time
 import unicodedata
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
+
+from ffadv4manager.core.discovery import DEFAULT_PORT
 
 if __package__:
     from . import observability, printer_discovery
@@ -177,7 +180,9 @@ def cached_status(argv=None, reader=None):
 
 def display_status(force=False):
     """HTTP never waits for TCP: at most one background sample per connection."""
-    argv = cli_argv()
+    with STATE_LOCK:
+        selection = dict(SELECTED)
+        argv = cli_argv()
     key = tuple(argv)
     # No status subprocess while a transfer owns the server transaction lock.
     if not PRINTER_WRITE_LOCK.acquire(timeout=ADMISSION_TIMEOUT):
@@ -195,13 +200,22 @@ def display_status(force=False):
                 with bind_trace_id(identifier):
                     _sample_status(key, argv, None, reservation)
             threading.Thread(target=sample, daemon=True, name='AD4-status-sample').start()
-        state = {**_status_view(key), 'selection': dict(SELECTED)}
+        state = {**_status_view(key), 'selection': selection}
     # Local metadata only: no additional TCP queries or hardware pollers.
-    return with_estimated_print_times(state)
+    if not state['status_available'] or not state.get('current_file'):
+        return state
+    from server import current_job
+    try:
+        values = current_job.connection_values(sys.modules[__name__], selection)
+    except (OSError, ConfigError, ValueError, KeyError):
+        return state
+    return with_estimated_print_times(state, scope=_metadata_scope(values))
 
 
-def cached_read(name, reader, ttl=30, force=False):
-    key = (*cli_argv(), name)
+def cached_read(name, reader, ttl=30, force=False, *, argv=None):
+    if argv is None:
+        argv = cli_argv()
+    key = (*argv, name)
     with STATUS_CACHE_LOCK:
         if force:
             READ_CACHE.pop(key, None)
@@ -347,10 +361,20 @@ def estimated_layer_height(payload):
     return 0.2
 
 
-def _metadata_scope():
-    with STATE_LOCK:
-        profile, host = SELECTED['profile'], SELECTED['host']
-    return ('profile:' + profile) if profile else ('host:' + (host or HOST or 'default'))
+def _metadata_scope(values):
+    host = values.get('host')
+    if not isinstance(host, str) or not host.strip() or '\x00' in host:
+        return None
+    port = values.get('port', DEFAULT_PORT)
+    if isinstance(port, bool) or not isinstance(port, (int, str)):
+        return None
+    try:
+        port = int(port)
+    except ValueError:
+        return None
+    if not 1 <= port <= 65535:
+        return None
+    return 'endpoint:' + json.dumps([host, port], separators=(',', ':'))
 
 
 def _read_file_metadata():
@@ -361,13 +385,21 @@ def _read_file_metadata():
         return {}
 
 
-def with_estimated_print_times(state):
+def _metadata_for_scope(scope):
+    if scope is None:
+        return {}
+    # Legacy host/profile buckets do not establish which port received the upload.
+    scoped = _read_file_metadata().get(scope)
+    return scoped if isinstance(scoped, dict) else {}
+
+
+def with_estimated_print_times(state, *, scope):
     """Attach explicitly approximate times from stored upload metadata and SD bytes.
 
     This is a local-only decoration of an already-observed printer status.
     Unavailable, stale, inactive, inconsistent or unmatched jobs have no estimates.
     """
-    if (not isinstance(state, dict) or state.get('stale')
+    if (scope is None or not isinstance(state, dict) or state.get('stale')
             or state.get('status_available') is not True
             or str(state.get('machine_status') or '').upper()
             not in ('PRINTING', 'BUILDING', 'BUILDING_FROM_SD', 'PAUSED')):
@@ -393,8 +425,7 @@ def with_estimated_print_times(state):
     filename = remote.rsplit('/', 1)[-1]
     if not filename:
         return state
-    scoped = _read_file_metadata().get(_metadata_scope(), {})
-    fields = scoped.get(filename, {}) if isinstance(scoped, dict) else {}
+    fields = _metadata_for_scope(scope).get(filename)
     if not isinstance(fields, dict):
         return state
     duration = fields.get('estimated_seconds')
@@ -481,11 +512,15 @@ def inspect_upload_metadata(file):
     return metadata
 
 
-def save_upload_metadata(filename, metadata):
-    scope = _metadata_scope()
+def save_upload_metadata(filename, metadata, *, scope):
+    if scope is None:
+        return
     with STATE_LOCK:
         values = _read_file_metadata()
-        values.setdefault(scope, {})[filename] = {
+        scoped = values.get(scope)
+        if not isinstance(scoped, dict):
+            scoped = values[scope] = {}
+        scoped[filename] = {
             **metadata, 'uploaded_at': datetime.now(timezone.utc).isoformat()
         }
         DATA_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -494,29 +529,38 @@ def save_upload_metadata(filename, metadata):
         os.replace(temporary, FILE_METADATA_PATH)
 
 
-def listed_files(force=False):
-    return cached_read('files', lambda: json.loads(command('files', '--json')), force=force)
+def listed_files(force=False, *, argv=None):
+    if argv is None:
+        argv = cli_argv()
+    return cached_read('files', lambda: json.loads(command('files', '--json', _argv=argv)),
+                       force=force, argv=argv)
 
 
 def printer_file_details(force=False):
-    names = listed_files(force)
+    from server import current_job
+    bridge = sys.modules[__name__]
+    with STATE_LOCK:
+        selection = dict(SELECTED)
+        argv = cli_argv()
+    scope, values = current_job.connection(bridge, selection=selection)
+    names = listed_files(force, argv=argv)
     if not isinstance(names, list):
         raise ValueError('Invalid printer file listing')
-    metadata = _read_file_metadata().get(_metadata_scope(), {})
-    from server import current_job
-    scope, _ = current_job.connection(sys.modules[__name__])
-    source_index = current_job._index(sys.modules[__name__])
+    metadata = _metadata_for_scope(_metadata_scope(values))
+    source_index = current_job._index(bridge)
     result = []
     for name in names:
         if not isinstance(name, str):
             continue
         basename = name.rsplit('/', 1)[-1]
-        fields = metadata.get(basename, {})
+        fields = metadata.get(basename)
+        if not isinstance(fields, dict):
+            fields = {}
         source = source_index.get(scope + ':' + basename)
         digest = source.get('sha256', '') if isinstance(source, dict) else ''
         valid_digest = (isinstance(digest, str) and len(digest) == 64
                         and all(c in '0123456789abcdef' for c in digest))
-        local = current_job.archive_root(sys.modules[__name__]) / digest if valid_digest else None
+        local = current_job.archive_root(bridge) / digest if valid_digest else None
         has_retained_source = (isinstance(source, dict) and source.get('remote_file') == name
                                and local is not None and local.is_file() and not local.is_symlink())
         too_large = has_retained_source and local.stat().st_size > current_job.MAX_STORED_VIEW_BYTES
@@ -966,6 +1010,10 @@ class Handler(SimpleHTTPRequestHandler):
                         upload_layer_heights = [layer['z'] for layer in parse_toolpath(data, name)['layers']]
                     except ValueError:
                         pass  # Explicit uniform-height fallback, never the previous job.
+                from server import current_job
+                bridge = sys.modules[__name__]
+                preview_error = None
+                metadata_scope = None
                 with tempfile.TemporaryDirectory() as directory:
                     filename = Path(directory) / name
                     filename.write_bytes(data)
@@ -975,8 +1023,19 @@ class Handler(SimpleHTTPRequestHandler):
                         options.extend(('--gx-tags', gx_tags))
                     if start:
                         options.append('--start')
-                    output = command('upload', str(filename), *options, timeout=3600)
-                    metadata = inspect_upload_metadata(filename)
+                    with STATE_LOCK:
+                        selection = dict(SELECTED)
+                        argv = cli_argv()
+                    try:
+                        source_scope, values = current_job.connection(bridge, selection=selection)
+                        metadata_scope = _metadata_scope(values)
+                        if metadata_scope is None:
+                            preview_error = 'No valid printer host and port for upload metadata'
+                    except (OSError, ConfigError, ValueError, KeyError) as exc:
+                        preview_error = str(exc)
+                    output = command('upload', str(filename), *options, timeout=3600, _argv=argv)
+                    if metadata_scope is not None:
+                        metadata = inspect_upload_metadata(filename)
                 # The CLI chooses the printer filename using GX header metadata;
                 # report the actual destination returned by the CLI, not the
                 # temporary name used to pass the file to the converter.
@@ -986,14 +1045,12 @@ class Handler(SimpleHTTPRequestHandler):
                 remote_path = match.group(1).strip()
                 trace_event(DATA_DIR, 'printer.upload.confirmed', filename=name,
                             remote_path=remote_path, started=start)
-                preview_error = None
-                try:
-                    from server import current_job
-                    scope, _ = current_job.connection(sys.modules[__name__])
-                    current_job.remember(sys.modules[__name__], scope, remote_path, data, name)
-                except (OSError, ValueError, KeyError) as exc:
-                    preview_error = str(exc)  # Transfer/print already succeeded.
-                save_upload_metadata(remote_path.rsplit('/', 1)[-1], metadata)
+                if metadata_scope is not None:
+                    try:
+                        current_job.remember(bridge, source_scope, remote_path, data, name)
+                    except (OSError, ValueError, KeyError) as exc:
+                        preview_error = str(exc)  # Transfer/print already succeeded.
+                    save_upload_metadata(remote_path.rsplit('/', 1)[-1], metadata, scope=metadata_scope)
                 timelapse_capture = None
                 timelapse_error = None
                 if auto_timelapse:
