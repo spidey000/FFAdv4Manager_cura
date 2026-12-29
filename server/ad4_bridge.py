@@ -492,6 +492,39 @@ def save_upload_metadata(filename, metadata):
         os.replace(temporary, FILE_METADATA_PATH)
 
 
+def _inferred_filename_metadata(filename):
+    """Best-effort duration/date encoded in FlashForge-generated filenames.
+
+    M661 only returns names, so older files without local upload metadata would
+    otherwise sort as unknown despite carrying these prefixes.
+    """
+    seconds = None
+    for pattern in (
+        r'^(\d{1,3})h(\d{1,2})m(?:_|$)',
+        r'^(\d{2})_(\d{2})_',
+        r'\btime\s*\((\d{1,2})h(\d{1,2})m\)',
+    ):
+        match = re.search(pattern, filename, flags=re.I)
+        if not match:
+            continue
+        hours, minutes = int(match.group(1)), int(match.group(2))
+        total = hours * 3600 + minutes * 60
+        if minutes < 60 and 0 < total < 30 * 86400:
+            seconds = total
+            break
+    uploaded_at = None
+    match = re.search(
+        r'(?<!\d)(\d{4})-(\d{2})-(\d{2})T(\d{2})(\d{2})(\d{2})(?!\d)',
+        filename,
+    )
+    if match:
+        try:
+            uploaded_at = datetime(*map(int, match.groups()), tzinfo=timezone.utc).isoformat()
+        except ValueError:
+            pass
+    return {'estimated_seconds': seconds, 'uploaded_at': uploaded_at}
+
+
 def listed_files(force=False):
     return cached_read('files', lambda: json.loads(command('files', '--json')), force=force)
 
@@ -510,6 +543,16 @@ def printer_file_details(force=False):
             continue
         basename = name.rsplit('/', 1)[-1]
         fields = metadata.get(basename, {})
+        if not isinstance(fields, dict):
+            fields = {}
+        inferred = _inferred_filename_metadata(basename)
+        seconds = fields.get('estimated_seconds')
+        if (not isinstance(seconds, (int, float)) or isinstance(seconds, bool)
+                or not math.isfinite(seconds) or not 1 < seconds < 30 * 86400):
+            seconds = inferred['estimated_seconds']
+        uploaded_at = fields.get('uploaded_at')
+        if not isinstance(uploaded_at, str) or not uploaded_at.strip():
+            uploaded_at = inferred['uploaded_at']
         source = source_index.get(scope + ':' + basename)
         digest = source.get('sha256', '') if isinstance(source, dict) else ''
         valid_digest = (isinstance(digest, str) and len(digest) == 64
@@ -521,10 +564,10 @@ def printer_file_details(force=False):
         viewable = not too_large
         reason = 'Retained source exceeds the 70 MiB safe preview limit' if too_large else None
         result.append({'path': name, 'name': basename,
-                       'estimated_seconds': fields.get('estimated_seconds'),
+                       'estimated_seconds': seconds,
                        'hotend': fields.get('hotend'), 'bed': fields.get('bed'),
                        'nozzle_diameter': fields.get('nozzle_diameter') if has_retained_source else None,
-                       'uploaded_at': fields.get('uploaded_at'),
+                       'uploaded_at': uploaded_at,
                        'viewable': viewable, 'view_reason': reason,
                        'source_downloaded': viewable and isinstance(source, dict)
                        and source.get('remote_verified') is True})

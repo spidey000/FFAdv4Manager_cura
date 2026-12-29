@@ -248,6 +248,19 @@ def test_file_details_with_multiple_stored_files_keeps_retained_index(setup_job,
     assert files[1]['view_reason'] is None
 
 
+def test_file_details_infer_duration_and_upload_date_from_filename(setup_job, monkeypatch, tmp_path):
+    monkeypatch.setattr(bridge, 'listed_files', lambda *args, **kwargs: [
+        '/data/0h7m_0.01$_2gr_m_name_motor-ring_2026-03-07T175247_lw_0.4mm.gx',
+        '/data/00_16_0.38m_Spider_1.gx',
+        '/data/spool holder v1 time (1h38m) cost.gx',
+    ])
+    monkeypatch.setattr(bridge, 'FILE_METADATA_PATH', tmp_path / 'missing.json')
+    files = bridge.printer_file_details()
+    assert [file['estimated_seconds'] for file in files] == [420, 960, 5880]
+    assert files[0]['uploaded_at'] == '2026-03-07T17:52:47+00:00'
+    assert files[1]['uploaded_at'] is None
+
+
 def test_stale_status_never_associates_an_old_file_with_a_live_print(setup_job, monkeypatch):
     scope, _ = jobs.connection(bridge)
     jobs.remember(bridge, scope, '/data/test.gx', GCODE, 'original.gcode')

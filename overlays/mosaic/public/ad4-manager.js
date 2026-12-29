@@ -163,7 +163,10 @@ function sortedFiles(){
  const search=(document.getElementById("ad4-file-search")?.value||"").trim().toLocaleLowerCase();
  return files.filter(file=>!search||String(file.name).toLocaleLowerCase().includes(search)).sort((a,b)=>{
   if(sort==="duration")return (a.estimated_seconds??Infinity)-(b.estimated_seconds??Infinity)||a.name.localeCompare(b.name);
-  if(sort==="date")return (b.uploaded_at||"").localeCompare(a.uploaded_at||"")||a.name.localeCompare(b.name);
+  if(sort==="date"){
+   const time=value=>{const parsed=Date.parse(value||"");return Number.isFinite(parsed)?parsed:-Infinity};
+   return time(b.uploaded_at)-time(a.uploaded_at)||a.name.localeCompare(b.name);
+  }
   return a.name.localeCompare(b.name);
  });
 }

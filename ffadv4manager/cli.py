@@ -452,7 +452,7 @@ def main(argv: list[str] | None = None) -> int:
                     transaction_stage = "file_mutation"
                     if args.files_action == "download":
                         try:
-                            callback_port = int(os.environ.get("AD4_FILE_CALLBACK_PORT", "0"))
+                            callback_port = int(os.environ.get("AD4_FILE_CALLBACK_PORT", "8766"))
                         except ValueError as exc:
                             raise ValueError("Invalid AD4_FILE_CALLBACK_PORT") from exc
                         if not 0 <= callback_port <= 65535:

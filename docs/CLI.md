@@ -104,7 +104,10 @@ printer to send the file through a one-shot local HTTP receiver and writes
 `FILE` only after the complete payload arrives; it requires a known printer
 state and also works while a confirmed print is active. Delete is destructive,
 requires READY/IDLE, executes the removal and verifies that M661 no longer
-lists the name. Neither operation retries automatically. Both use the
+lists the name. Neither operation retries automatically. The download receiver
+uses a fixed local TCP port (default 8766, override with
+`AD4_FILE_CALLBACK_PORT`; 0 asks for an ephemeral port) and the host firewall
+must allow the printer's LAN address to reach that port. Both use the
 `M28`/`M29` transfer path documented in the [remote-data discovery notes](descubrimientos/AD4_ACCESO_DATA_Y_DESCARGA_REMOTA.md); the
 printer's temporary directory may retain leftovers if cleanup does not fit.
 

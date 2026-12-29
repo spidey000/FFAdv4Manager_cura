@@ -250,7 +250,7 @@ def test_download_stored_uses_safe_glob_and_callback(monkeypatch):
     assert result == "/data/A4 circle (1).gx"
     text = fake.sent[0].decode("utf-8")
     assert text.startswith("~M28 0 0:/user/../tmp/")
-    assert "curl\t-T\t${S}data${S}A*" in text
+    assert 'curl\t--data-binary\t"@$(printf\t%s\t${S}data${S}A*)' in text
     assert "http:${S}${S}192.168.0.35:45678${S}abcdefghijklmnopqrstuvwxyz012345" in text
     assert " " not in text[len("~M28 0 0:/user/"):].strip()
     assert fake.sent[1] == b"~M29\r\n"
