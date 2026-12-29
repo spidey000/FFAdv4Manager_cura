@@ -229,6 +229,51 @@ def test_upload_preamble_timeout_fails_closed(monkeypatch, tmp_path):
     assert console.sent == [b"~M601 S1\r\n"]
     assert sockets == []
 
+def test_chamber_fan_commands_use_m651_and_m652(monkeypatch):
+    fake = FakeSocket([b"ok\n", b"ok\n"])
+    monkeypatch.setattr(socket, "create_connection", lambda *_args, **_kwargs: fake)
+    client = FlashForgeClient("printer")
+    assert client.set_chamber_fan() == "ok\n"
+    assert client.chamber_fan_off() == "ok\n"
+    assert fake.sent == [b"~M651 P100\r\n", b"~M652\r\n"]
+
+
+def test_download_stored_uses_safe_glob_and_callback(monkeypatch):
+    fake = FakeSocket([b"ok\n", b"ok\n"])
+    monkeypatch.setattr(socket, "create_connection", lambda *_args, **_kwargs: fake)
+    url = "http://192.168.0.35:45678/abcdefghijklmnopqrstuvwxyz012345"
+    result = FlashForgeClient("printer").download_stored(
+        "/data/A4 circle (1).gx",
+        ["/data/A4 circle (1).gx", "/data/other.gx"],
+        url,
+    )
+    assert result == "/data/A4 circle (1).gx"
+    text = fake.sent[0].decode("utf-8")
+    assert text.startswith("~M28 0 0:/user/../tmp/")
+    assert "curl\t-T\t${S}data${S}A*" in text
+    assert "http:${S}${S}192.168.0.35:45678${S}abcdefghijklmnopqrstuvwxyz012345" in text
+    assert " " not in text[len("~M28 0 0:/user/"):].strip()
+    assert fake.sent[1] == b"~M29\r\n"
+
+
+def test_delete_stored_requires_listed_file_and_verifies_absence(monkeypatch):
+    fake = FakeSocket([b"ok\n", b"ok\n"])
+    listing = FakeSocket([b"CMD M661 Received.\r\nOK\r\n/data/other.gx:\x01m\n"])
+    sockets = [fake, listing]
+    monkeypatch.setattr(socket, "create_connection", lambda *_args, **_kwargs: sockets.pop(0))
+    assert FlashForgeClient("printer").delete_stored(
+        "/data/test.gx", ["/data/test.gx", "/data/other.gx"]
+    ) == "/data/test.gx"
+    assert b"rm\t-f\t${S}data${S}t*" in fake.sent[0]
+    assert fake.sent[1] == b"~M29\r\n"
+
+
+def test_stored_file_mutation_rejects_unlisted_names_before_connect(monkeypatch):
+    monkeypatch.setattr(socket, "create_connection", lambda *_args, **_kwargs: pytest.fail("must not connect"))
+    with pytest.raises(ValueError, match="not in the current printer listing"):
+        FlashForgeClient("printer").delete_stored("/data/missing.gx", ["/data/other.gx"])
+
+
 def test_upload_missing_m29_ack_fails_closed(monkeypatch, tmp_path):
     gcode = tmp_path / "part.gcode"
     gcode.write_bytes(b"G1 X1")

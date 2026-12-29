@@ -46,9 +46,10 @@ def control_session(host, port, timeout=2.0):
                 fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 break
             except BlockingIOError:
-                if time.monotonic() >= deadline:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
                     raise ControlBusy('Printer control busy; state unavailable, no command sent')
-                time.sleep(0.025)
+                time.sleep(min(0.025, remaining))
         held.add(key)
         try:
             yield

@@ -34,8 +34,16 @@ def run():
         requests.append(path)
         if path == '/camera/live':
             return route.fulfill(status=200, content_type='image/jpeg', headers={'Cache-Control': 'no-store'}, body=picture.getvalue())
-        if path.startswith('/files/source?'):
-            return route.fulfill(status=200, content_type='text/plain', body=CODE)
+        if path == '/files/open' and route.request.method == 'POST':
+            return route.fulfill(status=200, content_type='application/json', body=json.dumps({
+                'file': '/data/part.gx', 'text': CODE.decode(),
+                'source': {'kind': 'printer_download', 'sha256': 'b' * 64,
+                           'remote_verified': True, 'name': 'part.gx'}}))
+        if path == '/current-job/fetch' and route.request.method == 'POST':
+            state.update({'source': source, 'job_token': 'fixture',
+                          'geometry_available': True, 'layer_total': 3,
+                          'layer_current': 2, 'layer_estimated': True})
+            return route.fulfill(status=200, content_type='application/json', body=json.dumps({'source': source}))
         if path.startswith('/current-job/toolpath'): data = geometry
         elif path == '/current-job': data = state
         elif path == '/status': data = state['status']
@@ -73,6 +81,9 @@ def run():
                 assert page.locator("#ad4-live-camera-toggle").locator("xpath=ancestor::*[contains(@class,'ad4-live-visual-head')]").count()==1
                 assert page.locator("#ad4-live-toolpath-toggle").locator("xpath=ancestor::*[contains(@class,'ad4-live-visual-head')]").count()==1
                 assert page.locator('#ad4-live-consult, #ad4-live-stop').count()==0
+                fan_groups = page.locator('#ad4-fan-controls .ad4-printer-fan-group')
+                fan_boxes = [fan_groups.nth(index).bounding_box() for index in range(2)]
+                assert abs(fan_boxes[0]['y'] - fan_boxes[1]['y']) <= 1, f'Fan groups must share one row: {fan_boxes}'
                 page.wait_for_function('document.querySelector("#ad4-live-canvas canvas") !== null && document.querySelector("#ad4-live-camera").naturalWidth > 0',timeout=15000)
                 assert page.locator('#ad4-live-toolpath-toggle').is_checked()
                 assert page.locator('#ad4-live-camera-toggle').is_checked()
@@ -167,6 +178,8 @@ def run():
                 assert page.locator('#ad4-v3-send').count()==0
                 assert page.evaluate('globalThis.app.gui.slicer.exported_gcode') == original
                 assert page.evaluate('globalThis.AD4StoredPreview?.file?.name') == 'part.gx'
+                assert page.evaluate('globalThis.AD4StoredPreview?.downloaded') is True
+                assert any(path == '/files/open' for path in requests[request_start:])
                 assert not any('/tools/preview?' in path for path in requests), 'View must not substitute a thumbnail for G-code'
                 page.locator('#ad4-v3-top [data-route="preview"]').click()
                 assert page.evaluate('globalThis.AD4StoredPreview') is None
@@ -174,6 +187,27 @@ def run():
                 assert not errors, errors
                 page.close()
                 print(f'Simulated live job verified at {width}px',flush=True)
+            state.clear()
+            state.update({'status': {'machine_status': 'BUILDING_FROM_SD', 'current_file': '/data/part.gx', 'progress_percent': 42},
+                          'position': {'X': 10, 'Y': 0, 'Z': .5}, 'active': True, 'source': None,
+                          'job_token': None, 'layer_current': None, 'layer_total': None,
+                          'layer_estimated': True, 'geometry_available': False,
+                          'download_supported': True, 'source_error': 'No G-code source is available'})
+            auto_start = len(requests)
+            auto_page = browser.new_page(viewport={'width': 390, 'height': 1000})
+            auto_errors = []
+            auto_page.on('pageerror', lambda error: auto_errors.append(str(error)))
+            auto_page.on('dialog', lambda dialog: dialog.accept())
+            auto_page.route('**/api/printer/**', printer)
+            auto_page.route('**/api/slice/engine', lambda route: route.fulfill(status=503, content_type='application/json', body='{"available":false}'))
+            auto_page.goto('http://127.0.0.1:' + str(server.server_port), wait_until='domcontentloaded')
+            auto_page.wait_for_function('globalThis.AD4LiveRenderer && document.body.dataset.ad4EditorState==="ready" && document.querySelector("#ad4-v3-top [data-route=printer]")', timeout=45000)
+            auto_page.locator('#ad4-v3-top [data-route="printer"]').click()
+            auto_page.wait_for_function('document.querySelector("#ad4-live-canvas canvas") !== null', timeout=20000)
+            assert any('/current-job/fetch' in path for path in requests[auto_start:]), 'Missing G-code must trigger automatic download'
+            assert auto_page.evaluate('globalThis.AD4StoredPreview') is None
+            assert not auto_errors, auto_errors
+            auto_page.close()
             browser.close()
     finally:
         server.shutdown()

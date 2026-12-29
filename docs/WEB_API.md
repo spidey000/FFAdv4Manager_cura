@@ -78,13 +78,25 @@ Ninguna de estas peticiones se deja esperando en una cola ni se reintenta sola.
 | --- | --- | --- |
 | POST | `/api/printer/jobs?name=...&start=false|true` | Subida del slice desde la UI (texto G-code) |
 | POST | `/api/printer/upload?name=...&start=false|true` | Subida binaria de G-code o GX (límite 100 MiB) |
-| POST | `/api/printer/actions` | Lista de acciones permitidas: `print`, `pause`, `resume`, `cancel`, `fan_on`, `fan_off` |
+| POST | `/api/printer/actions` | Lista de acciones permitidas: `print`, `pause`, `resume`, `cancel`, `fan_on`, `fan_off`, `chamber_fan_on`, `chamber_fan_off` |
+| POST | `/api/printer/files/download` | Descarga autenticada de un archivo `/data/...` presente en el listado actual; requiere `{"file":"/data/name.gx"}` |
+| POST | `/api/printer/files/open` | Descarga el GX/G-code, lo valida, lo retiene y devuelve `{"file","text","source"}` para revisar capas |
+| POST | `/api/printer/files/delete` | Borrado autenticado y confirmado; requiere `{"file":"/data/name.gx","confirm":true}` y READY/IDLE |
 | GET | `/api/printer/tools/preview?file=...` | Miniatura BMP obtenida mediante M662, no el contenido completo del G-code |
 | GET | `/api/printer/tools/raw` | Respuesta textual de listado M661 |
 | POST | `/api/printer/tools/inspect?name=...` | Inspección local de archivo recibido |
 | POST | `/api/printer/tools/convert?name=...` | Conversión validada de G-code recibido a GX descargable |
 | POST | `/api/printer/tools/gx-name` | Vista previa local del nombre GX; no requiere una impresora |
 | POST | `/api/printer/tools/rename` | Cambia nombre de impresora (requiere confirmación de firmware) |
+
+`files/download`, `files/open` y `files/delete` usan los comandos CLI
+`files download`/`files delete`. Download/open exigen un estado de impresora
+conocido y pueden usarse durante una impresión confirmada; delete es
+destructivo, exige READY/IDLE y confirmación explícita, y comprueba que M661 ya
+no lista el nombre. La UI usa `files/open` al pulsar **View** y `files/delete`
+con la X roja de cada fila. Descarga y borrado utilizan el mecanismo
+`M28`/`M29` descubierto en la Adventurer 4; no se reintentan automáticamente.
+Un 502 de estas operaciones incluye `stage`, `outcome` y `retry_safe`.
 
 `jobs`, `upload` y `tools/convert` aceptan `gx_tags` con etiquetas únicas
 separadas por comas en el orden deseado (por ejemplo, `model,material,layer`).
@@ -156,9 +168,17 @@ de FPS usan 10 por compatibilidad.
 | GET | `/api/printer/current-job` | Estado del trabajo actual, origen de G-code, M114 y capa estimada |
 | GET | `/api/printer/current-job/toolpath` | Geometría por capas cuando hay fuente fiable |
 | POST | `/api/printer/current-job/associate` | Asociar explícitamente archivo de usuario al nombre remoto activo |
-| POST | `/api/printer/current-job/fetch` | Descarga solo mediante transporte **opcional verificado**, si está configurado |
+| POST | `/api/printer/current-job/fetch` | Descarga el GX/G-code del trabajo activo mediante `files download` (o `AD4_JOB_DOWNLOAD_ARGV`) y lo asocia al trabajo |
 
-**El stock Adventurer 4 no tiene un transporte de descarga de G-code acreditado en este proyecto.** M661 y M662 no son comandos de descarga del fichero. El servidor puede retener bytes originales de un upload previo y etiquetar su procedencia, o permitir asociar un archivo local. El adaptador de descarga externa se configura con `AD4_JOB_DOWNLOAD_ARGV`, pero no proporciona un descargador AD4 por sí solo. La capa se estima con alturas depositadas y M114; no representa la instrucción exacta en ejecución.
+M661 y M662 no descargan el archivo completo. La integración usa el mecanismo
+`M28`/`M29` descubierto en la Adventurer 4, a través de
+`ffadv4manager files download`; el adaptador externo opcional
+`AD4_JOB_DOWNLOAD_ARGV` sigue disponible para un transporte alternativo. La UI
+descarga automáticamente la fuente cuando hay un trabajo activo sin G-code
+retenido y representa el toolpath resultante; también puede reintentarse con
+**Fetch printer file**. Si la impresora o la descarga fallan, el motivo se
+muestra en la vista sin inventar capas. La capa se estima con alturas
+depositadas y M114; no representa la instrucción exacta en ejecución.
 
 ## Configuración, monitorización y avisos
 

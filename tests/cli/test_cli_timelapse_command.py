@@ -1,5 +1,8 @@
 import json
 from pathlib import Path
+from unittest.mock import Mock
+
+import pytest
 
 from ffadv4manager import cli
 from ffadv4manager.core.models import PrinterStatus
@@ -42,3 +45,50 @@ def test_timelapse_saves_interval_frames_and_manifest(monkeypatch, tmp_path, cap
     assert len(captured) == 3  # First photo was deleted because Y moved before the second reading.
     assert all(not path.exists() for path in captured)
     capsys.readouterr()
+
+
+@pytest.mark.parametrize(("error", "exit_code"), [
+    (cli.CameraError("could not read camera stream"), 1),
+    (OSError("could not write JPEG"), 1),
+    (KeyboardInterrupt(), 130),
+])
+def test_timelapse_stops_on_capture_error(monkeypatch, tmp_path, capsys, error, exit_code):
+    monkeypatch.setenv("FFADV4MANAGER_CONFIG", str(tmp_path / "config.ini"))
+    client = Mock()
+    client.position.return_value = {"Y": 0.0}
+    monkeypatch.setattr(cli, "FlashForgeClient", lambda *_a, **_kw: client)
+
+    def capture(_url, output):
+        output.write_bytes(b"partial")
+        raise error
+
+    monkeypatch.setattr(cli, "capture_first_frame", capture)
+    monkeypatch.setattr(cli.time, "sleep", lambda _: pytest.fail("capture errors must not retry"))
+    folder = tmp_path / "timelapse"
+    assert cli.main(["--host", "printer", "camera", "timelapse", str(folder), "--count", "1"]) == exit_code
+    result = capsys.readouterr()
+    assert result.out == ""
+    if exit_code == 1:
+        assert str(error) in result.err
+    assert not list(folder.iterdir())
+
+
+def test_timelapse_duration_without_a_centered_frame_fails(monkeypatch, tmp_path, capsys):
+    monkeypatch.setenv("FFADV4MANAGER_CONFIG", str(tmp_path / "config.ini"))
+    client = Mock()
+    client.position.return_value = {"Y": 10.0}
+    monkeypatch.setattr(cli, "FlashForgeClient", lambda *_a, **_kw: client)
+    now = [0.0]
+    monkeypatch.setattr(cli.time, "monotonic", lambda: now[0])
+
+    def sleep(seconds):
+        now[0] += seconds
+
+    monkeypatch.setattr(cli.time, "sleep", sleep)
+    capture = Mock()
+    monkeypatch.setattr(cli, "capture_first_frame", capture)
+    folder = tmp_path / "timelapse"
+    assert cli.main(["--host", "printer", "camera", "timelapse", str(folder), "--duration", "1"]) == 1
+    capture.assert_not_called()
+    assert "without a centered frame" in capsys.readouterr().err
+    assert not list(folder.iterdir())

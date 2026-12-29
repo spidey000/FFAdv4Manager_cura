@@ -12,7 +12,7 @@ class FakeClient:
         self.constructed.append(_args)
         self.renamed_to = None
 
-    def status(self):
+    def status(self, *, deadline=None):
         return PrinterStatus(raw="", machine_status="READY", bed_current=35, bed_target=0)
 
     def files(self):

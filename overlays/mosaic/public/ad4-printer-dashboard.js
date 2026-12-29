@@ -215,13 +215,8 @@
     }
     if(id==="ad4-cancel")b.classList.add("ad4-destructive");
    }
-   const fanLabel=document.createElement("p");
-   fanLabel.className="ad4-printer-subheading";fanLabel.textContent="Cooling fan";
-   const fanOff=$("ad4-fan_off"),fanOn=$("ad4-fan_on");
-   if(fanOff&&fanOn){
-    const fan=document.createElement("div");fan.className="ad4-printer-fan-controls";
-    fan.append(fanOff,fanOn);tools.after(fan);fan.before(fanLabel);
-   }
+   const fans=$("ad4-fan-controls");
+   if(fans&&tools){tools.after(fans);}
   }
  }
  const fileSection=section("files");

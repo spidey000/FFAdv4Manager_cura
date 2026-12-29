@@ -20,14 +20,20 @@ TRACKERS = OrderedDict()
 MAX_STORED_VIEW_BYTES = 70 * 1024 * 1024  # Bound full-text browser previews.
 
 
-def connection(bridge):
+def connection_values(bridge, selection):
     values = dict(config.load_config())
-    with bridge.STATE_LOCK:
-        selection = dict(bridge.SELECTED)
     if selection['profile']:
         values.update(profiles.get_profile(selection['profile']))
     elif selection['host'] or bridge.HOST:
         values['host'] = selection['host'] or bridge.HOST
+    return values
+
+
+def connection(bridge, *, selection=None):
+    if selection is None:
+        with bridge.STATE_LOCK:
+            selection = dict(bridge.SELECTED)
+    values = connection_values(bridge, selection)
     scope = hashlib.sha256(json.dumps(values, sort_keys=True).encode()).hexdigest()
     return scope, values
 
@@ -73,6 +79,38 @@ def remember(bridge, scope, remote, payload, name, kind='server_upload'):
         os.replace(temporary, root / 'index.json')
         TRACKERS.pop(scope, None)
     return index.get(key)
+
+
+def remember_download(bridge, remote, payload, name):
+    scope, _ = connection(bridge)
+    return remember(bridge, scope, remote, payload, name, kind='printer_download')
+
+
+def forget(bridge, remote):
+    scope, _ = connection(bridge)
+    key = scope + ':' + remote.rsplit('/', 1)[-1]
+    with LOCK:
+        index = _index(bridge)
+        if key not in index:
+            return False
+        index.pop(key)
+        temporary = archive_root(bridge) / 'index.tmp'
+        temporary.write_text(json.dumps(index))
+        os.replace(temporary, archive_root(bridge) / 'index.json')
+        TRACKERS.pop(scope, None)
+        return True
+
+
+def executable_text(payload, name):
+    text = executable_gcode(payload, name)
+    if not text.isascii():
+        try:
+            text.decode('utf-8')
+        except UnicodeDecodeError:
+            if Path(name).suffix.lower() != '.gx':
+                raise
+            text = text.decode('latin-1').encode('utf-8')
+    return text.decode('utf-8')
 
 
 def _read(bridge, argv, *args):
@@ -134,15 +172,20 @@ def snapshot(bridge, *, fresh=False, include_position=True):
               'layer_estimated': True, 'geometry_available': False, 'download_supported': False,
               'warning': 'Z-based estimate; Z-hop, parking and polling can differ from the executed layer.'}
     try:
-        result['download_supported'] = download_command() is not None
+        configured_downloader = download_command() is not None
     except ValueError as error:
+        configured_downloader = False
         result['download_error'] = str(error)
+    host = values.get('host')
+    result['download_supported'] = configured_downloader or (
+        isinstance(host, str) and bridge.private_ip(host)
+    )
     if not active:
         result['source'] = None
         result['source_error'] = 'No fresh, confirmed active print is available for live monitoring.'
         return result
     if not source:
-        result['source_error'] = 'No G-code source is available for this current file. Associate the exact file or configure a verified downloader.'
+        result['source_error'] = 'No G-code source is available for this current file; download it to render the toolpath.'
         return result
     token = hashlib.sha256((scope + ':' + name + ':' + source['sha256']).encode()).hexdigest()
     result['job_token'] = token
@@ -197,15 +240,8 @@ def stored_source(handler, remote, bridge):
     payload = path.read_bytes()
     if hashlib.sha256(payload).hexdigest() != digest:
         raise ValueError('Retained source failed checksum verification')
-    text = executable_gcode(payload, source['name'])
-    if not text.isascii():
-        try:
-            text.decode('utf-8')
-        except UnicodeDecodeError:
-            if Path(source['name']).suffix.lower() != '.gx':
-                raise
-            text = text.decode('latin-1').encode('utf-8')
-    return reply_bytes(handler, text, 'text/plain; charset=utf-8')
+    return reply_bytes(handler, executable_text(payload, source['name']).encode('utf-8'),
+                       'text/plain; charset=utf-8')
 
 
 def get(handler, path, url, bridge):
@@ -248,19 +284,30 @@ def post(handler, path, url, bridge):
             body = handler.data()
             if not isinstance(body, dict) or body.get('current_file') != remote:
                 raise ValueError('Current print changed before download')
+            listing_path = remote
+            if listing_path.startswith('0:/user/'):
+                listing_path = '/data/' + listing_path[len('0:/user/'):]
+            if not isinstance(listing_path, str) or not listing_path.startswith('/data/'):
+                raise ValueError('Current printer job is not stored in /data')
             command = download_command()
-            if command is None:
-                return handler.json(501, {'error': 'No verified AD4 file-download transport is configured. M661 lists files; M662 reads thumbnails.'})
+            host = values.get('host')
+            if command is None and not (isinstance(host, str) and bridge.private_ip(host)):
+                return handler.json(501, {'error': 'No printer file-download transport is available for this connection.'})
             with tempfile.TemporaryDirectory() as directory:
                 target = Path(directory) / 'downloaded.job'
-                substitutions = {'host': str(values.get('host', '')), 'port': str(values.get('port', 8899)),
-                                 'remote_file': remote, 'output': str(target)}
-                argv = [a.format_map(substitutions) for a in command]
-                completed = subprocess.run(argv, capture_output=True, timeout=60, check=False)
-                if completed.returncode or not target.is_file() or target.is_symlink() or target.stat().st_size > MAX_JOB_BYTES:
+                if command is not None:
+                    substitutions = {'host': str(values.get('host', '')), 'port': str(values.get('port', 8899)),
+                                     'remote_file': listing_path, 'output': str(target)}
+                    argv = [a.format_map(substitutions) for a in command]
+                    completed = subprocess.run(argv, capture_output=True, timeout=90, check=False)
+                    if completed.returncode:
+                        raise ValueError('Printer downloader failed')
+                else:
+                    bridge.command('files', 'download', listing_path, '--output', str(target), timeout=120)
+                if not target.is_file() or target.is_symlink() or target.stat().st_size > MAX_JOB_BYTES:
                     raise ValueError('Printer downloader failed or returned an invalid file')
                 payload = target.read_bytes()
-            name, kind = remote.rsplit('/', 1)[-1], 'printer_download'
+            name, kind = listing_path.rsplit('/', 1)[-1], 'printer_download'
         else:
             return handler.json(404, {'error': 'Unknown current-job action'})
         executable_gcode(payload, name)

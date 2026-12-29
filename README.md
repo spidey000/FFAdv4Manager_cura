@@ -154,6 +154,7 @@ Para acceso remoto, utiliza un túnel privado protegido con autenticación y con
 | [3DBenchy demo](docs/DEMO_BENCHY.md) | Procedencia del STL original y G-code visual, validación de activos y limitaciones de impresión |\n| [Gestor y visor de impresión actual](docs/PRINTER_INTEGRATION.md) | Conexiones, diagnósticos, origen del archivo, cámara y limitaciones |
 | [Referencia CLI](docs/CLI.md) | Comandos y opciones de <code>ffadv4manager</code> |
 | [API web](docs/WEB_API.md) | Endpoints locales y requisitos de autorización |
+| [Acceso a `/data` y descarga remota](docs/descubrimientos/AD4_ACCESO_DATA_Y_DESCARGA_REMOTA.md) | Investigación de seguridad y PoC de descarga de archivos de la Adventurer 4 v2.2.4 |
 | [Formato GX](docs/AD4_GX_METADATA.md) | Metadatos, miniaturas y validación |
 | [Despliegue protegido](docs/DEPLOY_CLOUDFLARE.md) | Acceso remoto y seguridad |
 | [Auditoría de UI](docs/AD4_UI_REGRESSION_TESTS.md) | Matriz de pruebas y tamaños de pantalla |

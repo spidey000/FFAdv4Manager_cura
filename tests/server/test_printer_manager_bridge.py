@@ -234,5 +234,86 @@ class BridgeChecks(unittest.TestCase):
         self.assertEqual(ctx.exception.code, 400)
 
 
+    def test_stored_file_download_receives_bounded_post_and_returns_bytes(self):
+        from server import stored_files
+        from urllib.request import Request, urlopen
+        payload = valid_test_gx()
+        base = 'http://127.0.0.1:' + str(self.port)
+
+        def fake_command(*args, **kwargs):
+            if args == ('files', '--json'):
+                return json.dumps(['/data/test.gx'])
+            if args[:2] == ('files', 'download') and args[2] == '/data/test.gx':
+                Path(args[args.index('--output') + 1]).write_bytes(payload)
+                return str(args[args.index('--output') + 1])
+            raise AssertionError(args)
+
+        with patch.object(stored_files, '_selected_connection', return_value='192.168.1.42'), \
+                patch.object(bridge, 'command', side_effect=fake_command):
+            req = Request(base + '/api/printer/files/download',
+                          data=json.dumps({'file': '/data/test.gx'}).encode(),
+                          headers={'Origin': base, 'Content-Type': 'application/json'}, method='POST')
+            with urlopen(req, timeout=6) as response:
+                self.assertEqual(response.read(), payload)
+                self.assertEqual(response.headers['Content-Type'], 'application/octet-stream')
+                self.assertIn('test.gx', response.headers['Content-Disposition'])
+
+    def test_stored_file_open_returns_validated_text_for_layers(self):
+        from server import stored_files
+        payload = valid_test_gx()
+
+        def fake_command(*args, **kwargs):
+            if args == ('files', '--json'):
+                return json.dumps(['/data/test.gx'])
+            if args[:2] == ('files', 'download') and args[2] == '/data/test.gx':
+                Path(args[args.index('--output') + 1]).write_bytes(payload)
+                return str(args[args.index('--output') + 1])
+            raise AssertionError(args)
+
+        with patch.object(stored_files, '_selected_connection', return_value='192.168.1.42'), \
+                patch.object(stored_files.current_job, 'remember_download',
+                             return_value={'kind': 'printer_download', 'remote_verified': True}), \
+                patch.object(bridge, 'command', side_effect=fake_command):
+            result = self.request('/api/printer/files/open', {'file': '/data/test.gx'})
+        self.assertEqual(result['file'], '/data/test.gx')
+        self.assertIn('G1 X1', result['text'])
+        self.assertEqual(result['source']['kind'], 'printer_download')
+
+    def test_stored_file_delete_requires_confirmation_and_listing(self):
+        from server import stored_files
+        calls = []
+
+        def fake_command(*args, **kwargs):
+            calls.append(args)
+            if args == ('files', '--json'):
+                return json.dumps(['/data/test.gx'])
+            if args[:2] == ('files', 'delete') and args[2] == '/data/test.gx':
+                return '/data/test.gx'
+            raise AssertionError(args)
+
+        with patch.object(bridge, 'command', side_effect=fake_command), \
+                patch.object(stored_files.current_job, 'forget') as forget:
+            for body in ({'file': '/data/test.gx'},
+                         {'file': '/data/other.gx', 'confirm': True},
+                         {'file': '/data/test.gx', 'confirm': False}):
+                with self.assertRaises(HTTPError):
+                    self.request('/api/printer/files/delete', body)
+            result = self.request('/api/printer/files/delete',
+                                  {'file': '/data/test.gx', 'confirm': True})
+            self.assertEqual(result, {'deleted': '/data/test.gx'})
+        self.assertIn(('files', 'delete', '/data/test.gx'), calls)
+        forget.assert_called_once_with(bridge, '/data/test.gx')
+
+    def test_chamber_fan_actions_are_whitelisted(self):
+        def cmd(*args, **kwargs):
+            self.assertEqual(args[:2], ('fan', 'chamber'))
+            return 'ok'
+        with patch.object(bridge, 'command', side_effect=cmd):
+            self.assertEqual(self.request('/api/printer/actions',
+                              {'action': 'chamber_fan_on'})['detail'], 'ok')
+            self.assertEqual(self.request('/api/printer/actions',
+                              {'action': 'chamber_fan_off'})['detail'], 'ok')
+
+
 if __name__ == '__main__':
     unittest.main()

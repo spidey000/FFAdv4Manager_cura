@@ -2466,3 +2466,34 @@ body[data-ad4-screen=printer] #ad4-v3-printer-page{
 .ad4-slice-details dt{color:#abc2ae}.ad4-slice-details dd{margin:0;min-width:0;overflow-wrap:anywhere;font-weight:650}
 .ad4-slice-details>button{width:100%;min-height:44px;background:#284632;border:1px solid #5b9669;
  border-radius:9px;color:#f1fff2;font-size:13px;font-weight:700}
+
+/* Fan controls stay grouped on one compact row; each fan owns its On/Off pair. */
+#ad4-v3-printer-page #ad4-manager .ad4-printer-fan-controls{
+ display:flex!important;flex-wrap:nowrap!important;align-items:center;gap:6px!important;margin-top:8px!important
+}
+#ad4-v3-printer-page #ad4-manager .ad4-printer-fan-group{
+ display:flex!important;flex:1 1 0;align-items:center;gap:4px!important;min-width:0
+}
+#ad4-v3-printer-page #ad4-manager .ad4-printer-fan-name{
+ flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+ font-size:10px!important;font-weight:700;color:#b9cdbf
+}
+#ad4-v3-printer-page #ad4-manager .ad4-printer-fan-group button{
+ flex:1 1 0;min-width:0!important;width:auto;min-height:38px!important;padding:6px 4px!important;
+ font-size:10px!important
+}
+#ad4-v3-printer-page #ad4-manager .ad4-file-row .ad4-file-delete{
+ flex:0 0 42px!important;min-width:42px!important;width:42px!important;height:42px;
+ min-height:42px!important;padding:0!important;border-radius:999px!important;
+ color:#ff8f86!important;border-color:#7a3c37!important;background:#3a2221!important;
+ font-size:21px!important;line-height:1;font-weight:800!important
+}
+#ad4-v3-printer-page #ad4-manager .ad4-file-row .ad4-file-delete:hover:not(:disabled){
+ color:#fff!important;background:#7f2c2c!important;border-color:#d45555!important
+}
+@media(max-width:375px){
+ #ad4-v3-printer-page #ad4-manager .ad4-printer-fan-controls{gap:4px!important}
+ #ad4-v3-printer-page #ad4-manager .ad4-printer-fan-group{gap:3px!important}
+ #ad4-v3-printer-page #ad4-manager .ad4-printer-fan-name{font-size:9px!important}
+ #ad4-v3-printer-page #ad4-manager .ad4-printer-fan-group button{padding:4px 2px!important}
+}

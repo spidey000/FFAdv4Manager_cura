@@ -749,7 +749,10 @@ export function ad4_delete_model(uuid) {
       <button id="ad4-refresh">Refresh</button><button id="ad4-discover">Discover</button>
       <button id="ad4-pause">Pause</button><button id="ad4-resume">Resume</button>
       <button id="ad4-cancel" class="ad4-destructive">Cancel print</button>
-      <button id="ad4-fan_on">Fan on</button><button id="ad4-fan_off">Fan off</button>
+    </div>
+    <div id="ad4-fan-controls" class="ad4-printer-fan-controls" role="group" aria-label="Fan controls">
+      <div class="ad4-printer-fan-group"><span class="ad4-printer-fan-name">Layer fan</span><button id="ad4-fan_on" type="button" aria-label="Turn layer fan on">On</button><button id="ad4-fan_off" type="button" aria-label="Turn layer fan off">Off</button></div>
+      <div class="ad4-printer-fan-group"><span class="ad4-printer-fan-name">Chamber fan</span><button id="ad4-chamber_fan_on" type="button" aria-label="Turn chamber fan on">On</button><button id="ad4-chamber_fan_off" type="button" aria-label="Turn chamber fan off">Off</button></div>
     </div>
   </section>
   <section class="ad4-section">

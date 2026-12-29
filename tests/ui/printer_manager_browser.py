@@ -22,15 +22,26 @@ def run():
     session = {'profile': 'AD4', 'host': None, 'notifying': False}
     state = {'machine_status': 'READY', 'bed_current': 25}
     record = {'running': False, 'encoding': False}
+    file_text = ';LAYER:0\nG1 X1 Y2 E1\n'
+    files = [{'path': '/data/test.gx', 'name': 'test.gx', 'estimated_seconds': 120, 'viewable': True, 'source_downloaded': False}]
     def api(route):
         req = route.request
         path = req.url.split('/api/printer', 1)[1]
         calls.append((req.method, path, req.post_data))
-        if path == '/files/source?file=%2Fdata%2Ftest.gx':
-            return route.fulfill(status=200, content_type='text/plain', body=';LAYER:0\nG1 X1 Y2 E1\n')
+        if path == '/files/open' and req.method == 'POST':
+            if json.loads(req.post_data) != {'file': '/data/test.gx'}:
+                return route.fulfill(status=422, content_type='application/json', body='{"error":"Unexpected file"}')
+            return route.fulfill(status=200, content_type='application/json', body=json.dumps({
+                'file': '/data/test.gx', 'text': file_text,
+                'source': {'kind': 'printer_download', 'remote_verified': True}}))
+        if path == '/files/delete' and req.method == 'POST':
+            body = json.loads(req.post_data)
+            files[:] = [item for item in files if item['path'] != body.get('file')]
+            return route.fulfill(status=200, content_type='application/json',
+                                 body=json.dumps({'deleted': body.get('file')}))
         if path == '/status': data = state
-        elif path.startswith('/files?'): data = [{'path': '/data/test.gx', 'name': 'test.gx', 'estimated_seconds': 120, 'viewable': True, 'source_downloaded': False}]
-        elif path == '/files': data = ['/data/test.gx']
+        elif path.startswith('/files?'): data = files
+        elif path == '/files': data = [item['path'] for item in files]
         elif path == '/timelapse': data = record
         elif path == '/timelapses': data = []
         elif path == '/profiles': data = ['AD4']
@@ -58,8 +69,9 @@ def run():
         try:
             with sync_playwright() as p:
                 browser = p.chromium.launch(headless=True, executable_path=os.environ.get("CHROME_BIN") or shutil.which("google-chrome") or shutil.which("chromium") or None, args=['--no-sandbox'])
-                for width in (390, 1280):
+                for width in (320, 390, 1280):
                     session['profile'] = 'AD4'
+                    files[:] = [{'path': '/data/test.gx', 'name': 'test.gx', 'estimated_seconds': 120, 'viewable': True, 'source_downloaded': False}]
                     page = browser.new_page(viewport={'width': width, 'height': 900})
                     errors = []
                     page.on('pageerror', lambda error: errors.append(str(error)))
@@ -85,8 +97,14 @@ def run():
                     assert not any('/tools/preview?' in path for _,path,_ in calls), 'Filename must not fetch a thumbnail'
                     page.locator('#ad4-file-list button', has_text='View').click()
                     page.wait_for_function('window.testStoredFile?.text?.includes("G1 X1")')
-                    assert page.evaluate('window.testStoredFile.file.source_downloaded') is False
+                    assert page.evaluate('window.testStoredFile.file.source_downloaded') is True
+                    assert any(method == 'POST' and path == '/files/open' for method, path, _ in calls)
                     assert 'Loading printer status' not in page.locator('#ad4-manager-status').inner_text()
+                    for fan_id in ('#ad4-fan_on', '#ad4-fan_off', '#ad4-chamber_fan_on', '#ad4-chamber_fan_off'):
+                        assert page.locator(fan_id).is_visible(), fan_id
+                    page.get_by_role('button', name='Delete test.gx from printer memory').click()
+                    page.wait_for_function('document.getElementById("ad4-file-list").textContent.includes("No files stored on the printer")')
+                    assert any(method == 'POST' and path == '/files/delete' for method, path, _ in calls)
                     page.locator('#ad4-local-job').set_input_files({'name': 'part.gcode', 'mimeType': 'text/plain', 'buffer': b'M104 S205\nM140 S55\nG1 X1\n'})
                     page.locator('#ad4-inspect-job').click()
                     page.wait_for_function('document.getElementById("ad4-inspect-result").textContent.includes("test-sha")')
@@ -106,7 +124,7 @@ def run():
             server.shutdown()
             server.server_close()
             thread.join(timeout=3)
-    print('Actual printer manager: discovery, profile editing, file inspection and upload passed at 390 and 1280 px')
+    print('Actual printer manager: discovery, profile editing, file open/delete, fans, inspection and upload passed at 320, 390 and 1280 px')
 
 
 if __name__ == '__main__':

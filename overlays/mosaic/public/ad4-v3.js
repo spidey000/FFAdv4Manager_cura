@@ -11,7 +11,7 @@ const root = document.body;
  * The build system replaces REVISION_UI with the exact frontend checkout hash.
  * Neither a GitHub Pages preview nor a failed API request may invent a backend version.
  */
-const VERSION_UI = "0.3.0";
+const VERSION_UI = "0.5.0";
 const REVISION_UI = "__AD4_FRONTEND_REV__";
 const validRevision = value => /^[0-9a-f]{7,40}$/i.test(value || "");
 const versionStamp = document.createElement("div");
@@ -370,7 +370,7 @@ function refreshState(){
  const slice=$("ad4-dock-slice");
  if(slice)slice.disabled=staticPreview || !model || !plateValid || $("slice-progress-container")?.dataset.active==="true";
  const newPreview=$("ad4-v3-preview-status");
- if(newPreview)newPreview.textContent=savedPreviewOpen?(globalThis.AD4StoredPreview?"Retained printer-file source · review only":"Saved G-code · preview only"):sliced?(staticPreview?"Demo G-code · preview only":"Real G-code ready"):"Slice a model to preview layers";
+ if(newPreview)newPreview.textContent=savedPreviewOpen?(globalThis.AD4StoredPreview?(globalThis.AD4StoredPreview.downloaded?"Downloaded printer GX · review only":"Retained printer-file source · review only"):"Saved G-code · preview only"):sliced?(staticPreview?"Demo G-code · preview only":"Real G-code ready"):"Slice a model to preview layers";
  const navSlice=$("ad4-v3-nav-slice");if(navSlice)navSlice.classList.toggle("ready",sliced);
  const slicingBusy=$("slice-progress-container")?.dataset.active==="true";
  const start=$("ad4-v3-run-slice");if(start){start.hidden=staticPreview||!model||sliced;start.disabled=staticPreview||slicingBusy||!plateValid}
@@ -1872,23 +1872,23 @@ document.addEventListener("ad4:last-slice-changed",async()=>{
  await loadRecoveredSlice();if(savedEntries[0])setSavedId(savedEntries[0].id);
 });
 document.addEventListener("ad4:stored-file-preview",event=>{
- const {file,text,selection}=event.detail||{};
+ const {file,text,selection,downloaded}=event.detail||{};
  const gui=globalThis.app?.gui;
  if(!file?.path||!text||!gui?.saved_preview||gui.slicer.cura_engine.active)return notify("Stored source is unavailable or slicing is in progress");
  if((modelCount()>0||savedPreviewOpen||sliceReady())&&
-    !confirm("Open the retained printer-file source for review? This replaces the current viewer preview, not your model or saved jobs."))return;
- globalThis.AD4StoredPreview={file,selection,slicedNozzle:globalThis.AD4Printer.nozzleFromGcode(text)};
+    !confirm("Open the downloaded printer GX for layer review? This replaces the current viewer preview, not your model or saved jobs."))return;
+ globalThis.AD4StoredPreview={file,selection,downloaded:downloaded===true,slicedNozzle:globalThis.AD4Printer.nozzleFromGcode(text)};
  gui.saved_preview.set_saved_preview({name:file.name,text});
  savedPreviewOpen=true;
  activate("sliced");refreshState();renderTools();
- notify(file.source_downloaded?"Previously downloaded source · current GX may differ":"Retained upload copy · printer GX contents unverified");
+ notify(downloaded?"Printer GX downloaded · layers preview only":file.source_downloaded?"Previously downloaded source · current GX may differ":"Retained upload copy · printer GX contents unverified");
 });
 const storedDetails=actionButton("ad4-v3-stored-info","File info",()=>{
  const file=globalThis.AD4StoredPreview?.file;if(!file)return;
  const panel=document.createElement("dialog");panel.className="ad4-slice-details";
  panel.setAttribute("aria-label","Stored file information");
  const heading=make("h2",null,"Stored file · review only");
- const note=make("p",null,file.source_downloaded?"Previously downloaded source · current GX may differ":"Retained server upload · printer GX contents unverified");
+ const note=make("p",null,globalThis.AD4StoredPreview?.downloaded?"Downloaded printer GX · current file may change later":file.source_downloaded?"Previously downloaded source · current GX may differ":"Retained server upload · printer GX contents unverified");
  const list=document.createElement("dl");
  for(const [label,value] of [["File",file.name],["Upload date",file.uploaded_at?new Date(file.uploaded_at).toLocaleString():"Not reported"],
   ["Print time · estimate",file.estimated_seconds!=null?"≈"+Math.round(file.estimated_seconds/60)+" min":"Not reported"],

@@ -43,3 +43,21 @@ def test_notify_distinguishes_communication_loss_partial_status_and_busy(monkeyp
     events = [json.loads(line)['event'] for line in capsys.readouterr().out.splitlines()]
     assert events == ['ready', 'offline', 'ready']
     assert len(desktop) == 3
+
+
+def test_notify_fails_without_emitting_event_when_helper_exits_nonzero(monkeypatch, tmp_path, capsys):
+    from unittest.mock import Mock
+
+    monkeypatch.setenv("FFADV4MANAGER_CONFIG", str(tmp_path / "config.ini"))
+    client = Mock()
+    client.status.return_value = PrinterStatus(raw="", machine_status="PAUSED")
+    monkeypatch.setattr(cli, "FlashForgeClient", lambda *_a, **_kw: client)
+    helper = tmp_path / "notify-send"
+    helper.write_text("#!/bin/sh\nexit 7\n")
+    helper.chmod(0o700)
+    monkeypatch.setattr(cli.shutil, "which", lambda _: str(helper))
+
+    assert cli.main(["--host", "printer", "notify", "--events", "paused", "--count", "1"]) == 1
+    result = capsys.readouterr()
+    assert result.out == ""
+    assert "exit status 7" in result.err

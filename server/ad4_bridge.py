@@ -518,19 +518,16 @@ def printer_file_details(force=False):
         has_retained_source = (isinstance(source, dict) and source.get('remote_file') == name
                                and local is not None and local.is_file() and not local.is_symlink())
         too_large = has_retained_source and local.stat().st_size > current_job.MAX_STORED_VIEW_BYTES
-        viewable = has_retained_source and not too_large
-        reason = None
-        if too_large:
-            reason = 'Retained source exceeds the 70 MiB safe preview limit'
-        elif not viewable:
-            reason = 'No retained source; printer GX download is unverified'
+        viewable = not too_large
+        reason = 'Retained source exceeds the 70 MiB safe preview limit' if too_large else None
         result.append({'path': name, 'name': basename,
                        'estimated_seconds': fields.get('estimated_seconds'),
                        'hotend': fields.get('hotend'), 'bed': fields.get('bed'),
                        'nozzle_diameter': fields.get('nozzle_diameter') if has_retained_source else None,
                        'uploaded_at': fields.get('uploaded_at'),
                        'viewable': viewable, 'view_reason': reason,
-                       'source_downloaded': viewable and source.get('remote_verified') is True})
+                       'source_downloaded': viewable and isinstance(source, dict)
+                       and source.get('remote_verified') is True})
     return result
 
 
@@ -870,7 +867,8 @@ class Handler(SimpleHTTPRequestHandler):
                         '/api/printer/selection', '/api/printer/profiles',
                         '/api/printer/profiles/delete', '/api/printer/timelapse',
                         '/api/printer/timelapses/delete',
-                        '/api/printer/notifications'):
+                        '/api/printer/files/download', '/api/printer/files/delete',
+                        '/api/printer/files/open', '/api/printer/notifications'):
             return self.send_error(404)
         if not self.request_authorized(write=True):
             return self.json(401 if ACCESS_CONFIG else 403, {'error': 'Unauthorized request'})
@@ -893,8 +891,13 @@ class Handler(SimpleHTTPRequestHandler):
     def printer_post(self, path, url, body=None):
         query = parse_qs(url.query, keep_blank_values=True)
         is_upload = path in ('/api/printer/jobs', '/api/printer/upload')
+        is_file_mutation = path in ('/api/printer/files/download', '/api/printer/files/delete',
+                                    '/api/printer/files/open')
         operation = ('upload_and_print' if query.get('start', ['false'])[0] == 'true'
-                     else 'upload') if is_upload else path.rsplit('/', 1)[-1]
+                     else 'upload') if is_upload else (
+                         'download' if path.endswith('/download') else
+                         'delete' if path.endswith('/delete') else
+                         'open' if path.endswith('/open') else path.rsplit('/', 1)[-1])
         filename = query.get('name', [None])[0] if is_upload else (
             body.get('file') if isinstance(body, dict) else None)
         trace_event(DATA_DIR, 'printer.transaction.started', operation=operation,
@@ -1009,10 +1012,19 @@ class Handler(SimpleHTTPRequestHandler):
             body = self.data() if body is None else body
             if not isinstance(body, dict):
                 raise ValueError('Formato JSON no válido')
+            if is_file_mutation:
+                from server import stored_files
+                if path.endswith('/download'):
+                    return stored_files.download(self, body, sys.modules[__name__])
+                if path.endswith('/delete'):
+                    return stored_files.delete(self, body, sys.modules[__name__])
+                return stored_files.open_for_review(self, body, sys.modules[__name__])
             if path == '/api/printer/actions':
                 action = body.get('action')
                 simple = {'pause': ('pause',), 'resume': ('resume',), 'cancel': ('cancel',),
-                          'fan_on': ('fan', 'on'), 'fan_off': ('fan', 'off')}
+                          'fan_on': ('fan', 'on'), 'fan_off': ('fan', 'off'),
+                          'chamber_fan_on': ('fan', 'chamber', 'on'),
+                          'chamber_fan_off': ('fan', 'chamber', 'off')}
                 if action == 'print':
                     auto_timelapse = body.get('timelapse') is True
                     capture_mode = body.get('timelapse_mode', 'interval')
@@ -1126,7 +1138,8 @@ class Handler(SimpleHTTPRequestHandler):
                 json.JSONDecodeError) as error:
             transaction = getattr(error, 'transaction', {})
             stage = transaction.get('stage', transaction_stage)
-            uncertain = (is_upload or (isinstance(body, dict) and body.get('action') == 'print')) and stage != 'preflight'
+            uncertain = (is_upload or is_file_mutation or
+                         (isinstance(body, dict) and body.get('action') == 'print')) and stage != 'preflight'
             detail = {'error': str(error), 'stage': stage,
                       'outcome': 'unknown' if uncertain else 'not_started',
                       'retry_safe': not uncertain}

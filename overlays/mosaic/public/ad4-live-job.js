@@ -25,6 +25,7 @@
  manager.querySelector(".ad4-grid").after(section);
  let nextReadAt=0;
  let viewing=false,inFlight=false,timer=null,renderer=null,token=null,snapshot=null,controller=null;
+ let fetchingSource=false,autoFetchFile=null,autoFetchAt=0,autoDownloadError=null;
  function text(id,value){$(id).textContent=value}
  function camera(){
   const img=$("ad4-live-camera");
@@ -42,23 +43,45 @@
   }
  }
  async function fetchSource(){
-  if(!snapshot?.status.current_file)return;
-  await P.post("/current-job/fetch",{current_file:snapshot.status.current_file});token=null;
+  const file=snapshot?.status.current_file;
+  if(!file||fetchingSource)return false;
+  fetchingSource=true;
+  try{
+   await P.post("/current-job/fetch",{current_file:file});token=null;
+   return true;
+  }finally{fetchingSource=false}
  }
  async function refresh(){
   if(!viewing||inFlight||!manager.open||document.hidden||P.busy||globalThis.AD4PreflightOpen||Date.now()<nextReadAt)return;
-  inFlight=true;const activeController=controller;
-  try{
-   const state=await P.api("/current-job",{signal:activeController.signal});
-   if(!viewing||activeController!==controller)return;
-   snapshot=state;nextReadAt=state.active?0:Date.now()+15000;
+   inFlight=true;const activeController=controller;
+   try{
+    let state=await P.api("/current-job",{signal:activeController.signal});
+    if(!viewing||activeController!==controller)return;
+    snapshot=state;nextReadAt=state.active?0:Date.now()+15000;
+    const missingSource=state.active&&!state.geometry_available&&!state.source&&state.download_supported;
+    if(missingSource&&!P.busy&&!fetchingSource&&
+       (autoFetchFile!==state.status.current_file||Date.now()-autoFetchAt>60000)){
+     autoFetchFile=state.status.current_file;autoFetchAt=Date.now();
+     try{
+      await fetchSource();
+      if(!viewing||activeController!==controller)return;
+      state=await P.api("/current-job",{signal:activeController.signal,force:true});
+      if(!viewing||activeController!==controller)return;
+      snapshot=state;nextReadAt=state.active?0:Date.now()+15000;
+      autoDownloadError=null;
+     }catch(error){
+      if(error.name==="AbortError")throw error;
+      autoDownloadError=error.message;
+     }
+    }
    if(state.layer_current!=null){
     globalThis.AD4LayerEstimate={file:state.status.current_file,layer:state.layer_current,total:state.layer_total,stamp:Date.now()};
     $("ad4-layer").textContent=state.layer_current+" / "+state.layer_total+" (estimated)";
    }
-   $("ad4-live-status").hidden=true;
-   $("ad4-live-fetch").disabled=!state.active||!state.download_supported;
-   $("ad4-live-fetch").title=state.download_supported?"Download the current file using the configured transport":"No verified AD4 G-code download transport is configured";
+    if(autoDownloadError){text("ad4-live-status","Automatic G-code download failed: "+autoDownloadError);$("ad4-live-status").hidden=false}
+    else $("ad4-live-status").hidden=true;
+    $("ad4-live-fetch").disabled=!state.active||!state.download_supported||fetchingSource;
+    $("ad4-live-fetch").title=state.download_supported?"Download the current file from the printer":"Printer file download is unavailable for this connection";
    const position=Object.fromEntries(Object.entries(state.position||{}).map(([axis,value])=>[axis.toUpperCase(),value]));
    const p=Object.entries(position).filter(([,value])=>Number.isFinite(value)).map(([axis,value])=>axis+" "+value.toFixed(2)).join(" · ");
    for(const axis of ["X","Y","Z"])text("ad4-live-"+axis.toLowerCase(),Number.isFinite(position[axis])?Number(position[axis]).toFixed(2)+" mm":"—");
@@ -92,10 +115,10 @@
   controller=new AbortController();timer=setInterval(refresh,3000);refresh();
  }
  function stop(){
-  viewing=false;manager.dataset.liveViewing="false";clearInterval(timer);timer=null;
-  controller?.abort();controller=null;
-  if(renderer){renderer.dispose();renderer=null}token=null;inFlight=false;
-  $("ad4-live-status").hidden=true;
+   viewing=false;manager.dataset.liveViewing="false";clearInterval(timer);timer=null;
+   controller?.abort();controller=null;
+   if(renderer){renderer.dispose();renderer=null}token=null;inFlight=false;autoDownloadError=null;
+   $("ad4-live-status").hidden=true;
  }
  $("ad4-live-toolpath-toggle").onchange=()=>{$("ad4-live-toolpath-toggle").checked?start():stop()};
  $("ad4-live-right").onclick=()=>renderer?.reset();

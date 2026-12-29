@@ -129,7 +129,7 @@ const printerStateLabel=s=>s?.connection_status==="partial"?"Partial response ·
  s?.status_available===false||!s?.machine_status?"Printer status unavailable":String(s.machine_status);
 function setHardwareAvailability(available){
  hardwareConnected=available;
- for(const id of ["ad4-fan_on","ad4-fan_off","ad4-snapshot","ad4-live-toggle"]){
+ for(const id of ["ad4-fan_on","ad4-fan_off","ad4-chamber_fan_on","ad4-chamber_fan_off","ad4-snapshot","ad4-live-toggle"]){
   const button=el(id);if(button)button.disabled=!available;
  }
  for(const id of ["ad4-upload","ad4-send-print"]){el(id).disabled=!available||!printerReady||activeJob||busy}
@@ -180,23 +180,25 @@ function renderFiles(){
   small.textContent=[file.estimated_seconds!=null?"≈"+duration(file.estimated_seconds):"",file.hotend!=null?file.hotend+"°C / "+fmt(file.bed,"°C"):"",date(file.uploaded_at)].filter(x=>x&&x!=="—").join(" · ")||"Stored on printer";
   meta.append(title,small);
   const view=document.createElement("button");view.type="button";view.textContent="View";
-  view.disabled=!file.viewable;
-  view.title=file.viewable?"Open the retained G-code in the read-only sliced viewer" :
-   file.view_reason||"No retained source: the printer can list files and return thumbnails, but GX download is unverified";
-  view.setAttribute("aria-label","View "+file.name+" — "+view.title);
-  view.addEventListener("click",async()=>{
-   try{
-    const selection=JSON.stringify(await api("/session"));
-    const blob=await api("/files/source?file="+encode(file.path));
-    if(selection!==JSON.stringify(await api("/session")))throw Error("Printer selection changed while opening the file");
-    document.dispatchEvent(new CustomEvent("ad4:stored-file-preview",{detail:{file,text:await blob.text(),selection}}));
-   }catch(error){say("Cannot view stored file: "+error.message,true)}
-  });
+  const viewDisabled=!file.viewable||!hardwareConnected||busy;
+  const viewReason=!file.viewable?file.view_reason||"File cannot be viewed":
+   !hardwareConnected?"Printer disconnected":busy?"Another printer action is running":
+   "Download this GX from the printer and open its layers for review";
+  view.disabled=viewDisabled;view.title=viewReason;
+  view.setAttribute("aria-label","View "+file.name+" — "+viewReason);
+  view.addEventListener("click",()=>openStoredFile(file));
   const start=document.createElement("button");start.textContent="Print";start.disabled=busy||!hardwareConnected||!printerReady||activeJob;
   const reason=busy?"Another printer action is running":!hardwareConnected?"Printer disconnected":activeJob?"A print is already running":"Review and start this stored file";
   start.title=reason;start.setAttribute("aria-label","Print "+file.name+" — "+reason);
   start.addEventListener("click",()=>printStored(file));
-  line.append(meta,view,start);holder.append(line);
+  const remove=document.createElement("button");remove.type="button";remove.className="ad4-file-delete ad4-destructive";remove.textContent="×";
+  const deleteDisabled=busy||!hardwareConnected||!printerReady||activeJob;
+  const deleteReason=busy?"Another printer action is running":!hardwareConnected?"Printer disconnected":
+   activeJob?"A print is already running":!printerReady?"Printer must be READY or IDLE":"Delete this file from printer memory";
+  remove.disabled=deleteDisabled;remove.title=deleteReason;
+  remove.setAttribute("aria-label","Delete "+file.name+" from printer memory");
+  remove.addEventListener("click",()=>deleteStored(file));
+  line.append(meta,view,start,remove);holder.append(line);
  }
  if(!list.length){const p=document.createElement("p");p.className="ad4-help";
   p.textContent=!hardwareConnected?"Files unavailable · Printer disconnected":files.length?"No files match your search":"No files stored on the printer";
@@ -204,6 +206,30 @@ function renderFiles(){
  el("ad4-files-page").textContent="Page "+(page+1)+" / "+pages;
  el("ad4-files-prev").disabled=page===0;
  el("ad4-files-next").disabled=page>=pages-1;
+}
+async function openStoredFile(file){
+ if(busy)return;
+ busy=true;setHardwareAvailability(hardwareConnected);say("Downloading GX from printer…");
+ try{
+  const selection=JSON.stringify(await api("/session"));
+  const result=await post("/files/open",{file:file.path});
+  if(selection!==JSON.stringify(await api("/session")))throw Error("Printer selection changed while opening the file");
+  Object.assign(file,{source_downloaded:true,viewable:true});
+  document.dispatchEvent(new CustomEvent("ad4:stored-file-preview",{detail:{file,text:result.text,selection,downloaded:true}}));
+  say("Downloaded "+file.name+" · opening layers");
+ }catch(error){say("Cannot view stored file: "+error.message,true)}
+ finally{busy=false;setHardwareAvailability(hardwareConnected);renderFiles();if(!document.hidden)await refresh().catch(()=>{})}
+}
+async function deleteStored(file){
+ if(busy)return;
+ if(!file?.path||!files.some(item=>item.path===file.path))return say("Refresh the printer file list before deleting",true);
+ if(!confirm("Permanently delete "+file.name+" from the printer's memory? This cannot be undone."))return;
+ await task("Deleting file",async()=>{
+  const result=await post("/files/delete",{file:file.path,confirm:true});
+  files=files.filter(item=>item.path!==file.path);
+  await loadFiles(true);
+  return result;
+ });
 }
 async function printStored(file,expectedSession=null,slicedNozzle=null){
  try{
@@ -373,7 +399,7 @@ el("ad4-refresh-files").addEventListener("click",()=>loadFiles(true).catch(e=>sa
 for(const id of ["ad4-file-sort","ad4-page-size"])el(id).addEventListener("change",()=>{page=0;renderFiles()});
 el("ad4-files-prev").addEventListener("click",()=>{page--;renderFiles()});
 el("ad4-files-next").addEventListener("click",()=>{page++;renderFiles()});
-for(const action of ["pause","resume","cancel","fan_on","fan_off"]){
+for(const action of ["pause","resume","cancel","fan_on","fan_off","chamber_fan_on","chamber_fan_off"]){
  el("ad4-"+action).addEventListener("click",()=>{
   if(action==="cancel"&&!confirm("Cancel the current physical print?"))return;
   task("Printer "+action,()=>post("/actions",{action}));
