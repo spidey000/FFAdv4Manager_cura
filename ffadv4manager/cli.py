@@ -4,7 +4,9 @@ import argparse
 from datetime import datetime, timezone
 import json
 import math
+import os
 from pathlib import Path
+import secrets
 import shutil
 import subprocess
 from contextlib import nullcontext
@@ -30,6 +32,8 @@ from ffadv4manager.core.gcode_to_gx import (
     is_gx,
 )
 from ffadv4manager.core.timelapse import capture_centered_frame
+from ffadv4manager.core.client import GX_MAGIC
+from ffadv4manager.core.transfer import TransferReceiver, local_ip_for
 from ffadv4manager.core.upload_naming import (
     DEFAULT_GX_TAGS, existing_gx_filename, gx_remote_filename, parse_gx_tags,
 )
@@ -208,6 +212,11 @@ def main(argv: list[str] | None = None) -> int:
     preview_cmd = files_sub.add_parser("preview", help="Save a printer-side BMP thumbnail")
     preview_cmd.add_argument("remote_name")
     preview_cmd.add_argument("--output", required=True)
+    download_cmd = files_sub.add_parser("download", help="Download a stored /data file to a local file")
+    download_cmd.add_argument("remote_name")
+    download_cmd.add_argument("--output", required=True)
+    delete_cmd = files_sub.add_parser("delete", help="Delete a stored /data file and verify its absence")
+    delete_cmd.add_argument("remote_name")
     sub.add_parser("files-raw")
 
     info_cmd = sub.add_parser("info", help="Read printer identity and firmware details")
@@ -409,7 +418,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         # Keep preflight, transfer, verification, selection and start atomic even
         # against separate monitor/timelapse CLI processes. Never retry writes.
-        with control_session(host, port) if args.command in ("upload", "print") else nullcontext():
+        file_mutation = args.command == "files" and args.files_action in ("download", "delete")
+        with control_session(host, port) if args.command in ("upload", "print") or file_mutation else nullcontext():
             if args.command == "status":
                 status = client.status()
                 if args.json:
@@ -423,6 +433,36 @@ def main(argv: list[str] | None = None) -> int:
                     bmp = client.preview_bmp(args.remote_name)
                     Path(args.output).write_bytes(bmp)
                     print(args.output)
+                elif args.files_action in ("download", "delete"):
+                    status = client.status()
+                    if not status.status_available or not status.ready_to_print:
+                        raise RuntimeError("Printer state unavailable or not ready; file mutation blocked")
+                    listed = client.files()
+                    transaction_stage = "file_mutation"
+                    if args.files_action == "download":
+                        try:
+                            callback_port = int(os.environ.get("AD4_FILE_CALLBACK_PORT", "0"))
+                        except ValueError as exc:
+                            raise ValueError("Invalid AD4_FILE_CALLBACK_PORT") from exc
+                        if not 0 <= callback_port <= 65535:
+                            raise ValueError("Invalid AD4_FILE_CALLBACK_PORT")
+                        receiver = TransferReceiver(local_ip_for(host, port),
+                                                    secrets.token_urlsafe(24), callback_port)
+                        try:
+                            client.download_stored(args.remote_name, listed, receiver.url)
+                            if not receiver.received.wait(10) or not receiver.payload:
+                                raise RuntimeError("Printer did not send the requested file")
+                            if args.remote_name.lower().endswith(".gx") and not receiver.payload.startswith(GX_MAGIC):
+                                raise RuntimeError("Downloaded file is not a valid GX archive")
+                            output = Path(args.output)
+                            temporary = output.with_name(output.name + ".part")
+                            temporary.write_bytes(receiver.payload)
+                            temporary.replace(output)
+                            print(output)
+                        finally:
+                            receiver.close()
+                    else:
+                        print(client.delete_stored(args.remote_name, listed))
                 else:
                     files = client.files()
                     if args.json:
@@ -515,7 +555,7 @@ def main(argv: list[str] | None = None) -> int:
     except KeyboardInterrupt:
         return 130
     except Exception as exc:  # noqa: BLE001 - CLI should show clear errors
-        if args.command in ("upload", "print"):
+        if args.command in ("upload", "print") or (args.command == "files" and args.files_action in ("download", "delete")):
             print("AD4_TRANSACTION_ERROR " + json.dumps({"stage": transaction_stage}), file=sys.stderr)
         print(f"Error: {exc}", file=sys.stderr)
         return 1

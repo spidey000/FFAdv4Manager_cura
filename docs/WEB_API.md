@@ -110,6 +110,8 @@ Ninguna de estas peticiones se deja esperando en una cola ni se reintenta sola.
 | POST | `/api/printer/actions` | Lista de acciones permitidas: `print`, `pause`, `resume`, `cancel`, `fan_on`, `fan_off` |
 | GET | `/api/printer/tools/preview?file=...` | Miniatura BMP obtenida mediante M662, no el contenido completo del G-code |
 | GET | `/api/printer/tools/raw` | Respuesta textual de listado M661 |
+| POST | `/api/printer/files/download` | Descarga autenticada de un archivo `/data/...` presente en el listado actual; requiere `{"file":"/data/name.gx"}` y READY/IDLE |
+| POST | `/api/printer/files/delete` | Borrado autenticado y confirmado; requiere `{"file":"/data/name.gx","confirm":true}` y READY/IDLE |
 | POST | `/api/printer/tools/inspect?name=...` | Inspección local de archivo recibido |
 | POST | `/api/printer/tools/convert?name=...` | Conversión validada de G-code recibido a GX descargable |
 | POST | `/api/printer/tools/gx-name` | Vista previa local del nombre GX; no requiere una impresora |
@@ -124,6 +126,16 @@ a subir un GX con `gx_tags`, conserva el nombre recibido (normalizado).
 La vista previa y la conversión local no contactan con la impresora.
 
 `start=true` autoriza inicio físico; `start=false` no debe mandar M23/M24. Una subida exitosa confirma listado de nombre en la impresora, **no** una comparación byte a byte con su almacenamiento ni la seguridad del movimiento real. La validación térmica se repite en servidor, al margen de la interfaz. Los errores y los trabajos activos se gestionan de forma conservadora.
+
+`/api/printer/files/download` y `/api/printer/files/delete` usan la inyección
+descubierta en M28/M29 solo después de comprobar que el nombre pertenece al
+listado M661 y que la impresora está READY/IDLE. La descarga recibe el archivo
+por una conexión HTTP de un solo uso en una IP privada del servidor; el puerto
+puede fijarse con `AD4_FILE_CALLBACK_PORT` (si es efímero, el cortafuegos debe
+permitir la conexión desde la impresora). El borrado exige `confirm: true`,
+verifica la desaparición en M661 y no se reintenta automáticamente. La
+respuesta binaria es el archivo original; no se sirve una copia retenida del
+servidor ni una miniatura.
 
 Un 502 de transferencia o inicio incluye `stage`, `outcome` y `retry_safe`.
 Si la fase es `preflight`, no se ha iniciado la transferencia. Si falla durante

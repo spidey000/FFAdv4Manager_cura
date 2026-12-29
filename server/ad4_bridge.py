@@ -923,7 +923,8 @@ class Handler(SimpleHTTPRequestHandler):
         if path not in ('/api/printer/jobs', '/api/printer/upload', '/api/printer/actions',
                         '/api/printer/selection', '/api/printer/profiles',
                         '/api/printer/profiles/delete', '/api/printer/timelapse',
-                        '/api/printer/timelapses/delete',
+                        '/api/printer/timelapses/delete', '/api/printer/files/download',
+                        '/api/printer/files/delete',
                         '/api/printer/notifications'):
             return self.send_error(404)
         if not self.request_authorized(write=True):
@@ -947,8 +948,11 @@ class Handler(SimpleHTTPRequestHandler):
     def printer_post(self, path, url, body=None):
         query = parse_qs(url.query, keep_blank_values=True)
         is_upload = path in ('/api/printer/jobs', '/api/printer/upload')
+        is_file_mutation = path in ('/api/printer/files/download', '/api/printer/files/delete')
         operation = ('upload_and_print' if query.get('start', ['false'])[0] == 'true'
-                     else 'upload') if is_upload else path.rsplit('/', 1)[-1]
+                     else 'upload') if is_upload else ('download' if path.endswith('/download')
+                                                      else 'delete' if is_file_mutation
+                                                      else path.rsplit('/', 1)[-1])
         filename = query.get('name', [None])[0] if is_upload else (
             body.get('file') if isinstance(body, dict) else None)
         trace_event(DATA_DIR, 'printer.transaction.started', operation=operation,
@@ -1076,6 +1080,11 @@ class Handler(SimpleHTTPRequestHandler):
             body = self.data() if body is None else body
             if not isinstance(body, dict):
                 raise ValueError('Formato JSON no válido')
+            if is_file_mutation:
+                from server import stored_files
+                if path.endswith('/download'):
+                    return stored_files.download(self, body, sys.modules[__name__])
+                return stored_files.delete(self, body, sys.modules[__name__])
             if path == '/api/printer/actions':
                 action = body.get('action')
                 simple = {'pause': ('pause',), 'resume': ('resume',), 'cancel': ('cancel',),
@@ -1195,7 +1204,8 @@ class Handler(SimpleHTTPRequestHandler):
                 json.JSONDecodeError) as error:
             transaction = getattr(error, 'transaction', {})
             stage = transaction.get('stage', transaction_stage)
-            uncertain = (is_upload or (isinstance(body, dict) and body.get('action') == 'print')) and stage != 'preflight'
+            uncertain = (is_upload or is_file_mutation or
+                         (isinstance(body, dict) and body.get('action') == 'print')) and stage != 'preflight'
             detail = {'error': str(error), 'stage': stage,
                       'outcome': 'unknown' if uncertain else 'not_started',
                       'retry_safe': not uncertain}

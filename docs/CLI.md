@@ -91,10 +91,21 @@ ffadv4manager watch --interval 2
 line. `files-raw` prints the unparsed response, which can be useful when
 diagnosing output the parser does not recognize.
 
-```sh
-ffadv4manager files
-ffadv4manager files-raw
-```
+ ```sh
+ ffadv4manager files
+ ffadv4manager files-raw
+ ffadv4manager files download REMOTE --output FILE.gx
+ ffadv4manager files delete REMOTE
+ ```
+
+`files download REMOTE --output FILE` y `files delete REMOTE` requieren
+que el listado actual contenga el nombre y que la impresora reporte READY/IDLE.
+Download pide a la impresora que haga un PUT HTTP a un receptor local de un solo
+uso y guarda el archivo recibido en `FILE`; delete ejecuta el borrado y
+verifica que el nombre desaparece de M661.
+Son operaciones que usan el mismo mecanismo de M28/M29 documentado en
+`docs/descubrimientos/AD4_ACCESO_DATA_Y_DESCARGA_REMOTA.md`; no se reintentan
+automáticamente y delete es destructivo.
 
 ### `discover`
 
