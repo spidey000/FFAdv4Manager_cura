@@ -158,6 +158,7 @@ Para acceso remoto o para actualizar un servicio ya instalado, consulta la [guí
 | [Despliegue protegido](docs/DEPLOY_CLOUDFLARE.md) | Acceso remoto y seguridad |
 | [Auditoría de UI](docs/AD4_UI_REGRESSION_TESTS.md) y [avisos del visor](docs/VIEWER_ERROR_CODES.md) | Pruebas y diagnóstico de problemas de importación, laminado y previsualización |
 | [Backlog de interfaz](docs/AD4_STUDIO_UI_BACKLOG.md) | Referencia histórica de diseño; no describe qué está disponible hoy |
+| [Acceso a `/data` y descarga remota](docs/descubrimientos/AD4_ACCESO_DATA_Y_DESCARGA_REMOTA.md) | Investigación de seguridad y PoC de descarga de archivos de la Adventurer 4 v2.2.4 |
 | [Instalación para agentes](AGENTS.md) | Guía breve para instalar, conectar la impresora y arrancar AD4 Studio |
 
 El código de la UI propia está en **<code>overlays/mosaic/</code>**. El directorio **<code>frontend/</code>** se genera con <code>scripts/prepare_mosaic.py</code> a partir del submódulo; **no debe modificarse como código fuente**. La API y CuraEngine están en <code>server/</code>, la lógica de impresora en <code>ffadv4manager/</code>, y los tests en <code>tests/</code>.
