@@ -77,11 +77,21 @@ def run():
                         page.goto(f'http://127.0.0.1:{port}/', wait_until='domcontentloaded')
                         page.wait_for_function("document.body.dataset.ad4EditorState === 'ready'", timeout=30000)
                         page.wait_for_function('globalThis.AD4Schedule !== undefined')
+                        page.wait_for_function(
+                            "document.getElementById('ad4-v3-toast')?.hidden === false")
+                        expect(page.locator('#ad4-v3-toast')).to_contain_text('Scheduled print failed')
+                        expect(page.locator('#ad4-v3-toast')).to_contain_text('Printer offline at scheduled time.')
+                        expect(page.locator('#ad4-v3-top button[data-route="app"] .ad4-notification-bubble')).to_have_text('1')
+                        page.screenshot(path='/tmp/ad4-schedule-return.png')
 
                         page.locator('#ad4-v3-top button[data-route="app"]').click()
                         page.locator('#ad4-notifications > summary').click()
                         expect(page.locator('#ad4-notifications-list')).to_contain_text('Scheduled print failed')
                         expect(page.locator('#ad4-notifications-list')).to_contain_text('Printer offline at scheduled time.')
+                        page.locator('#ad4-notifications-read').click()
+                        page.wait_for_function('globalThis.AD4Schedule.unread === 0')
+                        expect(page.locator('#ad4-v3-top button[data-route="app"] .ad4-notification-bubble')).to_have_count(0)
+                        page.locator('#ad4-v3-toast button').click()
                         page.locator('#ad4-v3-top button[data-route="preview"]').click()
                         page.locator('#stl-file').set_input_files(
                             str(ROOT / 'overlays/mosaic/public/demo-cube-20mm.stl'))

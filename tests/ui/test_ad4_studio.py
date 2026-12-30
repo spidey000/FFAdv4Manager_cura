@@ -72,13 +72,14 @@ def test_print_scheduler_is_packaged_and_visible():
     for key in ("schedule_at", "openScheduleDialog", "freshStatusForSchedule", "AD4Schedule"):
         assert key in manager
     for key in ("ad4-v3-send-options", "ad4-v3-send-schedule", "ad4-notifications",
-                "ad4-notification-item", "AD4Schedule"):
+                "ad4-notification-item", "ad4-notification-bubble", "returnNotificationShown",
+                "showScheduleNotification", "AD4Schedule"):
         assert key in shell
     for key in ("ad4-printer-scheduled", "Scheduled", "ad4-schedule-cancel",
                 "ad4-schedule-reschedule", "AD4Schedule"):
         assert key in dashboard
     for key in (".ad4-schedule-bubble", "--ad4-schedule-amber",
-                "button.ad4-schedule-locked", ".ad4-send-split"):
+                "button.ad4-schedule-locked", ".ad4-send-split", ".ad4-notification-bubble"):
         assert key in css
 
 

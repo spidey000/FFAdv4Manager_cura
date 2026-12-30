@@ -2488,6 +2488,11 @@ button.ad4-schedule-locked:disabled .ad4-schedule-bubble{opacity:1!important}
 .ad4-schedule-actions button{min-height:44px;border-radius:10px;border:1px solid #4c5e4f;background:#26352b;
  color:#e9f7e9;font-size:12px;font-weight:750}
 .ad4-schedule-actions button.ad4-primary{background:var(--ad4-schedule-amber);border-color:var(--ad4-schedule-amber);color:#211506}
+#ad4-v3-top .ad4-v3-icon-button.ad4-notification-host{overflow:visible!important}
+.ad4-notification-bubble{position:absolute;z-index:7;top:2px;left:calc(50% + 9px);min-width:18px;height:18px;
+ padding:0 4px;display:grid;place-items:center;border-radius:999px;background:var(--ad4-schedule-amber);
+ color:#211506;font-size:10px;font-weight:850;line-height:1;border:1px solid #0c0f10;pointer-events:none}
+.ad4-notification-bubble[data-severity=error]{background:#f08a72;color:#2a1d1b}
 #ad4-v3-app .ad4-notification-count{display:inline-grid;place-items:center;min-width:22px;height:22px;padding:0 6px;
  border-radius:999px;background:var(--ad4-schedule-amber);color:#211506;font-size:11px;font-weight:850}
 #ad4-v3-app .ad4-notification-count[hidden]{display:none!important}

@@ -145,8 +145,10 @@ conexión original sigue disponible. Si no puede ejecutarlo, o si la hora se
 perdió por más de cinco minutos, consume el schedule y añade una notificación
 `Scheduled print failed` visible en **App → Notifications**. Un inicio
 correcto deja una notificación `Scheduled print started`. Las notificaciones
-se limitan a las últimas 40 y se pueden marcar como leídas, descartar o
-limpiar con `POST /api/printer/schedule`.
+ se limitan a las últimas 40 y se pueden marcar como leídas, descartar o
+ limpiar con `POST /api/printer/schedule`. Un aviso no leído se muestra en la UI
+ como toast persistente si es un error y como contador en la pestaña **App**
+ hasta que se marque como leído o se limpie.
 
 Para que el schedule se ejecute aunque el servidor web esté caído, el comando
 `ffadv4manager schedule run` (pensado para cron o systemd timer) lee el mismo

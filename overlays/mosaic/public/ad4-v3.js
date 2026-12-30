@@ -1436,7 +1436,31 @@ app.innerHTML='<h2>App settings</h2><p>AD4 Studio · FlashForge Adventurer 4</p>
 '<div class="ad4-v3-app-card"><strong>Project</strong><a href="https://github.com/spidey000/FFAdv4Manager_cura" target="_blank" rel="noopener noreferrer">FFAdv4Manager_cura on GitHub</a></div>';
 root.append(app);
 const notificationsList=$("ad4-notifications-list"),notificationsCount=$("ad4-notifications-count");
+const appTopButton=top.querySelector('button[data-route="app"]');
+let returnNotificationShown=false;
+function updateAppNotificationBadge(state){
+ if(!appTopButton)return;
+ let bubble=appTopButton.querySelector(":scope > .ad4-notification-bubble");
+ const unread=Number(state?.unread||0);
+ if(unread>0){
+  appTopButton.classList.add("ad4-notification-host");
+  if(!bubble){bubble=make("span","ad4-notification-bubble");bubble.setAttribute("aria-hidden","true");appTopButton.append(bubble)}
+  const latestUnread=(state?.notifications||[]).find(item=>!item.read);
+  bubble.textContent=unread>9?"9+":String(unread);
+  bubble.dataset.severity=latestUnread?.severity==="error"?"error":"notice";
+  appTopButton.title=(latestUnread?.title||"Notification")+" — open App to review";
+ }else{
+  bubble?.remove();
+  appTopButton.classList.remove("ad4-notification-host");
+  appTopButton.removeAttribute("title");
+ }
+}
+function showScheduleNotification(item){
+ if(!item?.title&&!item?.message)return;
+ notify([item.title,item.message].filter(Boolean).join(": "),item.severity==="error"?0:9000);
+}
 function renderNotifications(state){
+ updateAppNotificationBadge(state);
  if(!notificationsList)return;
  const items=Array.isArray(state?.notifications)?state.notifications:[];
  notificationsList.replaceChildren();
@@ -1472,12 +1496,19 @@ $("ad4-notifications-clear")?.addEventListener("click",()=>{
  if(!confirm("Clear all notifications?"))return;
  globalThis.AD4Schedule?.mutate("clear").catch(error=>notify("Could not clear notifications: "+error.message));
 });
-document.addEventListener("ad4:schedule-state",event=>renderNotifications(event.detail));
-document.addEventListener("ad4:schedule-notification",event=>{
- const item=event.detail;
- if(item?.title||item?.message)notify([item.title,item.message].filter(Boolean).join(": "),9000);
+document.addEventListener("ad4:schedule-state",event=>{
+ renderNotifications(event.detail);
+ if(!returnNotificationShown){
+  const unread=(event.detail?.notifications||[]).find(item=>!item.read);
+  if(unread){returnNotificationShown=true;showScheduleNotification(unread)}
+ }
 });
+document.addEventListener("ad4:schedule-notification",event=>showScheduleNotification(event.detail));
 renderNotifications(globalThis.AD4Schedule?.state);
+if(!returnNotificationShown){
+ const initialUnread=(globalThis.AD4Schedule?.state?.notifications||[]).find(item=>!item.read);
+ if(initialUnread){returnNotificationShown=true;showScheduleNotification(initialUnread)}
+}
 const jobFiles=$("ad4-job-files"),tagList=$("ad4-gx-tags"),tagChoice=$("ad4-gx-tag-choice");
 const addTag=$("ad4-gx-tag-add"),resetTags=$("ad4-gx-tag-reset"),installedNozzle=$("ad4-installed-nozzle");
 const tagLabels={time:"Print time",filament:"Filament length",model:"Model name",material:"Material",

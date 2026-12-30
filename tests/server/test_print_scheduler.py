@@ -109,6 +109,27 @@ def test_future_job_does_not_contact_printer(isolated, monkeypatch):
     assert scheduler.state(bridge)['scheduled']['id'] == created['id']
 
 
+def test_unreachable_printer_creates_persistent_error_notification(isolated, monkeypatch):
+    now = datetime.now(timezone.utc)
+    created = make_schedule(now + timedelta(seconds=1))
+
+    def command(*args, **kwargs):
+        raise RuntimeError('connection refused')
+
+    monkeypatch.setattr(bridge, 'command', command)
+    result = scheduler.run_due(bridge, now=now + timedelta(seconds=2))
+    assert result['started'] is False
+    assert 'Printer status unavailable' in result['error']
+    state = scheduler.state(bridge)
+    assert state['scheduled'] is None
+    notification = state['notifications'][0]
+    assert notification['kind'] == 'scheduled_failed'
+    assert notification['severity'] == 'error'
+    assert notification['read'] is False
+    assert notification['schedule_id'] == created['id']
+    assert 'connection refused' in notification['message']
+
+
 def test_busy_printer_fails_closed_with_error_notification(isolated, monkeypatch):
     now = datetime.now(timezone.utc)
     created = make_schedule(now + timedelta(seconds=1))
