@@ -875,7 +875,12 @@ class Handler(SimpleHTTPRequestHandler):
             return self.json(409, {'error': 'Printer transaction already running; request was not queued',
                                    'outcome': 'not_started', 'retry_safe': True})
         try:
-            return operation()
+            try:
+                with print_scheduler.execution_lock(sys.modules[__name__], timeout=0):
+                    return operation()
+            except BlockingIOError:
+                return self.json(409, {'error': 'Scheduled print is running; request was not queued',
+                                       'outcome': 'not_started', 'retry_safe': True})
         finally:
             PRINTER_WRITE_LOCK.release()
 

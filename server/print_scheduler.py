@@ -4,14 +4,18 @@ The scheduler never polls the printer while idle. It only checks once a saved
 job's due time is reached, under the same write lock as uploads and print
 actions, and fails closed with a notification if the printer is not ready.
 """
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
+import fcntl
 import json
 import os
 import re
 import threading
+import time
 import uuid
 
 LOCK = threading.RLock()
+_LOCK_LOCAL = threading.local()
 WORKER = None
 STOP_EVENT = threading.Event()
 MAX_NOTIFICATIONS = 40
@@ -50,6 +54,65 @@ def _path(bridge):
     return bridge.DATA_DIR / 'print-schedule.json'
 
 
+def _lock_path(bridge, suffix):
+    return _path(bridge).with_suffix(suffix)
+
+
+def _open_lock_file(bridge, suffix):
+    path = _lock_path(bridge, suffix)
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    return os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+
+
+@contextmanager
+def _locked(bridge):
+    """Serialize state access across the web server and cron workers."""
+    with LOCK:
+        depth = getattr(_LOCK_LOCAL, 'state_depth', 0)
+        if depth == 0:
+            descriptor = _open_lock_file(bridge, '.lock')
+            try:
+                fcntl.flock(descriptor, fcntl.LOCK_EX)
+            except Exception:
+                os.close(descriptor)
+                raise
+            _LOCK_LOCAL.state_descriptor = descriptor
+        _LOCK_LOCAL.state_depth = depth + 1
+        try:
+            yield
+        finally:
+            _LOCK_LOCAL.state_depth = depth
+            if depth == 0:
+                descriptor = _LOCK_LOCAL.state_descriptor
+                del _LOCK_LOCAL.state_descriptor
+                try:
+                    fcntl.flock(descriptor, fcntl.LOCK_UN)
+                finally:
+                    os.close(descriptor)
+
+
+@contextmanager
+def execution_lock(bridge, timeout=0):
+    """Exclusive cross-process lock for printer operations and due-job execution."""
+    descriptor = _open_lock_file(bridge, '.run.lock')
+    deadline = time.monotonic() + max(0, timeout)
+    try:
+        while True:
+            try:
+                fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.025)
+        yield
+    finally:
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_UN)
+        finally:
+            os.close(descriptor)
+
+
 def _empty():
     return {'scheduled': None, 'notifications': []}
 
@@ -85,9 +148,14 @@ def _selection(bridge):
 
 
 def _argv_for(bridge, selection, *args):
-    argv = [bridge.CLI]
+    cli = getattr(bridge, 'CLI', 'ffadv4manager')
+    argv = list(cli) if isinstance(cli, (list, tuple)) else [cli]
+    selected = getattr(bridge, 'SELECTED', {}) or {}
     profile = selection.get('profile') if isinstance(selection, dict) else None
     host = selection.get('host') if isinstance(selection, dict) else None
+    if not profile and not host:
+        profile = selected.get('profile') if isinstance(selected, dict) else None
+        host = selected.get('host') if isinstance(selected, dict) else None
     if isinstance(profile, str) and profile:
         argv += ['--profile', profile]
     elif isinstance(host, str) and host:
@@ -115,7 +183,7 @@ def validate_remote_path(value):
 
 
 def state(bridge, *, now=None):
-    with LOCK:
+    with _locked(bridge):
         data = _load(bridge)
         notifications = data['notifications']
         return {
@@ -128,12 +196,12 @@ def state(bridge, *, now=None):
 
 
 def has_scheduled(bridge):
-    with LOCK:
+    with _locked(bridge):
         return isinstance(_load(bridge).get('scheduled'), dict)
 
 
 def is_scheduled_file(bridge, remote_path):
-    with LOCK:
+    with _locked(bridge):
         scheduled = _load(bridge).get('scheduled')
     return isinstance(scheduled, dict) and scheduled.get('remote_path') == remote_path
 
@@ -164,7 +232,7 @@ def create(bridge, *, remote_path, name, due_at, selection):
         'created_at': _iso(now),
         'selection': clean_selection,
     }
-    with LOCK:
+    with _locked(bridge):
         data = _load(bridge)
         if isinstance(data.get('scheduled'), dict):
             raise ScheduleConflict(
@@ -175,7 +243,7 @@ def create(bridge, *, remote_path, name, due_at, selection):
 
 
 def cancel(bridge, schedule_id=None):
-    with LOCK:
+    with _locked(bridge):
         data = _load(bridge)
         scheduled = data.get('scheduled')
         if not isinstance(scheduled, dict):
@@ -189,7 +257,7 @@ def cancel(bridge, schedule_id=None):
 
 def reschedule(bridge, schedule_id, due_at):
     due = validate_due(due_at)
-    with LOCK:
+    with _locked(bridge):
         data = _load(bridge)
         scheduled = data.get('scheduled')
         if not isinstance(scheduled, dict):
@@ -213,7 +281,7 @@ def add_notification(bridge, *, kind, severity, title, message, schedule_id=None
         'read': False,
         'schedule_id': schedule_id,
     }
-    with LOCK:
+    with _locked(bridge):
         data = _load(bridge)
         data['notifications'] = [notification, *data['notifications']][:MAX_NOTIFICATIONS]
         _save(bridge, data)
@@ -221,7 +289,7 @@ def add_notification(bridge, *, kind, severity, title, message, schedule_id=None
 
 
 def mark_read(bridge, notification_id=None):
-    with LOCK:
+    with _locked(bridge):
         data = _load(bridge)
         changed = False
         for item in data['notifications']:
@@ -239,7 +307,7 @@ def mark_read(bridge, notification_id=None):
 def dismiss(bridge, notification_id):
     if not isinstance(notification_id, str) or not notification_id:
         raise ValueError('Notificación no válida')
-    with LOCK:
+    with _locked(bridge):
         data = _load(bridge)
         data['notifications'] = [item for item in data['notifications']
                                  if not (isinstance(item, dict) and item.get('id') == notification_id)]
@@ -248,7 +316,7 @@ def dismiss(bridge, notification_id):
 
 
 def clear(bridge):
-    with LOCK:
+    with _locked(bridge):
         data = _load(bridge)
         data['notifications'] = []
         _save(bridge, data)
@@ -256,7 +324,7 @@ def clear(bridge):
 
 
 def _finish(bridge, scheduled, *, success, detail):
-    with LOCK:
+    with _locked(bridge):
         data = _load(bridge)
         current = data.get('scheduled')
         if not isinstance(current, dict) or current.get('id') != scheduled.get('id'):
@@ -300,6 +368,20 @@ def _fail(bridge, scheduled, reason):
     return {'started': False, 'error': reason, 'filename': scheduled.get('name')}
 
 
+def _listed_contains(listed, remote_path):
+    if not isinstance(listed, list) or not isinstance(remote_path, str):
+        return False
+    target = remote_path.rsplit('/', 1)[-1]
+    for item in listed:
+        if not isinstance(item, str):
+            continue
+        if item == remote_path:
+            return True
+        if item.startswith(('/data/', '0:/user/')) and item.rsplit('/', 1)[-1] == target:
+            return True
+    return False
+
+
 def _execute_locked(bridge, scheduled):
     argv = _argv_for(bridge, scheduled.get('selection'))
     try:
@@ -319,7 +401,7 @@ def _execute_locked(bridge, scheduled):
         listed = json.loads(bridge.command('files', '--json', timeout=20, _argv=argv))
     except Exception as exc:
         return _fail(bridge, scheduled, 'Could not verify the stored file: ' + str(exc))
-    if not isinstance(listed, list) or scheduled.get('remote_path') not in listed:
+    if not _listed_contains(listed, scheduled.get('remote_path')):
         return _fail(bridge, scheduled, 'The scheduled file is no longer on the printer')
     try:
         output = bridge.command('print', scheduled['remote_path'], timeout=50, _argv=argv)
@@ -333,7 +415,7 @@ def _execute_locked(bridge, scheduled):
 def run_due(bridge, *, now=None):
     """Execute the pending schedule if due; never waits behind an active write."""
     now = _now() if now is None else now
-    with LOCK:
+    with _locked(bridge):
         scheduled = _load(bridge).get('scheduled')
         if not isinstance(scheduled, dict):
             return None
@@ -351,21 +433,25 @@ def run_due(bridge, *, now=None):
     if not bridge.PRINTER_WRITE_LOCK.acquire(timeout=0):
         return None
     try:
-        with LOCK:
-            current = _load(bridge).get('scheduled')
-            if not isinstance(current, dict) or current.get('id') != scheduled.get('id'):
-                return None
-            try:
-                current_due = _parse_time(current.get('due_at'))
-                if current_due > now:
-                    return None
-                if now - current_due > MISSED_GRACE:
-                    minutes = int((now - current_due).total_seconds() // 60)
-                    return _fail(bridge, current,
-                                 f'Missed scheduled time by {minutes} min; printer was not started')
-            except ValueError:
-                return _fail(bridge, current, 'Invalid scheduled time')
-        return _execute_locked(bridge, current)
+        try:
+            with execution_lock(bridge, timeout=0):
+                with _locked(bridge):
+                    current = _load(bridge).get('scheduled')
+                    if not isinstance(current, dict) or current.get('id') != scheduled.get('id'):
+                        return None
+                    try:
+                        current_due = _parse_time(current.get('due_at'))
+                        if current_due > now:
+                            return None
+                        if now - current_due > MISSED_GRACE:
+                            minutes = int((now - current_due).total_seconds() // 60)
+                            return _fail(bridge, current,
+                                         f'Missed scheduled time by {minutes} min; printer was not started')
+                    except ValueError:
+                        return _fail(bridge, current, 'Invalid scheduled time')
+                return _execute_locked(bridge, current)
+        except BlockingIOError:
+            return None
     finally:
         bridge.PRINTER_WRITE_LOCK.release()
 

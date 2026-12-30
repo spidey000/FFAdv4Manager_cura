@@ -95,10 +95,14 @@ Mientras hay un trabajo programado:
 - No se puede enviar ni iniciar otro trabajo, cambiar la conexión seleccionada
   ni borrar el archivo reservado hasta cancelar o reprogramar el schedule.
 - Al llegar la hora, el servidor comprueba que la impresora esté disponible y
-  que el archivo siga existiendo. Si no puede iniciarlo, o si la hora se perdió
-  por más de cinco minutos, cancela el schedule y deja el aviso en
-  **App → Notifications**. La misma sección muestra otros avisos relevantes del
-  servidor y permite marcarlos como leídos o limpiarlos.
+   que el archivo siga existiendo. Si no puede iniciarlo, o si la hora se perdió
+   por más de cinco minutos, cancela el schedule y deja el aviso en
+   **App → Notifications**. La misma sección muestra otros avisos relevantes del
+   servidor y permite marcarlos como leídos o limpiarlos.
+- Para que el trabajo se ejecute aunque el servidor web esté caído, configura
+  una entrada de cron con `ffadv4manager schedule run` usando el mismo usuario,
+  configuración y directorio de datos que el servicio; consulta
+  [la guía de despliegue](DEPLOY_CLOUDFLARE.md#programación-por-cron).
 
 ## 5. Sigue la impresión
 

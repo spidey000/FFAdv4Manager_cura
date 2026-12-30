@@ -242,6 +242,38 @@ ffadv4manager print /data/model.gcode --force
 This starts a physical print; check the printer and file first. `--force`
 bypasses the reported-printing check only.
 
+### `schedule run`
+
+One-shot entry point for a cron job or systemd timer. It reads the pending
+schedule saved by AD4 Studio, does nothing before the due time, and when due
+verifies READY/IDLE plus the M661 listing before calling the normal CLI
+`print` path. It uses the same data directory as AD4 Studio:
+
+```sh
+AD4_DATA_DIR=/home/ad4studio/.local/share/ffadv4manager-cura \
+  ffadv4manager schedule run --json
+```
+
+The saved schedule already contains the selected printer profile or host. The
+command uses the same config file as the service account and does not require
+the web server to be running. It returns `0` when there is no schedule, it is
+not due, it is deferred behind another printer operation, or the print starts;
+a due job that fails returns `1` and records a `Scheduled print failed` notice
+visible in **App → Notifications**. `--data-dir PATH` is equivalent to setting
+`AD4_DATA_DIR`. Do not run two cron entries against different data
+directories; use the same one as the AD4 Studio service.
+
+Example crontab entry (recognize the service user and paths; do not copy the
+paths blindly):
+
+```text
+* * * * * cd /opt/FFAdv4Manager_cura && AD4_DATA_DIR=/home/ad4studio/.local/share/ffadv4manager-cura /opt/FFAdv4Manager_cura/.venv/bin/ffadv4manager schedule run --json >> /home/ad4studio/.local/share/ffadv4manager-cura/scheduler-cron.log 2>&1
+```
+
+The server also keeps an in-process scheduler as a fallback while it is
+running. Both paths share a file execution lock, so they do not start the same
+scheduled job twice; cron provides the guarantee when the web server is down.
+
 ### `pause`, `resume`, and `cancel`
 
 These send the corresponding control action to the printer:

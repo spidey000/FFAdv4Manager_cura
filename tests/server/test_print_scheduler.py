@@ -129,6 +129,32 @@ def test_busy_printer_fails_closed_with_error_notification(isolated, monkeypatch
     assert 'BUILDING_FROM_SD' in notification['message']
 
 
+def test_due_job_accepts_m661_data_namespace_for_user_upload(isolated, monkeypatch):
+    now = datetime.now(timezone.utc)
+    created = make_schedule(now + timedelta(seconds=1))
+    def command(*args, **kwargs):
+        if args == ('status', '--json'):
+            return json.dumps({'machine_status': 'READY', 'status_available': True})
+        if args == ('files', '--json'):
+            return json.dumps(['/data/test.gx'])
+        if args == ('print', created['remote_path']):
+            return 'M23 ok\nM24 ok\n'
+        raise AssertionError(args)
+    monkeypatch.setattr(bridge, 'command', command)
+    assert scheduler.run_due(bridge, now=now + timedelta(seconds=2))['started'] is True
+
+
+def test_execution_lock_defers_due_job(isolated, monkeypatch):
+    now = datetime.now(timezone.utc)
+    created = make_schedule(now + timedelta(seconds=1))
+    def command(*args, **kwargs):
+        raise AssertionError('Printer must not be contacted while another operation holds the lock')
+    monkeypatch.setattr(bridge, 'command', command)
+    with scheduler.execution_lock(bridge, timeout=0):
+        assert scheduler.run_due(bridge, now=now + timedelta(seconds=2)) is None
+    assert scheduler.state(bridge)['scheduled']['id'] == created['id']
+
+
 def test_missing_file_fails_without_starting_print(isolated, monkeypatch):
     now = datetime.now(timezone.utc)
     make_schedule(now + timedelta(seconds=1))

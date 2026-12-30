@@ -9,6 +9,7 @@ from pathlib import Path
 import secrets
 import shutil
 import subprocess
+import threading
 from contextlib import nullcontext
 from .core.control import ControlBusy, control_session
 import sys
@@ -72,6 +73,8 @@ _HELP_TOPICS = {
     "resume": "resume\n  Resume the current print.",
     "cancel": "cancel\n  Cancel/reset the current SD print state. This is destructive to the active job.",
     "slicer": "slicer [--require-access]\n  Serve the built unified web frontend and printer API on 127.0.0.1:8765. For remote Tunnel access, configure Cloudflare Access and require --require-access.",
+    "schedule": "schedule run [--data-dir PATH] [--json]\n  Execute one due scheduled print saved by AD4 Studio and return. Intended for cron or a timer: it does not require the web server to be running. Uses the same AD4_DATA_DIR/XDG data directory as AD4 Studio and the saved printer selection. It prints a concise result and exits 1 when a due job fails (the failure is also saved in App → Notifications).",
+    "schedule run": "schedule run [--data-dir PATH] [--json]\n  One-shot scheduler step for cron. Checks the saved due time, verifies READY/IDLE and the M661 file listing, then calls the normal CLI print path under the cross-process control lock. Returns 0 when there is nothing due or the print starts; returns 1 when a due job fails.",
     "config": "config show | path | set | unset\n  Manage connection and camera defaults locally; these actions do not contact a printer. See `ffadv4manager help config show`, `ffadv4manager help config path`, `ffadv4manager help config set`, or `ffadv4manager help config unset`.",
     "config show": "config show\n  Print stored connection and camera values, or explain that no config is stored. Does not contact a printer.",
     "config path": "config path\n  Print the active config file location. Does not contact a printer.",
@@ -121,6 +124,7 @@ SUPPORTED COMMANDS
   printer      Rename the printer-reported name.
   fan          Control the layer/part-cooling fan.
   slicer       Run the integrated web UI/API (build frontend first).
+  schedule     Run one due scheduled print (for cron/timers).
 
 CONNECTION AND CONFIGURATION
   Options: --host HOST, --port PORT, --timeout SECONDS. Defaults are port {DEFAULT_PORT}
@@ -186,6 +190,7 @@ EXAMPLES
   ffadv4manager upload ~/Downloads/part.gcode --start
   ffadv4manager print part.gcode
   ffadv4manager config show
+  ffadv4manager schedule run
 
 Run `ffadv4manager help COMMAND` for command-specific details. `ffadv4manager COMMAND --help`
 also displays that command's argument syntax.""")
@@ -322,6 +327,17 @@ def main(argv: list[str] | None = None) -> int:
         help="Refuse startup unless complete Cloudflare Access settings are configured",
     )
 
+    schedule_cmd = sub.add_parser(
+        "schedule", help="Run the persistent scheduled print (for cron/timers)"
+    )
+    schedule_sub = schedule_cmd.add_subparsers(dest="schedule_action", required=True)
+    schedule_run = schedule_sub.add_parser("run", help="Execute one due scheduled print, if any")
+    schedule_run.add_argument(
+        "--data-dir",
+        help="AD4 Studio data directory (default: AD4_DATA_DIR or XDG_DATA_HOME/ffadv4manager-cura)",
+    )
+    schedule_run.add_argument("--json", action="store_true", help="Print the result as JSON")
+
     config_cmd = sub.add_parser("config", help="View or edit stored connection defaults")
     config_sub = config_cmd.add_subparsers(dest="config_action", required=True)
     config_sub.add_parser("show", help="Print the stored config")
@@ -347,6 +363,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "profiles":
         return _handle_profiles(args)
+
+    if args.command == "schedule":
+        return _handle_schedule(args)
 
     if args.command == "slicer":
         from server.cura_bridge import serve
@@ -657,6 +676,100 @@ def _add_profile_values(parser) -> None:
     parser.add_argument("--timeout", type=float)
     parser.add_argument("--camera-port", type=_camera_port_arg)
     parser.add_argument("--camera-path")
+
+
+def _schedule_data_dir(args) -> Path:
+    if getattr(args, "data_dir", None):
+        return Path(args.data_dir).expanduser()
+    base = os.environ.get("AD4_DATA_DIR")
+    if base is not None:
+        return Path(base).expanduser()
+    xdg = os.environ.get("XDG_DATA_HOME")
+    root = (Path(xdg).expanduser() if xdg is not None
+            else Path.home() / ".local/share")
+    return root / "ffadv4manager-cura"
+
+
+def _schedule_cli_command() -> list[str]:
+    override = os.environ.get("AD4_CLI")
+    if override:
+        return [override]
+    return [sys.executable, "-m", "ffadv4manager.cli"]
+
+
+class _ScheduleCliBridge:
+    """Minimal bridge for cron; every printer call is the normal CLI."""
+
+    def __init__(self, data_dir: Path, *, host: str | None = None, profile: str | None = None):
+        self.DATA_DIR = data_dir
+        self.CLI = _schedule_cli_command()
+        self.HOST = host
+        self.SELECTED = {"profile": profile, "host": host}
+        self.STATE_LOCK = threading.RLock()
+        self.PRINTER_WRITE_LOCK = threading.RLock()
+
+    def command(self, *args, timeout=30, accepted_codes=(0,), _argv=None):
+        argv = [*_argv, *args] if _argv is not None else [*self.CLI, *args]
+        result = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, check=False)
+        if result.returncode not in accepted_codes:
+            message = (result.stderr or result.stdout).strip()[:1000]
+            raise RuntimeError(message or f"CLI exit {result.returncode}")
+        return result.stdout
+
+
+def _emit_schedule_result(result: dict, as_json: bool) -> None:
+    if as_json:
+        print(json.dumps(result, ensure_ascii=False, sort_keys=True))
+        return
+    if result.get("started"):
+        print(f"Scheduled print started: {result.get('filename', 'file')}")
+    elif result.get("error"):
+        print(f"Error: {result['error']}", file=sys.stderr)
+    elif result.get("deferred"):
+        print("Scheduled print deferred; another printer operation is running")
+    elif result.get("pending"):
+        print("Scheduled print is not due yet")
+    else:
+        print("No scheduled print")
+
+
+def _handle_schedule(args) -> int:
+    try:
+        from server import print_scheduler
+
+        data_dir = _schedule_data_dir(args)
+        bridge = _ScheduleCliBridge(data_dir, host=args.host, profile=args.profile)
+        now = datetime.now(timezone.utc)
+        before = print_scheduler.state(bridge)["scheduled"]
+        if not isinstance(before, dict):
+            _emit_schedule_result({"started": False, "scheduled": None}, args.json)
+            return 0
+        try:
+            due = print_scheduler._parse_time(before.get("due_at"))
+        except ValueError:
+            due = now
+        if due > now:
+            _emit_schedule_result({"started": False, "scheduled": before, "pending": True}, args.json)
+            return 0
+        result = print_scheduler.run_due(bridge, now=now)
+        if result is None:
+            after = print_scheduler.state(bridge)["scheduled"]
+            if isinstance(after, dict) and after.get("id") == before.get("id"):
+                _emit_schedule_result(
+                    {"started": False, "scheduled": after, "pending": True, "deferred": True},
+                    args.json,
+                )
+            else:
+                _emit_schedule_result({"started": False, "scheduled": None}, args.json)
+            return 0
+        _emit_schedule_result(result, args.json)
+        return 0 if result.get("started") else 1
+    except Exception as exc:  # noqa: BLE001 - cron needs a clean message and exit code
+        if getattr(args, "json", False):
+            print(json.dumps({"started": False, "error": str(exc)}, ensure_ascii=False))
+        else:
+            print(f"Error: {exc}", file=sys.stderr)
+        return 1
 
 
 def _handle_profiles(args) -> int:

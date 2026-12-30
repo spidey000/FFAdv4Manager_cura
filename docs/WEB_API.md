@@ -148,6 +148,11 @@ correcto deja una notificación `Scheduled print started`. Las notificaciones
 se limitan a las últimas 40 y se pueden marcar como leídas, descartar o
 limpiar con `POST /api/printer/schedule`.
 
+Para que el schedule se ejecute aunque el servidor web esté caído, el comando
+`ffadv4manager schedule run` (pensado para cron o systemd timer) lee el mismo
+`print-schedule.json` y usa el mismo bloqueo de ejecución. Ambos caminos son
+idempotentes y no inician dos veces el mismo trabajo.
+
 `/api/printer/files/download` y `/api/printer/files/delete` usan la inyección
 descubierta en M28/M29 solo después de comprobar que el nombre pertenece al
 listado M661 y que la impresora está READY/IDLE. La descarga recibe el archivo
