@@ -138,15 +138,42 @@ class BridgeChecks(unittest.TestCase):
                 self.request('/api/printer/actions',
                              {'action': 'print', 'file': '/data/other.gx'})
 
-    def test_discovery_and_selection(self):
-        with patch.object(bridge, 'command', return_value='[{"name":"AD4","ip":"192.168.1.42","port":8899}]'):
-            devices = self.request('/api/printer/discover')
-        self.assertEqual(len(devices), 1)
-        selection = self.request('/api/printer/selection', {'host': '192.168.1.42'})
-        self.assertEqual(selection['host'], '192.168.1.42')
-        self.assertIn('--host', bridge.cli_argv('status'))
-        with self.assertRaises(HTTPError):
-            self.request('/api/printer/selection', {'host': '192.168.1.99'})
+    def test_discovery_replaces_the_old_ip_only_after_verifying_and_saving(self):
+        old = '192.168.1.12'
+        new = '192.168.1.42'
+        device = {'name': 'Workshop', 'ip': new, 'port': 8899}
+        discovery = bridge.printer_discovery
+        with (patch.object(bridge, 'DISCOVERED', {old}),
+              patch.object(bridge, 'SELECTED', {'host': old, 'profile': None}),
+              patch.object(discovery, 'discover_adventurer4', return_value=[device]) as scan,
+              patch.object(discovery, 'identify_adventurer4', return_value=None) as verify,
+              patch.object(bridge, 'command') as command):
+            with self.assertRaises(HTTPError) as ctx:
+                self.request('/api/printer/discover', {}, 'https://untrusted.example')
+            self.assertEqual(ctx.exception.code, 403)
+            scan.assert_not_called()
+            self.assertEqual(self.request('/api/printer/discover', {}), [device])
+
+            for host in (old, '192.168.1.99'):
+                with self.assertRaises(HTTPError):
+                    self.request('/api/printer/selection', {'host': host})
+            verify.assert_not_called()
+            with self.assertRaises(HTTPError):
+                self.request('/api/printer/selection', {'host': new})
+            command.assert_not_called()
+            self.assertEqual(bridge.cli_argv('status')[-3:], ['--host', old, 'status'])
+
+            verify.return_value = device
+            command.side_effect = OSError('Configuration is not writable')
+            with self.assertRaises(HTTPError):
+                self.request('/api/printer/selection', {'host': new})
+            self.assertEqual(bridge.cli_argv('status')[-3:], ['--host', old, 'status'])
+
+            command.reset_mock(side_effect=True)
+            selection = self.request('/api/printer/selection', {'host': new})
+            self.assertEqual(selection, {'host': new, 'profile': None})
+            command.assert_called_once_with('config', 'set', '--host', new, '--port', '8899', selected=False)
+            self.assertEqual(bridge.cli_argv('status')[-3:], ['--host', new, 'status'])
 
 
     def test_slicer_upload_keeps_model_name_and_reports_real_gx_name(self):

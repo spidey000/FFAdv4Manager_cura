@@ -11,7 +11,7 @@ action. Viewer warnings disappear after eight seconds or when dismissed with the
 repeated identical warnings remain muted until the condition changes or recovers.
 The underlying safety check does **not** disappear with the warning: **imports, cloning and transformations
 are always editable**, including models outside the bed or colliding with each
-other. Only **Slice and STL export** are disabled until the authoritative
+other. Only **Slice model and STL export** are disabled until the authoritative
 Three.js model-viewer passes validation. This lets users correct oversized
 models instead of losing their work.
 
@@ -25,7 +25,7 @@ models instead of losing their work.
 | `MODEL_COLLISION` | Convex projected model footprints overlap | Separate models or Arrange. Identifies both names. |
 | `INVALID_GEOMETRY` | Invalid mesh, coordinates or degenerate bounds | Repair or replace model. |
 | `PLATE_CHECK_FAILED`, `PLATE_CHECK_UNAVAILABLE` | Model geometry cannot be validated or viewer bridge missing | Blocking, fail closed; refresh/check browser logs. |
-| `EMPTY_PLATE` | No 3D models loaded | Add an STL/3MF; Slice disabled, no noisy warning on initial empty preview. |
+| `EMPTY_PLATE` | No 3D models loaded | Add an STL/3MF, or expand **App → Saved jobs** and restore one with a model. An empty editor after **Discard** or the recovery timeout is expected. |
 | `INVALID_TRANSFORM_VALUE` | Non-finite, nonpositive or unreasonably large numeric parameter | Correct the numeric value. A finite out-of-bed move or oversize dimension is allowed. |
 | `FILE_UNSUPPORTED`, `FILE_TOO_LARGE`, `FILE_READ_FAILED` | STL/3MF file selection or browser FileReader | Choose supported file below 250 MB with readable data. |
 | `MODEL_LOAD_FAILED`, `MODEL_DEMO_FAILED` | STL/3MF parser, worker or sample load | Re-upload or repair geometry. |

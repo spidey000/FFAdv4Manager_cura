@@ -18,8 +18,9 @@ Mismatches fail the build; an arbitrary fallback model is never substituted.
 
 **Safety:** The external G-code is **preview-only, not print-ready** for a
 FlashForge Adventurer 4. GitHub Pages cannot slice or access hardware.
-Re-slice the original STL using the locally installed native CuraEngine and
-the Adventurer 4 / Artillery PLA profile before sending any job to a printer.
+Open the original STL in the installed app and use **Slice model** with the
+Adventurer 4 profile and settings for your actual filament. See the [user
+guide](GUIA_DE_USO.md#2-prepara-el-modelo-y-genera-las-capas) before sending a job.
 The preview may translate its *rendered geometry* to the center of the
 virtual bed; the source G-code file is never rewritten.
 

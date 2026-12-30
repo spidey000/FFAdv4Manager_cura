@@ -6,3 +6,5 @@
 #ad4-manager input[type=file]{max-width:240px;width:100%}
 #ad4-manager .ad4-file-row img{object-fit:contain;flex-shrink:0}
 #ad4-manager .ad4-section details{margin-block:12px}
+#ad4-discovered-printers>p{margin:0;color:var(--v3-muted,#c3d6c9);font-size:12px;line-height:1.4;overflow-wrap:anywhere}
+#ad4-discovered-printers .ad4-tools:not(:empty){display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}

@@ -39,8 +39,13 @@
  <button id="ad4-config-show" type="button">Load server defaults</button><button id="ad4-config-save" type="button">Save as server defaults</button>
  <button id="ad4-config-reset" type="button">Reset server defaults</button>`;
  connections.append(advanced);
- const discoveries=document.createElement("div");discoveries.className="ad4-tools";
- discoveries.id="ad4-discovered-printers";$("ad4-discover").parentElement.after(discoveries);
+ const discoveries=document.createElement("div");discoveries.id="ad4-discovered-printers";discoveries.hidden=true;
+ const discoveryStatus=document.createElement("p");discoveryStatus.setAttribute("role","status");
+ const discoveryChoices=document.createElement("div");discoveryChoices.className="ad4-tools";
+ discoveries.append(discoveryStatus,discoveryChoices);
+ const discoverButton=$("ad4-discover");
+ discoverButton.setAttribute("aria-controls",discoveries.id);
+ discoverButton.parentElement.after(discoveries);
  const values=()=>({host:$("ad4-profile-host").value.trim(),port:Number($("ad4-conn-port").value),
   timeout:Number($("ad4-conn-timeout").value),camera_port:Number($("ad4-conn-camera-port").value),camera_path:$("ad4-conn-camera-path").value});
  const fill=v=>{for(const [id,key] of [["ad4-profile-host","host"],["ad4-conn-port","port"],["ad4-conn-timeout","timeout"],["ad4-conn-camera-port","camera_port"],["ad4-conn-camera-path","camera_path"]])if(v[key]!=null)$(id).value=v[key]};
@@ -49,17 +54,35 @@
   await run("Saving connection",()=>P.post("/tools/profile",{action,name:$("ad4-profile-name").value.trim(),values:values()}));
   document.dispatchEvent(new Event("ad4:profiles-changed"));
  }
+ const discoveryTask=(label,action)=>run(label,async()=>{
+  try{return await action()}
+  catch(error){discoveryStatus.textContent=error.message;throw error}
+ });
+ async function useDiscovered(device){
+  discoveryStatus.textContent="Verifying "+device.ip+"…";
+  await P.post("/selection",{host:device.ip});
+  $("ad4-profile-host").value=device.ip;
+  $("ad4-conn-port").value=device.port;
+  discoveryStatus.textContent=device.name+" · "+device.ip+" saved as the default printer.";
+  discoveryChoices.replaceChildren();
+ }
  async function discover(){
-  await run("Discovering printers",async()=>{
-   const devices=await P.api("/discover");discoveries.replaceChildren();
-   for(const device of devices){
-    const b=document.createElement("button");b.type="button";b.textContent=(device.name||"AD4")+" · "+device.ip+" · Connect";
-    b.disabled=device.port!==8899;
-    b.addEventListener("click",()=>run("Connecting",async()=>{await P.post("/selection",{host:device.ip});$("ad4-profile-host").value=device.ip}));
-    discoveries.append(b);
-   }
-   if(!devices.length)discoveries.textContent="No printer discovered";
+  const devices=await discoveryTask("Discovering printers",async()=>{
+   discoveries.hidden=false;
+   discoveryChoices.replaceChildren();
+   discoveryStatus.textContent="Looking for Adventurer 4 printers on the local network…";
+   const found=await P.post("/discover",{});
+   if(found.length===1)await useDiscovered(found[0]);
+   else discoveryStatus.textContent=found.length?"Choose an Adventurer 4 to use as the default printer.":
+    "No Adventurer 4 found. Check that the printer is on and reachable on the same local network.";
+   return found;
   });
+  if(!devices||devices.length<2)return;
+  for(const device of devices){
+   const b=document.createElement("button");b.type="button";b.textContent=device.name+" · "+device.ip;
+   b.addEventListener("click",()=>discoveryTask("Connecting",()=>useDiscovered(device)));
+   discoveryChoices.append(b);
+  }
  }
  globalThis.AD4Tools={saveProfile,discover};
  $("ad4-profile-detail").onclick=()=>run("Loading connection",async()=>{
