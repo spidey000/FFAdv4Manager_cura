@@ -16,8 +16,7 @@ def test_snap_rotate_and_proportional_scale():
     assert 'data-offset="-45"' in shell
     assert 'data-offset="45"' in shell
     assert 'Math.round(value/5)*5' in shell
-    # Scale dimensions are millimetres; the ratio applies only to free axes.
+    # The scale ratio applies only to free axes, regardless of display units.
     assert 'const ratio=value/original' in shell
     assert 'const changed=["x","y","z"].filter(a=>!isAxisLocked(a,mesh));' in shell
-    assert 'units={translate:" mm",rotate:"°",scale:" mm"}' in shell
     assert '--ad4-transform-height' in shell

@@ -219,6 +219,7 @@ def verify(output):
                 expect(page.get_by_role('button', name='Slice model', exact=True)).to_be_visible()
                 page.get_by_role('navigation', name='Main sections').get_by_role('button', name='Preview', exact=True).click()
                 settings = page.evaluate('globalThis.app.settings.active_containers.export_settings()')
+                assert settings['global']['infill_before_walls'] is False
                 (output / 'browser-settings.json').write_text(json.dumps(settings))
                 print('Browser settings per group:', {key: len(value) for key, value in settings.items()}, flush=True)
                 with page.expect_response(lambda response: '/api/slice/result?job_id=' in response.url, timeout=300000) as pending:

@@ -62,9 +62,9 @@ def verify_boot(page, origin, width):
     pending = []
     page.route('**/resources/cura_data.tar.gz', lambda route: pending.append(route))
     page.goto(origin, wait_until='domcontentloaded')
-    title = page.locator('#ad4-editor-startup')
+    pill = page.locator('#ad4-editor-startup')
     expect(page).to_have_title('AD4 Studio')
-    expect(title).to_be_visible()
+    expect(pill).to_be_visible()
     expect(page.locator('#ad4-empty-hint')).to_be_hidden()
     expect(page.locator('#loading')).to_have_count(0)
     expect(page.get_by_role('button', name='Open model')).to_be_disabled()
@@ -76,7 +76,14 @@ def verify_boot(page, origin, width):
     pending[0].continue_()
     page.unroute('**/resources/cura_data.tar.gz')
     expect(page.locator('body')).to_have_attribute('data-ad4-editor-state', 'ready', timeout=30000)
-    expect(title).to_be_hidden()
+    expect(pill).to_be_hidden()
+    expect(page.get_by_role('button', name='Open model')).to_be_enabled()
+    page.route('**/resources/cura_data.tar.gz', lambda route: route.fulfill(status=503), times=1)
+    page.reload(wait_until='domcontentloaded')
+    expect(page.get_by_role('alert').filter(has_text='Model editor could not start')).to_be_visible()
+    expect(pill).to_be_hidden()
+    page.get_by_role('button', name='Reload editor').click()
+    expect(page.locator('body')).to_have_attribute('data-ad4-editor-state', 'ready', timeout=30000)
     expect(page.get_by_role('button', name='Open model')).to_be_enabled()
 
 

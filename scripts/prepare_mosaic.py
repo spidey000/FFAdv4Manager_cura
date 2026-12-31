@@ -56,7 +56,7 @@ def build():
                  DEST/"public/three-slicer-viewer-LICENSE.txt")
     shutil.copy2(OV/"public/ad4-manager.js",DEST/"public/ad4-manager.js")
     shutil.copy2(OV/"public/ad4-stl-worker.js", DEST/"public/ad4-stl-worker.js")
-    for name in ("ad4-requests.js", "ad4-manager-tools.js", "ad4-manager-tools.css", "ad4-live-job.js", "ad4-live-job.css"):
+    for name in ("ad4-requests.js", "ad4-schedule.js", "ad4-manager-tools.js", "ad4-manager-tools.css", "ad4-live-job.js", "ad4-live-job.css"):
         shutil.copy2(OV/"public"/name, DEST/"public"/name)
     shutil.copy2(OV/"public/ad4.css",DEST/"public/ad4.css")
     shutil.copy2(OV/"public/ad4-settings.css",DEST/"public/ad4-settings.css")
@@ -108,7 +108,6 @@ def build():
     data=json.loads(pkg.read_text())
     data["name"]="ffadv4manager-mosaic"
     data["dependencies"].pop("@mosaicslicer/curaengine",None)
-    data["dependencies"]["lucide"]="1.61.0"
     data["dependencies"]["markdown-it"]="14.1.0"
     data["dependencies"]["lucide"]="1.62.0"
     pkg.write_text(json.dumps(data,indent=2)+"\n")
@@ -131,6 +130,7 @@ def build():
 
   check_for_stl();
 ''', "")
+    patch("styles/index.scss", '@use "gcode_viewer";\n', "")
     sheet = DEST / "styles/index.scss"
     style = sheet.read_text()
     start = style.index("\n#loading {")
@@ -148,13 +148,20 @@ export function restore_model_name(name) { stl_file_name = name; }''')
     app_code=app_code.replace('import * as resources from "./resources.mjs";',
       'import * as resources from "./resources.mjs";\\nimport {install_ad4_features} from "./gui/ad4-settings.mjs";\\nimport {install_ad4_icon_pack} from "./gui/ad4-icon-pack.mjs";'.replace('\\n','\n'))
     app_code=app_code.replace('  console.log("Loaded GUI");', '''  install_ad4_features();
+  // The separate AD4 shell module can finish before or after the Cura editor.
+  if (!document.body.hasAttribute("data-ad4-shell-ready")) {
+    if (document.readyState !== "complete")
+      await new Promise(resolve => addEventListener("load", resolve, {once: true}));
+    if (!document.body.hasAttribute("data-ad4-shell-ready"))
+      throw Error("The AD4 Studio interface could not be loaded.");
+  }
   document.body.dataset.ad4EditorState = "ready";
   document.getElementById("ad4-editor-startup").hidden = true;
   document.dispatchEvent(new Event("ad4:editor-ready"));
   console.log("Loaded GUI");''')
-    app_code=app_code.replace('main();','install_ad4_icon_pack();\\nmain();'.replace('\\n','\n'))
     # Replace the inline progress indicator with a recoverable error on failure.
     app_code=app_code.replace('main();', '''
+install_ad4_icon_pack();
 main().catch(error => {
   console.error("AD4 Studio startup failed", error);
   document.body.dataset.ad4EditorState = "failed";
@@ -234,6 +241,29 @@ main().catch(error => {
     # Render a geometrically correct 220 x 200 mm build plate instead.
     # Give the Studio two real G-code visibility bounds; no fake geometry.
     gcode_file=DEST/"src/gui/viewer/gcode_viewer.mjs"
+    patch("src/gui/viewer/gcode_viewer.mjs",
+          '''const layer_slider_container = document.getElementById("layer-slider");
+const layer_slider = document.getElementById("layer-number");''',
+          "let activeLayer = 0;")
+    patch("src/gui/viewer/gcode_viewer.mjs", '''  if (gcode_mesh) {
+    layer_slider_container.style.display = "block";
+    return;
+  }''', '''  if (gcode_mesh)
+    return;''')
+    patch("src/gui/viewer/gcode_viewer.mjs", '''  layer_slider_container.style.display = "block";
+  layer_slider.max = parsed_data.length;
+  layer_slider.value = parsed_data.length;''', "  activeLayer = layers.length;")
+    patch("src/gui/viewer/gcode_viewer.mjs", '''
+layer_slider.addEventListener("input", () => {
+  if (!layers)
+    return;
+  for (let i in layers) {
+    if (i <= parseInt(layer_slider.value))
+      layers[i].visible = true;
+    else
+      layers[i].visible = false;
+  }
+});''', "")
     viewer_source=gcode_file.read_text()
     start=viewer_source.index("  for (let layer of parsed_data) {")
     stop=viewer_source.index("  let machine_settings =",start)
@@ -274,15 +304,15 @@ main().catch(error => {
     patch("src/gui/viewer/gcode_viewer.mjs",
           "  scene.remove(gcode_mesh);\n  gcode_mesh = null;\n  layers = [];",
           "  scene.remove(gcode_mesh);\n  gcode_mesh.userData.ad4RangeDetail?.dispose();\n  disposeGcodeLayers(gcode_mesh);\n"
-          "  gcode_mesh = null;\n  layers = [];\n"
+          "  gcode_mesh = null;\n  layers = [];\n  activeLayer = 0;\n"
           "  globalThis.AD4GcodePreviewStats = null;\n  renderer.invalidate();")
 
     gcode_file.write_text(gcode_file.read_text()+"""
-// Mirror the Mosaic and AD4 layer controls over the single ThreeSlicer
-// instanced mesh. All cuts and filters are GPU uniforms/colors, not 853 draws.
+// AD4 layer controls render through a single ThreeSlicer instanced mesh.
 globalThis.AD4GCodePreview = {
   get handle(){return gcode_mesh?.userData?.ad4Toolpath||null},
   get count(){return layers.length},
+  get activeLayer(){return activeLayer},
   get bounds(){
     if(!gcode_mesh)return null;
     const box=new THREE.Box3().setFromObject(gcode_mesh);
@@ -299,11 +329,11 @@ globalThis.AD4GCodePreview = {
   get moveCount(){
     const data=this.handle?.handle?.data;
     if(!data)return 0;
-    const top=Math.min(data.layerCount-1,Math.max(0,Number(layer_slider.value)-1));
+    const top=Math.min(data.layerCount-1,Math.max(0,activeLayer-1));
     return data.movePrefix[top+1]-data.movePrefix[top];
   },
   setMoveRange(at){
-    const selected=Math.min(this.count-1,Math.max(0,Number(layer_slider.value)-1));
+    const selected=Math.min(this.count-1,Math.max(0,activeLayer-1));
     const result=this.handle?.showMove(at,selected);
     renderer.invalidate();
     return result;
@@ -344,17 +374,12 @@ globalThis.AD4GCodePreview = {
     const detail=gcode_mesh?.userData?.ad4RangeDetail;
     if(detail)detail.setRange(a-1,b-1);
     else this.handle?.setRange(a-1,b-1);
-    layer_slider.value=String(b);
+    activeLayer=b;
     renderer.invalidate();
     return {from:a,to:b,count:layers.length};
   },
   updateLod(camera,height){if(!this.detailed)this.handle?.updateLod(camera,height)}
 };
-// Preserve Mosaic's own single-ended layer slider as a GPU uniform update.
-layer_slider.addEventListener("input",()=>{
-  const target=Math.max(1,Math.min(layers.length,Number(layer_slider.value)||1));
-  globalThis.AD4GCodePreview.setRange(1,target);
-});
 """)
     patch("src/gui/viewer/gcode_viewer.mjs", """  mesh.position.set(
     -machine_settings.machine_width.default_value / 2,
@@ -561,8 +586,7 @@ document.addEventListener("ad4:slice-progress", event => {
 });
 
 export function clear_gcode() {
-  previewGeneration++;
-  layer_slider_container.style.display = "none";''')
+  previewGeneration++;''')
     patch("src/gui/viewer/gcode_viewer.mjs",
           "  if (!exported_gcode) {",
           "  if (!savedPreview?.text && !exported_gcode) {")
@@ -621,7 +645,6 @@ export function clear_gcode() {
           '    layer_slider_container.style.display = "none";\n  }\n});',
           '''    previewGeneration++;
     document.dispatchEvent(new CustomEvent("ad4:preview-progress", {detail: {busy: false}}));
-    layer_slider_container.style.display = "none";
   }
 });''')
     model_source = DEST / "src/gui/viewer/model_viewer.mjs"
@@ -754,6 +777,11 @@ export function ad4_delete_model(uuid) {
       <div class="flex-spacer"></div>
     </div>
 ''', "")
+    patch("public/index.html", """
+        <div id="layer-slider">
+          <input type="range" id="layer-number">
+        </div>
+""", "")
     patch("public/index.html", "<title>MosaicSlicer</title>", "<title>AD4 Studio</title>")
     patch("public/index.html", "<body>", '<body data-ad4-editor-state="loading">')
     patch("public/index.html", '<div id="viewer">\n',
@@ -838,12 +866,12 @@ export function ad4_delete_model(uuid) {
 </dialog>
 <link rel="stylesheet" href="ad4-manager-tools.css"><link rel="stylesheet" href="ad4-live-job.css">
 <script src="ad4-requests.js"></script>
-<script type="module" src="ad4-manager.js"></script><script type="module" src="ad4-manager-tools.js"></script><script type="module" src="ad4-live-job.js"></script>\n<script type="module" src="ad4-studio.js"></script>\n<script src="ad4-slide-ruler.js"></script><script type="module" src="ad4-v3.js"></script>\n<script type="module" src="ad4-printer-dashboard.js"></script>
+<script type="module" src="ad4-schedule.js"></script><script type="module" src="ad4-manager.js"></script><script type="module" src="ad4-manager-tools.js"></script><script type="module" src="ad4-live-job.js"></script>\n<script type="module" src="ad4-studio.js"></script>\n<script src="ad4-slide-ruler.js"></script><script type="module" src="ad4-v3.js"></script>\n<script type="module" src="ad4-printer-dashboard.js"></script>
 """
     source = source.replace("</body>",dialog+"</body>")
     html.write_text(cache_bust_relative_assets(source, revision))
     built=html.read_text()
-    for required in ("ad4-settings.css", "ad4-studio.css", "ad4-studio.js", "ad4-v3.js", "ad4-v3.css", "ad4-slide-ruler.js", "ad4-manager.js", "ad4-printer-dashboard.js"):
+    for required in ("ad4-settings.css", "ad4-studio.css", "ad4-studio.js", "ad4-v3.js", "ad4-v3.css", "ad4-slide-ruler.js", "ad4-manager.js", "ad4-printer-dashboard.js", "ad4-schedule.js"):
         if required not in built:
             raise RuntimeError("Required AD4 overlay missing: "+required)
     print("AD4 Studio generated with native preset controls; slicing remains server-only")

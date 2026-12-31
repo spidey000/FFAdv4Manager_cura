@@ -5,7 +5,7 @@ import socket
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-MAX_TRANSFER_BYTES = 100 * 1024 * 1024
+from .client import MAX_STORED_DOWNLOAD_BYTES
 
 
 def local_ip_for(host: str, port: int) -> str:
@@ -44,7 +44,7 @@ class TransferReceiver:
                     length = int(self.headers.get("Content-Length", "-1"))
                 except ValueError:
                     length = -1
-                if length < 0 or length > MAX_TRANSFER_BYTES:
+                if length < 0 or length > MAX_STORED_DOWNLOAD_BYTES:
                     self.send_error(413, "Invalid or oversized file")
                     return
                 data = self.rfile.read(length)

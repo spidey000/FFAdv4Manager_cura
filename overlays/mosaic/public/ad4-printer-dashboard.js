@@ -48,6 +48,18 @@
       '<div><span id="ad4-printer-remaining-label">Remaining</span><strong id="ad4-printer-remaining">—</strong></div></div>'+
     '</div>'+
    '</section>'+
+   '<section class="ad4-printer-scheduled" id="ad4-printer-scheduled" aria-label="Scheduled print management" hidden>'+
+    '<div class="ad4-printer-section-title"><div class="ad4-printer-current-title">'+icon("clock")+
+     '<h3>Scheduled print</h3></div><span class="ad4-printer-status" data-state="scheduled">Scheduled</span></div>'+
+    '<strong id="ad4-schedule-job-name" title="Scheduled job">—</strong>'+
+    '<p class="ad4-printer-scheduled-time" id="ad4-schedule-job-time"></p>'+
+    '<div class="ad4-schedule-manage">'+
+     '<label>New date and time<input id="ad4-schedule-reschedule-at" type="datetime-local"></label>'+
+     '<button type="button" id="ad4-schedule-reschedule">Reschedule</button>'+
+     '<button type="button" id="ad4-schedule-cancel" class="ad4-destructive">Cancel schedule</button>'+
+    '</div>'+
+    '<p id="ad4-schedule-manage-status" class="ad4-printer-schedule-status" role="status"></p>'+
+   '</section>'+
 
   '</div>';
  page.append(manager);
@@ -321,22 +333,60 @@
   const approximate=seconds(estimate,true);
   return approximate==="—"?{value:"—",estimated:false}:{value:"≈ "+approximate,estimated:true};
  };
+ let latestStatus=null;
+ function isActiveStatus(state){
+  return Boolean(state?.status_available!==false&&state?.machine_status&&
+   /^(BUILDING|BUILDING_FROM_SD|PRINTING|PAUSED|PAUSED_FROM_SD)$/i.test(String(state.machine_status)));
+ }
+ function scheduleCountdown(value){
+  const due=new Date(value).getTime();
+  if(!Number.isFinite(due))return "—";
+  const left=Math.max(0,Math.round((due-Date.now())/1000));
+  if(left<60)return left+"s";
+  const minutes=Math.floor(left/60),hours=Math.floor(minutes/60),days=Math.floor(hours/24);
+  if(days)return days+"d "+(hours%24)+"h";
+  return hours?hours+"h "+(minutes%60)+"m":minutes+"m";
+ }
+ function formatScheduled(value){
+  const date=new Date(value);
+  return Number.isNaN(date.getTime())?"—":date.toLocaleString(undefined,
+   {weekday:"short",day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit"});
+ }
+ function renderScheduleCard(){
+  const card=$("ad4-printer-scheduled");
+  if(!card)return;
+  const scheduled=globalThis.AD4Schedule?.scheduled;
+  card.hidden=!scheduled;
+  if(!scheduled)return;
+  $("ad4-schedule-job-name").textContent=scheduled.name;
+  $("ad4-schedule-job-time").textContent="Starts "+formatScheduled(scheduled.due_at)+" · in "+scheduleCountdown(scheduled.due_at);
+  const input=$("ad4-schedule-reschedule-at");
+  if(input&&document.activeElement!==input){
+   const due=new Date(scheduled.due_at);
+   if(!Number.isNaN(due.getTime())){
+    const pad=n=>String(n).padStart(2,"0");
+    input.value=due.getFullYear()+"-"+pad(due.getMonth()+1)+"-"+pad(due.getDate())+"T"+pad(due.getHours())+":"+pad(due.getMinutes());
+   }
+  }
+ }
  function renderStatus(state){
+   latestStatus=state;
    const backend=Boolean(state);
    const connected=Boolean(state?.status_available!==false&&state?.machine_status&&!/OFFLINE|DISCONNECT|UNAVAILABLE|ERROR|UNKNOWN|NOT CONNECTED/i.test(String(state.machine_status)));
    const raw=fmt(state?.machine_status);
    const active=connected&&/^(BUILDING|BUILDING_FROM_SD|PRINTING|PAUSED|PAUSED_FROM_SD)$/i.test(raw);
    const paused=active&&/^PAUSED/i.test(raw);
+   const scheduled=!active&&globalThis.AD4Schedule?.scheduled?globalThis.AD4Schedule.scheduled:null;
    $("ad4-v3-printer-page-state").textContent=connected?"Connected":state?.connection_status==="partial"?"Partial response · status unavailable":backend?"Printer status unavailable":"Server unavailable";
    page.dataset.printerConnection=connected?"connected":backend?"unavailable":"error";
    $("ad4-printer-machine").textContent=raw;
    $("ad4-printer-nozzle").textContent=connected?fmt(state.nozzle_current,"°")+" / "+fmt(state.nozzle_target,"°"):"—";
    $("ad4-printer-bed").textContent=connected?fmt(state.bed_current,"°")+" / "+fmt(state.bed_target,"°"):"—";
-   const job=$("ad4-printer-job-name"),jobText=active?fmt(state.current_file):connected?"No active job reported":"Current job unavailable";
+   const job=$("ad4-printer-job-name"),jobText=active?fmt(state.current_file):scheduled?scheduled.name:connected?"No active job reported":"Current job unavailable";
    job.textContent=jobText;job.title=jobText;
    const badge=$("ad4-printer-job-status");
-   badge.textContent=paused?"Paused":active?"Printing":connected?raw:"Status unavailable";
-   badge.dataset.state=paused?"paused":active?"printing":connected?"idle":"offline";
+   badge.textContent=scheduled?"Scheduled":paused?"Paused":active?"Printing":connected?raw:"Status unavailable";
+   badge.dataset.state=scheduled?"scheduled":paused?"paused":active?"printing":connected?"idle":"offline";
    const percent=Number(state?.progress_percent),valid=active&&state?.progress_percent!=null&&state.progress_percent!==""&&Number.isFinite(percent)&&percent>=0&&percent<=100;
    $("ad4-printer-progress-fill").style.width=valid?percent+"%":"0%";
    $("ad4-printer-progress-text").textContent=valid?Math.round(percent)+"%":"—";
@@ -346,14 +396,36 @@
    // Stale and incomplete responses must not leave plausible-looking times onscreen.
    const elapsed=active&&!state.stale?printTime(state.elapsed_seconds,state.elapsed_seconds_estimate):{value:"—",estimated:false};
    const remaining=active&&!state.stale?printTime(state.remaining_seconds,state.remaining_seconds_estimate):{value:"—",estimated:false};
-   $("ad4-printer-elapsed").textContent=elapsed.value;
-   $("ad4-printer-remaining").textContent=remaining.value;
-   $("ad4-printer-elapsed-label").textContent="Elapsed"+(elapsed.estimated?" · estimated":"");
-   $("ad4-printer-remaining-label").textContent="Remaining"+(remaining.estimated?" · estimated":"");
+   $("ad4-printer-elapsed").textContent=scheduled?formatScheduled(scheduled.due_at):elapsed.value;
+   $("ad4-printer-remaining").textContent=scheduled?scheduleCountdown(scheduled.due_at):remaining.value;
+   $("ad4-printer-elapsed-label").textContent=scheduled?"Scheduled for":"Elapsed"+(elapsed.estimated?" · estimated":"");
+   $("ad4-printer-remaining-label").textContent=scheduled?"Starts in":"Remaining"+(remaining.estimated?" · estimated":"");
 
    $("ad4-printer-updated").textContent=(state?.stale?"Waiting for status · ":"Updated ")+new Date().toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"});
  }
- document.addEventListener("ad4:printer-state",event=>renderStatus(event.detail));
+  document.addEventListener("ad4:printer-state",event=>renderStatus(event.detail));
+ document.addEventListener("ad4:schedule-state",()=>{renderScheduleCard();if(latestStatus)renderStatus(latestStatus)});
+ $("ad4-schedule-cancel")?.addEventListener("click",async()=>{
+  const scheduled=globalThis.AD4Schedule?.scheduled;
+  if(!scheduled||!confirm("Cancel the scheduled print "+scheduled.name+"?"))return;
+  const status=$("ad4-schedule-manage-status");
+  try{
+   await globalThis.AD4Schedule.mutate("cancel",{id:scheduled.id});
+   document.dispatchEvent(new CustomEvent("ad4:printer-feedback",{detail:{phase:"success",message:"Schedule canceled"}}));
+  }catch(error){status.textContent=error.message}
+ });
+ $("ad4-schedule-reschedule")?.addEventListener("click",async()=>{
+  const scheduled=globalThis.AD4Schedule?.scheduled;
+  const input=$("ad4-schedule-reschedule-at"),status=$("ad4-schedule-manage-status");
+  if(!scheduled||!input?.value){status.textContent="Choose a new date and time";return}
+  const due=new Date(input.value);
+  if(Number.isNaN(due.getTime())||due.getTime()<=Date.now()+1000){status.textContent="Choose a future date and time";return}
+  try{
+   await globalThis.AD4Schedule.mutate("reschedule",{id:scheduled.id,due_at:due.toISOString()});
+   status.textContent="Scheduled time updated";
+   document.dispatchEvent(new CustomEvent("ad4:printer-feedback",{detail:{phase:"success",message:"Scheduled time updated"}}));
+  }catch(error){status.textContent=error.message}
+ });
  document.addEventListener("ad4:printer-session",event=>{
   const connection=event.detail.profile||event.detail.host;
   $("ad4-printer-connection-note").textContent=connection?
@@ -369,7 +441,15 @@
    if($(id))$(id).disabled=true;
   }
  }
- if(globalThis.AD4Printer?.status)renderStatus(globalThis.AD4Printer.status);
+  if(globalThis.AD4Printer?.status)renderStatus(globalThis.AD4Printer.status);
+ renderScheduleCard();
+ setInterval(()=>{
+  if(globalThis.AD4Schedule?.scheduled&&!isActiveStatus(latestStatus))renderScheduleCard();
+  if(latestStatus&&globalThis.AD4Schedule?.scheduled&&!isActiveStatus(latestStatus)){
+   $("ad4-printer-remaining").textContent=scheduleCountdown(globalThis.AD4Schedule.scheduled.due_at);
+  }
+ },1000);
+ document.addEventListener("ad4:icons-ready",()=>globalThis.AD4Icons?.hydrate?.(page),{once:true});
  navigate("overview",{scroll:false});
  globalThis.AD4Icons?.hydrate?.(page);
 })();

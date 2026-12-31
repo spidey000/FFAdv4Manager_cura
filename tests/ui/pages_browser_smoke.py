@@ -20,6 +20,12 @@ assert ui_match, "Missing semantic UI version"
 ui_version=ui_match.group(1)
 with sync_playwright() as p:
     browser=p.chromium.launch(headless=True,executable_path=os.environ.get("CHROME_BIN") or None,args=["--no-sandbox","--disable-dev-shm-usage","--use-gl=angle","--use-angle=swiftshader"])
+    first_paint=browser.new_page(viewport={"width":390,"height":844},java_script_enabled=False)
+    first_paint.route(re.compile(r"\.css(?:\?|$)"),lambda route: route.abort())
+    first_paint.goto(url)
+    assert first_paint.get_by_role("status").filter(has_text="Preparing the model editor…").is_visible()
+    assert first_paint.get_by_role("slider").count()==0
+    first_paint.close()
     for width,height in [(320,568),(360,780),(390,844),(430,932),(768,1024),(1280,800)]:
         page=browser.new_page(viewport={"width":width,"height":height},device_scale_factor=1)
         errors=[]
@@ -29,6 +35,8 @@ with sync_playwright() as p:
         page.on("response",lambda r: errors.append(f"HTTP {r.status}: {r.url}") if r.status>=400 and "/api/" not in r.url else None)
         page.on("response",lambda r: print("BROWSER HTTP",width,r.status,r.url,flush=True) if r.status>=400 else None)
         page.goto(url,wait_until="domcontentloaded",timeout=30000)
+        if page.title()!="AD4 Studio":
+            failures.append(f"{width}: wrong browser title: {page.title()!r}")
         try:
             page.wait_for_function("""() => {
                 return document.body.dataset.ad4EditorState==='ready';

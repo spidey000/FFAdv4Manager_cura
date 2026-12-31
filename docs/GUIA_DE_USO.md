@@ -20,7 +20,7 @@ Durante la carga aparece un aviso discreto en el visor, sin bloquear la página 
 | **Print** | Ajustar el proceso: altura de capa, paredes, relleno, velocidad, soportes y adhesión, entre otros. |
 | **Filament** | Elegir un preset de material y revisar las temperaturas y otros ajustes del filamento. |
 | **Printer** | Conectar la impresora, consultar el trabajo actual, ver la cámara y acceder a archivos, timelapses y diagnósticos. |
-| **App** | Abrir **Saved jobs**, importar o exportar presets y consultar **Server activity** para diagnosticar fallos. |
+| **App** | Abrir **Saved jobs**, importar o exportar presets, leer **Notifications** y consultar **Server activity** para diagnosticar fallos. |
 
 En el visor, **File** vuelve al editor de modelos, **Models** abre la lista de piezas de la cama y **Layers** abre las trayectorias del laminado. **Print** en la barra superior abre los ajustes: no inicia una impresión.
 
@@ -68,13 +68,42 @@ La biblioteca pertenece a ese navegador, perfil y sitio; no se sincroniza con ot
 | --- | --- |
 | **Download GX** | Descarga el archivo para Adventurer 4 con miniatura y metadatos. Lo puedes copiar a una memoria USB sin conectar la impresora al servidor. |
 | **Flecha junto a Download GX → Download G-code** | Descarga el G-code en texto. No usa la impresora. |
-| **Send only** | Sube el archivo al almacenamiento de la Adventurer 4 sin solicitar el inicio. En el envío normal, el servidor prepara el formato **GX** que espera la impresora (G-code con cabecera y metadatos). |
+| **Send only** | Sube el archivo al almacenamiento de la Adventurer 4 sin solicitar el inicio. El servidor prepara el formato **GX** que espera la impresora. La flecha junto al botón abre **Send and schedule**. |
+| **Send and schedule** | Sube el GX ahora y programa el inicio para un día y hora locales. Solo puede haber una impresión programada. |
 | **Send + print** | Tras la revisión y confirmación, sube el archivo y solicita iniciar la impresión en la máquina seleccionada. |
-| **Printer → Files** | Lista archivos de la impresora. En la sección de carga puedes inspeccionar un GX/G-code propio o convertir G-code a GX. **View** descarga el GX de la impresora y abre la pantalla de capas para revisar el laminado; la copia descargada queda disponible para el visor. La **X roja** de cada fila borra ese archivo de la memoria de la impresora tras confirmarlo; la impresora debe estar READY o IDLE. **Print stored file** es una acción separada. |
+| **Printer → Files** | Lista archivos de la impresora. En la sección de carga puedes inspeccionar un GX/G-code propio o convertir G-code a GX. **View** descarga el GX/G-code de la impresora y abre la pantalla de capas para revisar el laminado; la copia descargada queda disponible para el visor. La **X roja** de cada fila borra ese archivo de la memoria de la impresora tras confirmarlo; la impresora debe estar READY o IDLE. **Print stored file** es una acción separada. |
 
 **App → GX job files** permite añadir, quitar y ordenar etiquetas del nombre: modelo, material, altura de capa, tiempo, filamento y otros datos del perfil. La vista previa muestra el nombre del laminado activo o, si todavía no has laminado, el de un cubo de ejemplo. Puedes dejar solo **Model name** o conservar el orden inicial (**tiempo, filamento y modelo**). La misma preferencia se aplica al descargar y al enviar GX. En esa sección también puedes anotar la boquilla instalada para recibir un aviso si no coincide con la del archivo; no cambia el perfil de laminado.
 
 Antes de confirmar un inicio, comprueba la impresora destinataria, el estado, el material, las temperaturas y que la cama física esté libre y preparada. Supervisa el arranque. Un mensaje de aceptación del comando no sustituye la comprobación física.
+
+### Programar una impresión
+
+En **Layers**, abre la flecha de **Send only** y elige **Send and schedule**. El
+cuadro muestra el archivo y la zona horaria del navegador. Elige el día y la
+hora y confirma el envío. La impresora debe estar READY o IDLE: el GX se sube
+en ese momento, sin iniciar la impresión ni activar un timelapse. AD4 Studio
+guarda la dirección y el puerto de esa impresora para el inicio posterior.
+
+Mientras haya una impresión programada, un reloj ámbar identifica **Printer**
+y las acciones de envío e inicio bloqueadas. AD4 Studio impide cambiar la
+conexión seleccionada o borrar el archivo reservado. En **Printer → Overview**,
+**Scheduled print** muestra el archivo, la hora y las opciones **Reschedule**
+y **Cancel schedule**. Reprogramar cambia la hora sin volver a subir el GX.
+Cancelar libera la reserva y no borra el archivo de la impresora.
+
+A la hora prevista, se comprueba de nuevo que la impresora esté READY o IDLE y
+que el archivo siga en el listado. Si no se puede iniciar, o si han pasado más
+de cinco minutos desde la hora fijada, se retira la programación sin
+reintentar el inicio y queda un aviso en **App → Notifications**. Al volver a
+la interfaz, los errores no leídos muestran un aviso y un contador en **App**.
+Puedes marcar los avisos como leídos o borrarlos desde ese panel.
+
+Puedes cerrar el navegador: el servidor se encarga de iniciar el trabajo a
+la hora prevista. Si quieres que también pueda ejecutarse con el servidor web
+parado, configura [cron](DEPLOY_CLOUDFLARE.md#programación-por-cron) con
+[`ffadv4manager schedule run`](CLI.md#schedule-run), el mismo usuario, la misma
+configuración y el mismo directorio de datos que usa el servicio.
 
 ## 5. Sigue la impresión
 

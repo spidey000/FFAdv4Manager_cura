@@ -183,7 +183,7 @@ def test_archived_copy_is_scoped_and_never_claims_remote_download(setup_job, mon
 
 
 def test_retained_file_view_is_read_only_scoped_and_checksum_verified(setup_job, monkeypatch):
-    monkeypatch.setattr(bridge, 'listed_files', lambda force=False: ['/data/test.gx'])
+    monkeypatch.setattr(bridge, 'listed_files', lambda force=False, *, argv=None: ['/data/test.gx'])
     scope, _ = jobs.connection(bridge)
     source = jobs.remember(bridge, scope, '/data/test.gx', GCODE, 'original.gcode')
     details = bridge.printer_file_details()
@@ -223,10 +223,11 @@ def test_retained_gx_uses_declared_offset_and_preserves_nozzle_and_latin1(setup_
     gx.write_bytes(payload)
 
     monkeypatch.setattr(bridge, 'FILE_METADATA_PATH', tmp_path / 'metadata.json')
-    monkeypatch.setattr(bridge, 'listed_files', lambda force=False: ['/data/test.gx'])
-    scope, _ = jobs.connection(bridge)
+    monkeypatch.setattr(bridge, 'listed_files', lambda force=False, *, argv=None: ['/data/test.gx'])
+    scope, values = jobs.connection(bridge)
     jobs.remember(bridge, scope, '/data/test.gx', bytes(payload), 'test.gx')
-    bridge.save_upload_metadata('test.gx', bridge.inspect_upload_metadata(gx))
+    bridge.save_upload_metadata('test.gx', bridge.inspect_upload_metadata(gx),
+                                scope=bridge._metadata_scope(values))
     assert bridge.printer_file_details()[0]['nozzle_diameter'] == 0.4
     assert inspect_file(gx).metadata['process_preset'] == 'Café'
     assert gx_remote_filename(gx, 'test.gx', tags=('model', 'nozzle', 'preset')) == 'test_nozzle-0.4mm_Cafe.gx'
@@ -237,15 +238,30 @@ def test_retained_gx_uses_declared_offset_and_preserves_nozzle_and_latin1(setup_
 
 
 def test_file_details_with_multiple_stored_files_keeps_retained_index(setup_job, monkeypatch):
-    monkeypatch.setattr(bridge, 'listed_files',
-                        lambda force=False: ['/data/test.gx', '/data/unknown.gx', '/data/second.gx'])
-    scope, _ = jobs.connection(bridge)
+    paths = ['/data/test.gx', '/data/unknown.gx', '/data/second.gx']
+
+    def list_files(*args, _argv):
+        assert args == ('files', '--json')
+        if _argv[-1] == '192.168.1.42':
+            bridge.SELECTED['host'] = '192.168.1.43'
+            return json.dumps(paths)
+        return '["/data/other-printer.gx"]'
+
+    monkeypatch.setattr(bridge, 'command', list_files)
+    monkeypatch.setattr(bridge, 'READ_CACHE', {})
+    monkeypatch.setattr(bridge, 'FILE_METADATA_PATH', bridge.DATA_DIR / 'uploaded-files.json')
+    scope, values = jobs.connection(bridge)
     jobs.remember(bridge, scope, '/data/test.gx', GCODE, 'original.gcode')
     jobs.remember(bridge, scope, '/data/second.gx', GCODE, 'second.gcode')
+    bridge.FILE_METADATA_PATH.write_text(json.dumps({bridge._metadata_scope(values): {
+        'test.gx': {'estimated_seconds': 100}, 'unknown.gx': [],
+    }}))
     files = bridge.printer_file_details()
-    assert [file['path'] for file in files] == ['/data/test.gx', '/data/unknown.gx', '/data/second.gx']
+    assert [file['path'] for file in files] == paths
     assert [file['viewable'] for file in files] == [True, True, True]
+    assert [file['estimated_seconds'] for file in files] == [100, None, None]
     assert files[1]['view_reason'] is None
+    assert bridge.listed_files() == ['/data/other-printer.gx']
 
 
 def test_file_details_infer_duration_and_upload_date_from_filename(setup_job, monkeypatch, tmp_path):

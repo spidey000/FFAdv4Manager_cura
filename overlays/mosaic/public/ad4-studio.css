@@ -62,8 +62,6 @@ body.ad4-printer-online #ad4-open-manager:before {background:var(--ad4-lime);box
 #controls .control .controls-popup {left:52px;background:#223038;border:1px solid #526473;border-radius:11px;
   box-shadow:0 12px 34px #0009;max-width:min(260px,calc(100vw - 90px));}
 #controls .control .controls-popup input {max-width:140px;min-width:0;}
-#layer-slider {z-index:10;top:23%;right:calc(var(--sidebar-width) + 12px);bottom:auto;height:34vh;
-  transform:none;border:1px solid #46535c;border-radius:12px;background:#243139df;}
 #actions {position:absolute!important;left:-10000px!important;right:auto!important;bottom:auto!important;
   width:1px!important;height:1px!important;overflow:hidden!important;pointer-events:none!important;}
 #sidebar-container {min-width:0;width:var(--sidebar-width)!important;flex:0 0 var(--sidebar-width)!important;max-height:100%;}
@@ -175,7 +173,6 @@ body.ad4-has-model #ad4-empty-hint {display:none;}
  #controls {left:9px;top:auto;bottom:20px;transform:none;padding:5px;gap:3px;border-radius:12px;}
  #controls .control {width:38px;height:38px;padding:8px;}
  #controls .control .controls-popup {left:49px;top:auto;bottom:0;transform:none;max-width:calc(100vw - 72px);}
- #layer-slider {right:10px;top:35%;height:28vh;padding:5px;}
  #ad4-sheet-scrim {display:block;position:fixed;z-index:99;inset:0;background:#070c10a8;
    backdrop-filter:blur(2px);opacity:0;visibility:hidden;pointer-events:none;transition:opacity .22s;}
  body.ad4-sheet-open #ad4-sheet-scrim {opacity:1;visibility:visible;pointer-events:auto;}

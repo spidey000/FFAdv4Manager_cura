@@ -209,6 +209,12 @@ def post(handler, action, url, bridge):
         operation = body.get('action')
         if operation not in ('add', 'update'):
             raise ValueError('Invalid profile operation')
+        from . import print_scheduler
+        if print_scheduler.has_scheduled(bridge):
+            scheduled = print_scheduler.state(bridge).get('scheduled') or {}
+            if (scheduled.get('selection') or {}).get('profile') == name:
+                return handler.json(409, {
+                    'error': 'Cancela la impresión programada antes de modificar su perfil de conexión.'})
         values = connection_values(body.get('values'), bridge)
         bridge.command('profiles', operation, name, *connection_args(values), selected=False)
         return handler.json(200, {'name': name, 'values': values})

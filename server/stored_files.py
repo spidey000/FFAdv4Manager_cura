@@ -13,7 +13,7 @@ from pathlib import Path
 
 from ffadv4manager.core.client import GX_MAGIC, MAX_STORED_DOWNLOAD_BYTES
 from ffadv4manager.core.job_file import executable_gcode
-from . import current_job
+from . import current_job, print_scheduler
 
 
 def _listed_files(bridge):
@@ -100,6 +100,9 @@ def delete(handler, body, bridge):
     remote = body.get("file")
     if not isinstance(remote, str) or not remote.startswith("/data/"):
         raise ValueError("A /data/ file is required")
+    if print_scheduler.is_scheduled_file(bridge, remote):
+        return handler.json(409, {
+            "error": "Este archivo está reservado por la impresión programada. Cancela la programación primero."})
     listed = _listed_files(bridge)
     if remote not in listed:
         raise ValueError("File is not in the current printer listing")

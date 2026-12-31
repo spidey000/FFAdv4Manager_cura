@@ -58,6 +58,31 @@ def test_public_pages_build_deploys_editor_without_browser_engine():
     assert "actions/deploy-pages@v4" in workflow
 
 
+def test_print_scheduler_is_packaged_and_visible():
+    prepare = PREPARE.read_text()
+    schedule = (OVERLAY / "ad4-schedule.js").read_text()
+    manager = (OVERLAY / "ad4-manager.js").read_text()
+    shell = (OVERLAY / "ad4-v3.js").read_text()
+    dashboard = (OVERLAY / "ad4-printer-dashboard.js").read_text()
+    css = (OVERLAY / "ad4-v3.css").read_text()
+    assert "ad4-schedule.js" in prepare
+    assert '<script type="module" src="ad4-schedule.js"></script>' in prepare
+    for key in ("AD4Schedule", "formatDue", "ad4-schedule-bubble", "ad4:schedule-state"):
+        assert key in schedule
+    for key in ("schedule_at", "openScheduleDialog", "freshStatusForSchedule", "AD4Schedule"):
+        assert key in manager
+    for key in ("ad4-v3-send-options", "ad4-v3-send-schedule", "ad4-notifications",
+                "ad4-notification-item", "ad4-notification-bubble", "returnNotificationShown",
+                "showScheduleNotification", "AD4Schedule"):
+        assert key in shell
+    for key in ("ad4-printer-scheduled", "Scheduled", "ad4-schedule-cancel",
+                "ad4-schedule-reschedule", "AD4Schedule"):
+        assert key in dashboard
+    for key in (".ad4-schedule-bubble", "--ad4-schedule-amber",
+                "button.ad4-schedule-locked", ".ad4-send-split", ".ad4-notification-bubble"):
+        assert key in css
+
+
 def test_complete_v3_workspace_is_built_and_wires_actual_editor():
     from pathlib import Path
     source = (ROOT / "overlays/mosaic/public/ad4-v3.js").read_text()

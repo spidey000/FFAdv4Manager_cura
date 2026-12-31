@@ -264,8 +264,14 @@
     sliceButton.title=!validPlate && hasModel?"Resolve the build plate error before slicing":
       (!engineAvailable?"Server CuraEngine unavailable":"");
     sliceButton.textContent = progress ? "Slicing…" : "Slice model";
-    uploadButton.disabled = staticPreview || !exported;
-    printButton.disabled = staticPreview || !exported;
+    const scheduleLocked=staticPreview||!exported;
+    if(globalThis.AD4Schedule){
+      globalThis.AD4Schedule.lock(uploadButton, scheduleLocked, "");
+      globalThis.AD4Schedule.lock(printButton, scheduleLocked, "");
+    }else{
+      uploadButton.disabled = scheduleLocked;
+      printButton.disabled = scheduleLocked;
+    }
     // The asynchronous demo STL finishes loading after users may already
     // be inspecting settings; do not automatically dismiss their drawer.
     if (hasModel !== lastHasModel) lastHasModel = hasModel;
@@ -289,6 +295,7 @@
   checkEngine();
   checkPrinter();
   refreshDock();
+  document.addEventListener("ad4:schedule-state", refreshDock);
   setInterval(refreshDock, 800);
   if (!staticPreview) {
     setInterval(()=>{if(!engineAvailable)checkEngine()},60000);
