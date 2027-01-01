@@ -3,6 +3,7 @@
  */
 import { active_containers } from "../settings/index.mjs";
 import { format_gcode } from "../settings/formatter.mjs";
+import { requireValidSettings } from "./ad4-editor.mjs";
 import { saveLastSlice } from "./ad4-last-slice.mjs";
 
 export let exported_gcode = null;
@@ -110,6 +111,7 @@ async function getJob(resource, id, signal, onRetry) {
 }
 
 export async function slice(stl, modelName, onProgress, modelsSnapshot = null, prefsSnapshot = null) {
+  requireValidSettings();
   if (activeJob) cancel_slice();
   exported_gcode = null;
   globalThis.AD4SliceTraceID = null;

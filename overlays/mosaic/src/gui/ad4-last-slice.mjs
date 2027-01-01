@@ -185,6 +185,7 @@ export async function restoreLastSlice(app, id, {replace = false} = {}) {
     }
     app.gui.file.restore_model_name(context.modelName || "Restored.stl");
     app.gui.update_gui();
+    document.dispatchEvent(new Event("ad4:profiles-restored"));
     app.gui.slicer.restore_completed_slice(await saved.data.text());
     document.getElementById("gcode-time-estimate").textContent = saved.info.seconds == null
       ? "Not reported by CuraEngine" : formatTime(saved.info.seconds);

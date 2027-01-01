@@ -177,6 +177,23 @@ Para verificar la cadena con motor real (requiere CuraEngine nativo y Chromium/P
 .venv/bin/python scripts/verify_native_slicing.py --output-dir /tmp/ad4-native-validation
 ~~~
 
+La verificación usa un servidor local temporal sin impresora. Comprueba los
+perfiles integrados, guardados e importados, las ediciones manuales y la
+separación real entre trayectorias de soporte y de relleno en el G-code.
+Guarda las mediciones en `dependencies.json`.
+
+Para recorrer también todo el catálogo, añade `--all-settings`. Esta prueba
+tarda varios minutos. Modifica un ajuste cada vez en Chromium, comprueba los
+valores y condiciones de cada campo, restablece el ajuste y ejecuta el motor
+nativo con la configuración capturada. `catalog.json` distingue valores
+fijos, cambios calculados y cambios de disponibilidad. Incluye ajustes
+ocultos y casos de malla modificadora sin pieza imprimible. Los valores de
+prueba son sintéticos y deben mantenerse fuera de los perfiles de impresión.
+
+~~~bash
+.venv/bin/python scripts/verify_native_slicing.py --all-settings --output-dir /tmp/ad4-catalog
+~~~
+
 ## Licencias y créditos
 
 AD4 Studio integra componentes con **licencias distintas**. El CLI importado mantiene **GPL-3.0-or-later**; [MosaicSlicer](https://github.com/ading2210/MosaicSlicer), CuraEngine y [SettingsGuide](https://github.com/Ghostkeeper/SettingsGuide) mantienen sus respectivas obligaciones **AGPL-3.0**. Conserva avisos de copyright, atribuciones y las obligaciones de disponibilidad del código fuente (incluida la prestación por red cuando aplique). Consulta [LICENSE](LICENSE), [LICENSES](LICENSES) y [third_party_licenses](third_party_licenses).
