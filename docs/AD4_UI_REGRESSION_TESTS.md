@@ -7,14 +7,14 @@ La UI viene de **MosaicSlicer fijado como submódulo** y de los overlays propios
 - **Páginas públicas:** demo estática con modelo 3D real, catálogo Cura y controles de edición. Sin CuraEngine nativo ni conexión a impresora.
 - **Aplicación Linux privada:** API same-origin, CuraEngine nativo en servidor, gestor FlashForge y opciones de envío a hardware.
 - **Playwright/Chromium:** pruebas de viewport 320 × 568, 390 × 844 y 1280 × 800. Son **emulaciones**, no pruebas en Android/iOS físico.
-- **Smoke:** `tests/ui/pages_browser_smoke.py`, `tests/ui/printer_manager_browser.py`, `tests/ui/live_job_browser.py`.
+- **Smoke:** `tests/ui/pages_browser_smoke.py`, `tests/ui/printer_manager_browser.py`, `tests/ui/live_job_browser.py`, `tests/ui/schedule_browser.py`.
 - **CI nativa:** `.github/workflows/native-engine.yml` compila CuraEngine y comprueba browser → API → motor → G-code → GX → parser de capas, con comandos a impresora interceptados.
 
 ## Estados que no pueden romperse
 
 | ID | Interacción | Afirmación / evidencia |
 | --- | --- | --- |
-| R01 | Inicio de UI | La pantalla de carga de AD4 Studio aparece desde el primer render y se retira al quedar listo el editor. Un fallo de catálogo ofrece reintentar; el cubo STL de 20 mm se importa como geometría real |
+| R01 | Inicio de UI | El aviso de preparación se muestra dentro del visor, sin pantalla completa ni bloqueo de **App** o **Printer**. Se retira al quedar listo el editor; el cubo STL de 20 mm se importa como geometría real |
 | R02 | Importación | STL adicional se importa y aparece en el registro de modelos Three.js |
 | R03 | Modelos | Seleccionar, ocultar sin quitar del export STL, volver a mostrar y eliminar conserva estados correctos |
 | R04 | Eliminación final | Al borrar el último modelo se limpia la escena y los botones dependientes |
@@ -44,6 +44,8 @@ La UI viene de **MosaicSlicer fijado como submódulo** y de los overlays propios
 | R28 | Detectar impresora | El gestor muestra el resultado junto a Discover; con cero resultados no cambia la conexión, con varias se elige, con una se guarda su IP y se usa en las solicitudes siguientes |
 | R29 | Server activity | Desplegable visible y registro con contexto; 401/redirección ofrecen reautenticación, 403 informa de acceso denegado y los fallos de red no se confunden con Access |
 | R30 | Ajustes y switches | Print y Filament arrancan en Basic, la búsqueda sigue siendo global y los interruptores distinguen ambos estados |
+| R31 | Archivos almacenados y luz | **View** abre las capas del archivo descargado; pulsar el nombre no solicita una miniatura; la X roja confirma y borra; los controles de ambos ventiladores y de la luz están accesibles |
+| R32 | Impresión programada | **Send and schedule** reserva el archivo; el reloj bloquea envíos e inicios, **Overview** permite reprogramar o cancelar y **App** muestra el aviso de fallo persistente y el contador de no leídos. El panel cabe en móvil |
 
 ## Capturas reales para el README
 
@@ -75,6 +77,8 @@ nativo y bloquea la API de impresora. R28 se comprueba en Chromium con
 filtro por modelo, los servicios ajenos y el cambio de IP se prueban sin
 hardware en `tests/server/test_printer_discovery.py` y
 `tests/server/test_printer_manager_bridge.py`.
+R31 se comprueba con `tests/ui/printer_manager_browser.py`. R32 se comprueba
+con `tests/ui/schedule_browser.py` usando un transporte de impresora simulado.
 
 ## Pendientes de validación física
 

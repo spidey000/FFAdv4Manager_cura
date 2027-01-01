@@ -20,7 +20,7 @@ Durante la carga aparece un aviso discreto en el visor, sin bloquear la página 
 | **Print** | Ajustar el proceso: altura de capa, paredes, relleno, velocidad, soportes y adhesión, entre otros. |
 | **Filament** | Elegir un preset de material y revisar las temperaturas y otros ajustes del filamento. |
 | **Printer** | Conectar la impresora, consultar el trabajo actual, ver la cámara y acceder a archivos, timelapses y diagnósticos. |
-| **App** | Abrir **Saved jobs**, importar o exportar presets y consultar **Server activity** para diagnosticar fallos. |
+| **App** | Abrir **Saved jobs**, importar o exportar presets, leer **Notifications** y consultar **Server activity** para diagnosticar fallos. |
 
 En el visor, **File** vuelve al editor de modelos, **Models** abre la lista de piezas de la cama y **Layers** abre las trayectorias del laminado. **Print** en la barra superior abre los ajustes: no inicia una impresión.
 
@@ -123,18 +123,47 @@ La biblioteca pertenece a ese navegador, perfil y sitio; no se sincroniza con ot
 | --- | --- |
 | **Download GX** | Descarga el archivo para Adventurer 4 con miniatura y metadatos. Lo puedes copiar a una memoria USB sin conectar la impresora al servidor. |
 | **Flecha junto a Download GX → Download G-code** | Descarga el G-code en texto. No usa la impresora. |
-| **Send only** | Sube el archivo al almacenamiento de la Adventurer 4 sin solicitar el inicio. En el envío normal, el servidor prepara el formato **GX** que espera la impresora (G-code con cabecera y metadatos). |
+| **Send only** | Sube el archivo al almacenamiento de la Adventurer 4 sin solicitar el inicio. El servidor prepara el formato **GX** que espera la impresora. La flecha junto al botón abre **Send and schedule**. |
+| **Send and schedule** | Sube el GX ahora y programa el inicio para un día y hora locales. Solo puede haber una impresión programada. |
 | **Send + print** | Tras la revisión y confirmación, sube el archivo y solicita iniciar la impresión en la máquina seleccionada. |
-| **Printer → Files** | Lista archivos de la impresora. En la sección de carga puedes inspeccionar un GX/G-code propio o convertir G-code a GX. Si el servidor conserva una copia para un archivo listado, **View** abre sus capas para revisión; no descarga ni verifica los bytes de la impresora. **Print stored file** es una acción separada. |
+| **Printer → Files** | Lista archivos de la impresora. En la sección de carga puedes inspeccionar un GX/G-code propio o convertir G-code a GX. **View** descarga el GX/G-code de la impresora y abre la pantalla de capas para revisar el laminado; la copia descargada queda disponible para el visor. La **X roja** de cada fila borra ese archivo de la memoria de la impresora tras confirmarlo; la impresora debe estar READY o IDLE. **Print stored file** es una acción separada. |
 
 **App → GX job files** permite añadir, quitar y ordenar etiquetas del nombre: modelo, material, altura de capa, tiempo, filamento y otros datos del perfil. La vista previa muestra el nombre del laminado activo o, si todavía no has laminado, el de un cubo de ejemplo. Puedes dejar solo **Model name** o conservar el orden inicial (**tiempo, filamento y modelo**). La misma preferencia se aplica al descargar y al enviar GX. En esa sección también puedes anotar la boquilla instalada para recibir un aviso si no coincide con la del archivo; no cambia el perfil de laminado.
 
 Antes de confirmar un inicio, comprueba la impresora destinataria, el estado, el material, las temperaturas y que la cama física esté libre y preparada. Supervisa el arranque. Un mensaje de aceptación del comando no sustituye la comprobación física.
 
+### Programar una impresión
+
+En **Layers**, abre la flecha de **Send only** y elige **Send and schedule**. El
+cuadro muestra el archivo y la zona horaria del navegador. Elige el día y la
+hora y confirma el envío. La impresora debe estar READY o IDLE: el GX se sube
+en ese momento, sin iniciar la impresión ni activar un timelapse. AD4 Studio
+guarda la dirección y el puerto de esa impresora para el inicio posterior.
+
+Mientras haya una impresión programada, un reloj ámbar identifica **Printer**
+y las acciones de envío e inicio bloqueadas. AD4 Studio impide cambiar la
+conexión seleccionada o borrar el archivo reservado. En **Printer → Overview**,
+**Scheduled print** muestra el archivo, la hora y las opciones **Reschedule**
+y **Cancel schedule**. Reprogramar cambia la hora sin volver a subir el GX.
+Cancelar libera la reserva y no borra el archivo de la impresora.
+
+A la hora prevista, se comprueba de nuevo que la impresora esté READY o IDLE y
+que el archivo siga en el listado. Si no se puede iniciar, o si han pasado más
+de cinco minutos desde la hora fijada, se retira la programación sin
+reintentar el inicio y queda un aviso en **App → Notifications**. Al volver a
+la interfaz, los errores no leídos muestran un aviso y un contador en **App**.
+Puedes marcar los avisos como leídos o borrarlos desde ese panel.
+
+Puedes cerrar el navegador: el servidor se encarga de iniciar el trabajo a
+la hora prevista. Si quieres que también pueda ejecutarse con el servidor web
+parado, configura [cron](DEPLOY_CLOUDFLARE.md#programación-por-cron) con
+[`ffadv4manager schedule run`](CLI.md#schedule-run), el mismo usuario, la misma
+configuración y el mismo directorio de datos que usa el servicio.
+
 ## 5. Sigue la impresión
 
-- **Printer → Overview** muestra el trabajo actual, el progreso, la temperatura y, si está disponible, la cámara. Puedes pausar, reanudar, cancelar o controlar el ventilador de capa; son acciones sobre la máquina real.
-- **Camera** y **Toolpath** en la vista actual tienen interruptores independientes. **Take snapshot** muestra una foto fija y deja **Camera** encendido mientras la foto está visible. Apágalo para ocultar la foto y vuelve a encenderlo para regresar al vídeo. El visor de trayectorias necesita una fuente de G-code conocida; la capa se estima a partir de la altura de la boquilla, no de la instrucción exacta que está ejecutando la impresora.
+- **Printer → Overview** muestra el trabajo actual, el progreso, la temperatura y, si está disponible, la cámara. Puedes pausar, reanudar, cancelar y controlar en la misma fila el ventilador de capa y el ventilador de caja, con **On/Off** para cada uno; la fila siguiente controla la luz del extrusor con **On/Off**. Son acciones sobre la máquina real.
+- **Camera** y **Toolpath** en la vista actual tienen interruptores independientes. **Take snapshot** muestra una foto fija y deja **Camera** encendido mientras la foto está visible. Apágalo para ocultar la foto y vuelve a encenderlo para regresar al vídeo. Si el trabajo activo no tiene un G-code retenido, **Toolpath** descarga automáticamente el GX/G-code de la impresora y representa la trayectoria; si la descarga falla, el motivo aparece en esa misma vista. La capa se estima a partir de la altura de la boquilla, no de la instrucción exacta que está ejecutando la impresora.
 - **Printer → Timelapses** permite grabar la cámara, consultar la galería y visualizar o descargar los MP4. Puedes iniciar una captura manual o configurarla al arrancar una impresión, por tiempo o por capa estimada cuando haya datos. La captura no mueve la máquina: omite fotogramas cuando no puede comprobar que la cama está centrada.
 - **Printer → Diagnostics** reúne perfiles de conexión, comprobaciones de red, identidad y posición, así como herramientas de historial, alertas y espera por temperatura o estado.
 
@@ -143,6 +172,25 @@ Antes de confirmar un inicio, comprueba la impresora destinataria, el estado, el
 Despliega **App → Server activity**. **Server overview** resume los contadores del periodo, y **Events over time** muestra el volumen de entradas por intervalo. En **Event log** puedes filtrar por severidad, evento, texto o ID de traza; abre una fila para ver sus detalles. Varias entradas con el mismo ID pueden corresponder a una misma operación, como laminar y enviar.
 
 Si el panel indica que necesita iniciar sesión en **Cloudflare Access**, pulsa **Reload to sign in** y vuelve a entrar con tu cuenta autorizada. Un fallo de conexión o del túnel se indica por separado; en ese caso comprueba la conexión y pulsa **Refresh**.
+
+## Desde la terminal
+
+Con la impresora configurada, `.venv/bin/ffadv4manager wait --bed-below 40 --timeout 120`
+espera, como máximo, dos minutos de consultas y pausas a que la cama reporte
+menos de 40 °C. Termina con código `1` si no se cumple a tiempo. Si usas un
+nombre de host y la resolución DNS tarda, usa la IP de la impresora.
+
+`.venv/bin/ffadv4manager inspect pieza.gx` consulta el archivo local sin
+conectarse a la impresora. Muestra el tamaño, el SHA-256 y los comentarios de
+G-code que pueda reconocer en un GX válido. Para capturar JPEGs desde terminal,
+usa `.venv/bin/ffadv4manager camera timelapse ./capturas --duration 60`: solo
+guarda imágenes con la cama centrada (Y=0 ±1 mm antes y después de la captura).
+Si no guarda ninguna imagen o falla la captura, termina con código `1`.
+
+`upload` comprueba la estructura del GX antes de transferirlo, aunque indiques
+un nombre distinto o uses `--no-convert`. La comprobación no valida que las
+instrucciones de impresión sean seguras. Las alertas de terminal con `notify`
+requieren una sesión de escritorio con `notify-send`.
 
 ## Dónde seguir
 

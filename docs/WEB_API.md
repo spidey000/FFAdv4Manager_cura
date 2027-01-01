@@ -105,17 +105,29 @@ Ninguna de estas peticiones se deja esperando en una cola ni se reintenta sola.
 
 | Método | Ruta | Función |
 | --- | --- | --- |
-| POST | `/api/printer/jobs?name=...&start=...` | Subida del slice desde la UI (texto G-code) |
-| POST | `/api/printer/upload?name=...&start=...` | Subida binaria de G-code o GX (límite 100 MiB) |
-| POST | `/api/printer/actions` | Lista de acciones permitidas: `print`, `pause`, `resume`, `cancel`, `fan_on`, `fan_off` |
+| POST | `/api/printer/jobs?name=...&start=...` | Subida de G-code (`text/plain`); admite `schedule_at` |
+| POST | `/api/printer/upload?name=...&start=...` | Subida de G-code o GX (`application/octet-stream`, límite 100 MiB); admite `schedule_at` |
+| POST | `/api/printer/actions` | Acciones permitidas: `print`, `pause`, `resume`, `cancel`, `fan_on`, `fan_off`, `chamber_fan_on`, `chamber_fan_off`, `light_on`, `light_off` |
+| POST | `/api/printer/files/download` | Descarga binaria del archivo original de la impresora; requiere `{"file":"/data/name.gx"}` |
+| POST | `/api/printer/files/open` | Con el mismo cuerpo que `download`, descarga y valida el GX/G-code, lo retiene y devuelve `{"file","text","source"}` para revisar capas |
+| POST | `/api/printer/files/delete` | Borrado autenticado y confirmado; requiere `{"file":"/data/name.gx","confirm":true}` y READY/IDLE |
 | GET | `/api/printer/tools/preview?file=...` | Miniatura BMP obtenida mediante M662, no el contenido completo del G-code |
 | GET | `/api/printer/tools/raw` | Respuesta textual de listado M661 |
-| POST | `/api/printer/files/download` | Descarga autenticada de un archivo `/data/...` presente en el listado actual; requiere `{"file":"/data/name.gx"}` y READY/IDLE |
-| POST | `/api/printer/files/delete` | Borrado autenticado y confirmado; requiere `{"file":"/data/name.gx","confirm":true}` y READY/IDLE |
 | POST | `/api/printer/tools/inspect?name=...` | Inspección local de archivo recibido |
 | POST | `/api/printer/tools/convert?name=...` | Conversión validada de G-code recibido a GX descargable |
 | POST | `/api/printer/tools/gx-name` | Vista previa local del nombre GX; no requiere una impresora |
 | POST | `/api/printer/tools/rename` | Cambia nombre de impresora (requiere confirmación de firmware) |
+
+`files/download`, `files/open` y `files/delete` usan los comandos CLI
+`files download`/`files delete` y comprueban que el archivo está en el listado
+actual. `download` y `open` exigen un estado de impresora conocido y se pueden
+usar durante una impresión confirmada. La descarga recibe el archivo mediante
+un receptor HTTP de un solo uso en la LAN del servidor (puerto TCP 8766 por
+defecto, configurable con `AD4_FILE_CALLBACK_PORT`); no devuelve una copia
+retenida ni una miniatura. `delete` exige READY/IDLE y confirmación explícita,
+y comprueba que M661 ya no lista el nombre. La UI usa `files/open` al pulsar
+**View** y `files/delete` con la X roja de cada fila. Estas operaciones no se
+reintentan automáticamente; un 502 incluye `stage`, `outcome` y `retry_safe`.
 
 `jobs`, `upload` y `tools/convert` aceptan `gx_tags` con etiquetas únicas
 separadas por comas en el orden deseado (por ejemplo, `model,material,layer`).
@@ -127,17 +139,52 @@ La vista previa y la conversión local no contactan con la impresora.
 
 `start=true` autoriza inicio físico; `start=false` no debe mandar M23/M24. Una subida exitosa confirma listado de nombre en la impresora, **no** una comparación byte a byte con su almacenamiento ni la seguridad del movimiento real. La validación térmica se repite en servidor, al margen de la interfaz. Los errores y los trabajos activos se gestionan de forma conservadora.
 
-`/api/printer/files/download` y `/api/printer/files/delete` usan la inyección
-descubierta en M28/M29 solo después de comprobar que el nombre pertenece al
-listado M661 y que la impresora está READY/IDLE. La descarga recibe el archivo
-por una conexión HTTP de un solo uso en una IP privada del servidor; el puerto
-puede fijarse con `AD4_FILE_CALLBACK_PORT` (si es efímero, el cortafuegos debe
-permitir la conexión desde la impresora). El borrado exige `confirm: true`,
-verifica la desaparición en M661 y no se reintenta automáticamente. La
-respuesta binaria es el archivo original; no se sirve una copia retenida del
-servidor ni una miniatura.
+### Impresión programada
 
-Un 502 de transferencia o inicio incluye `stage`, `outcome` y `retry_safe`.
+Opcionalmente, `jobs` y `upload` aceptan `schedule_at`: una fecha ISO-8601
+con zona horaria, posterior a la hora del servidor y a no más de 366 días.
+La combinación con `start=true` o `timelapse=true` se rechaza con `422`.
+El archivo se transfiere en ese momento y la respuesta incluye
+`started: false` y el objeto `scheduled`. Si la subida termina pero no se
+puede guardar la programación, el servidor devuelve `502` con `remote_path`,
+`started: false` y `scheduled: null`: el archivo ya está en la impresora.
+
+Solo se admite una impresión programada. Mientras esté pendiente, se rechazan
+con `409` otras subidas, `actions` con `action=print`, el cambio de selección,
+la modificación o eliminación del perfil reservado y el borrado del archivo
+reservado. Al vencer, el ejecutor usa la dirección y el puerto TCP guardados
+al subir el archivo y comprueba READY/IDLE y el listado M661 antes del inicio.
+Si no puede iniciarla o si han pasado más de cinco minutos, retira la
+programación, sin reintentar el inicio, y registra `Scheduled print failed`;
+un inicio reconocido registra `Scheduled print started`.
+
+`GET /api/printer/schedule` devuelve `scheduled` (o `null`), `notifications`
+(hasta 40), `unread` y `server_time`. El trabajo incluye `id`, `name`,
+`remote_path`, `due_at`, `created_at` y `selection` (`profile`, `host`, `port`
+para trabajos creados por la API). Las fechas de la respuesta se expresan en UTC.
+`POST /api/printer/schedule` recibe un objeto JSON con `action`:
+
+| Acción | Parámetros | Efecto |
+| --- | --- | --- |
+| `cancel` | `id` recomendado | Retira la programación sin borrar el archivo remoto; devuelve también el trabajo retirado en `canceled` |
+| `reschedule` | `id`, `due_at` | Cambia la hora del trabajo indicado; no vuelve a subir el archivo |
+| `mark_read` | `id` opcional | Marca como leído un aviso o todos si se omite `id` |
+| `dismiss` | `id` | Elimina un aviso |
+| `clear` | — | Elimina todos los avisos |
+
+Las operaciones devuelven el mismo estado que `GET`. Cancelar o reprogramar
+un trabajo que ya no existe o cuyo `id` no coincide devuelve `409`; una nueva
+hora no válida devuelve `422`. Los avisos se muestran en **App → Notifications**.
+
+El estado persiste en `print-schedule.json` dentro del directorio de datos de
+AD4 Studio. El servidor y [`ffadv4manager schedule run`](CLI.md#schedule-run)
+comparten el bloqueo de ejecución. Puedes ejecutar el comando desde cron o
+systemd para cubrir los periodos en que el servidor web está parado.
+
+### Errores de transferencia e inicio
+
+Un 502 por fallo en el comando de transferencia o inicio incluye `stage`,
+`outcome` y `retry_safe`.
 Si la fase es `preflight`, no se ha iniciado la transferencia. Si falla durante
 `upload_and_verify` o `print_start`, `outcome: "unknown"` y `retry_safe: false`
 obligan a comprobar el archivo/trabajo en la impresora antes de repetir. No hay
@@ -197,9 +244,17 @@ de FPS usan 10 por compatibilidad.
 | GET | `/api/printer/current-job` | Estado del trabajo actual, origen de G-code, M114 y capa estimada |
 | GET | `/api/printer/current-job/toolpath` | Geometría por capas cuando hay fuente fiable |
 | POST | `/api/printer/current-job/associate` | Asociar explícitamente archivo de usuario al nombre remoto activo |
-| POST | `/api/printer/current-job/fetch` | Descarga solo mediante transporte **opcional verificado**, si está configurado |
+| POST | `/api/printer/current-job/fetch` | Descarga el GX/G-code del trabajo activo mediante `files download` (o `AD4_JOB_DOWNLOAD_ARGV`) y lo asocia al trabajo |
 
-**El stock Adventurer 4 no tiene un transporte de descarga de G-code acreditado en este proyecto.** M661 y M662 no son comandos de descarga del fichero. El servidor puede retener bytes originales de un upload previo y etiquetar su procedencia, o permitir asociar un archivo local. El adaptador de descarga externa se configura con `AD4_JOB_DOWNLOAD_ARGV`, pero no proporciona un descargador AD4 por sí solo. La capa se estima con alturas depositadas y M114; no representa la instrucción exacta en ejecución.
+M661 y M662 no descargan el archivo completo. La integración usa el mecanismo
+`M28`/`M29` descubierto en la Adventurer 4, a través de
+`ffadv4manager files download`; el adaptador externo opcional
+`AD4_JOB_DOWNLOAD_ARGV` sigue disponible para un transporte alternativo. La UI
+descarga automáticamente la fuente cuando hay un trabajo activo sin G-code
+retenido y representa el toolpath resultante; también puede reintentarse con
+**Fetch printer file**. Si la impresora o la descarga fallan, el motivo se
+muestra en la vista sin inventar capas. La capa se estima con alturas
+depositadas y M114; no representa la instrucción exacta en ejecución.
 
 ## Configuración, monitorización y avisos
 
@@ -212,6 +267,7 @@ de FPS usan 10 por compatibilidad.
 | GET | `/api/printer/tools/log` | Descarga JSONL del monitor |
 | POST | `/api/printer/tools/wait` | Esperar estado o temperatura de cama con límite de tiempo |
 | POST | `/api/printer/notifications` | Iniciar/parar notificaciones Linux vía `notify-send` |
+| GET / POST | `/api/printer/schedule` | Consultar o gestionar la impresión programada y sus notificaciones |
 
 Los nombres de las acciones son allowlists, no ejecución de comandos arbitrarios. La monitorización/espera está limitada a una hora y se descartan valores de configuración no admitidos. Los controles urgentes de pausa/reanudar/cancelar se atienden sin mantener bloqueada la operación completa de transferencia o codificación.
 

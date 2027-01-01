@@ -229,6 +229,24 @@ def test_upload_preamble_timeout_fails_closed(monkeypatch, tmp_path):
     assert console.sent == [b"~M601 S1\r\n"]
     assert sockets == []
 
+def test_chamber_fan_commands_use_m651_and_m652(monkeypatch):
+    fake = FakeSocket([b"ok\n", b"ok\n"])
+    monkeypatch.setattr(socket, "create_connection", lambda *_args, **_kwargs: fake)
+    client = FlashForgeClient("printer")
+    assert client.set_chamber_fan() == "ok\n"
+    assert client.chamber_fan_off() == "ok\n"
+    assert fake.sent == [b"~M651 P100\r\n", b"~M652\r\n"]
+
+
+def test_extruder_light_commands_use_m146_rgb(monkeypatch):
+    fake = FakeSocket([b"ok\n", b"ok\n"])
+    monkeypatch.setattr(socket, "create_connection", lambda *_args, **_kwargs: fake)
+    client = FlashForgeClient("printer")
+    assert client.light_on() == "ok\n"
+    assert client.light_off() == "ok\n"
+    assert fake.sent == [b"~M146 r255 g255 b255 F0\r\n", b"~M146 r0 g0 b0 F0\r\n"]
+
+
 def test_download_stored_uses_safe_glob_and_callback(monkeypatch):
     fake = FakeSocket([b"ok\n", b"ok\n"])
     monkeypatch.setattr(socket, "create_connection", lambda *_args, **_kwargs: fake)
@@ -241,7 +259,7 @@ def test_download_stored_uses_safe_glob_and_callback(monkeypatch):
     assert result == "/data/A4 circle (1).gx"
     text = fake.sent[0].decode("utf-8")
     assert text.startswith("~M28 0 0:/user/../tmp/")
-    assert "curl\t-T\t${S}data${S}A*" in text
+    assert 'curl\t--data-binary\t"@$(printf\t%s\t${S}data${S}A*)' in text
     assert "http:${S}${S}192.168.0.35:45678${S}abcdefghijklmnopqrstuvwxyz012345" in text
     assert " " not in text[len("~M28 0 0:/user/"):].strip()
     assert fake.sent[1] == b"~M29\r\n"

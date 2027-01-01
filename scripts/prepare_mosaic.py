@@ -56,7 +56,7 @@ def build():
                  DEST/"public/three-slicer-viewer-LICENSE.txt")
     shutil.copy2(OV/"public/ad4-manager.js",DEST/"public/ad4-manager.js")
     shutil.copy2(OV/"public/ad4-stl-worker.js", DEST/"public/ad4-stl-worker.js")
-    for name in ("ad4-requests.js", "ad4-manager-tools.js", "ad4-manager-tools.css", "ad4-live-job.js", "ad4-live-job.css"):
+    for name in ("ad4-requests.js", "ad4-schedule.js", "ad4-manager-tools.js", "ad4-manager-tools.css", "ad4-live-job.js", "ad4-live-job.css"):
         shutil.copy2(OV/"public"/name, DEST/"public"/name)
     shutil.copy2(OV/"public/ad4.css",DEST/"public/ad4.css")
     shutil.copy2(OV/"public/ad4-settings.css",DEST/"public/ad4-settings.css")
@@ -110,7 +110,6 @@ def build():
     data=json.loads(pkg.read_text())
     data["name"]="ffadv4manager-mosaic"
     data["dependencies"].pop("@mosaicslicer/curaengine",None)
-    data["dependencies"]["lucide"]="1.61.0"
     data["dependencies"]["markdown-it"]="14.1.0"
     data["dependencies"]["lucide"]="1.62.0"
     pkg.write_text(json.dumps(data,indent=2)+"\n")
@@ -159,14 +158,16 @@ export function restore_model_name(name) { stl_file_name = name; }''')
       throw Error("The AD4 Studio interface could not be loaded.");
   }
   document.body.dataset.ad4EditorState = "ready";
+  document.getElementById("ad4-editor-startup").hidden = true;
   document.dispatchEvent(new Event("ad4:editor-ready"));
   console.log("Loaded GUI");''')
-    app_code=app_code.replace('main();','install_ad4_icon_pack();\\nmain();'.replace('\\n','\n'))
-    # Replace the startup skeleton with a recoverable error on failure.
+    # Replace the inline progress indicator with a recoverable error on failure.
     app_code=app_code.replace('main();', '''
+install_ad4_icon_pack();
 main().catch(error => {
   console.error("AD4 Studio startup failed", error);
   document.body.dataset.ad4EditorState = "failed";
+  document.getElementById("ad4-editor-startup").hidden = true;
   const problem=document.createElement("aside");
   problem.id="ad4-startup-error";
   problem.setAttribute("role","alert");
@@ -819,18 +820,9 @@ export function ad4_delete_model(uuid) {
         </div>
 """, "")
     patch("public/index.html", "<title>MosaicSlicer</title>", "<title>AD4 Studio</title>")
-    startup_css = (OV / "public/ad4-startup.css").read_text(encoding="utf-8")
-    patch("public/index.html", "</head>", f"<style>\n{startup_css}</style>\n  </head>")
-    patch("public/index.html", "<body>", '''<body data-ad4-editor-state="loading">
-    <div id="loading" role="status">
-      <div class="ad4-boot-header" aria-hidden="true">
-        <i class="ad4-boot-mark"></i><strong>AD4 Studio</strong><i class="ad4-boot-chip"></i>
-      </div>
-      <div class="ad4-boot-row" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
-      <div class="ad4-boot-view"><i class="ad4-boot-plate" aria-hidden="true"></i><p>Preparing the model editor…</p></div>
-      <div class="ad4-boot-row ad4-boot-actions" aria-hidden="true"><i></i><i></i><i></i></div>
-      <div class="ad4-boot-row ad4-boot-tools" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
-    </div>''')
+    patch("public/index.html", "<body>", '<body data-ad4-editor-state="loading">')
+    patch("public/index.html", '<div id="viewer">\n',
+          '<div id="viewer">\n        <p id="ad4-editor-startup" role="status">Preparing the model editor…</p>\n')
     html=DEST/"public/index.html"
     source=html.read_text()
     if "</body>" not in source or "<h1>MosaicSlicer</h1>" not in source:
@@ -861,13 +853,19 @@ export function ad4_delete_model(uuid) {
       <button id="ad4-refresh">Refresh</button><button id="ad4-discover">Discover</button>
       <button id="ad4-pause">Pause</button><button id="ad4-resume">Resume</button>
       <button id="ad4-cancel" class="ad4-destructive">Cancel print</button>
-      <button id="ad4-fan_on">Fan on</button><button id="ad4-fan_off">Fan off</button>
+    </div>
+    <div id="ad4-fan-controls" class="ad4-printer-fan-controls" role="group" aria-label="Fan controls">
+      <div class="ad4-printer-fan-group"><span class="ad4-printer-fan-name">Layer fan</span><button id="ad4-fan_on" type="button" aria-label="Turn layer fan on">On</button><button id="ad4-fan_off" type="button" aria-label="Turn layer fan off">Off</button></div>
+      <div class="ad4-printer-fan-group"><span class="ad4-printer-fan-name">Chamber fan</span><button id="ad4-chamber_fan_on" type="button" aria-label="Turn chamber fan on">On</button><button id="ad4-chamber_fan_off" type="button" aria-label="Turn chamber fan off">Off</button></div>
+    </div>
+    <div id="ad4-light-controls" class="ad4-printer-fan-controls" role="group" aria-label="Light controls">
+      <div class="ad4-printer-fan-group"><span class="ad4-printer-fan-name">Extruder light</span><button id="ad4-light_on" type="button" aria-label="Turn extruder light on">On</button><button id="ad4-light_off" type="button" aria-label="Turn extruder light off">Off</button></div>
     </div>
   </section>
   <section class="ad4-section">
     <div class="ad4-section-title"><h3>Printer files</h3><button id="ad4-refresh-files">Refresh files</button></div>
     <div class="ad4-file-filters">
-      <label>Sort <select id="ad4-file-sort"><option value="date" selected>Upload date · newest first</option><option value="name">Name</option><option value="duration">Duration</option></select></label>
+      <label>Sort <select id="ad4-file-sort"><option value="date" selected>Date · newest first</option><option value="name">Name</option><option value="duration">Duration · shortest first</option></select></label>
       <label>Per page <select id="ad4-page-size"><option>5</option><option selected>10</option><option>20</option></select></label>
     </div>
     <div id="ad4-file-list" class="ad4-file-list" aria-label="Stored printer files"></div>
@@ -905,12 +903,12 @@ export function ad4_delete_model(uuid) {
 </dialog>
 <link rel="stylesheet" href="ad4-manager-tools.css"><link rel="stylesheet" href="ad4-live-job.css">
 <script src="ad4-requests.js"></script>
-<script type="module" src="ad4-manager.js"></script><script type="module" src="ad4-manager-tools.js"></script><script type="module" src="ad4-live-job.js"></script>\n<script type="module" src="ad4-studio.js"></script>\n<script src="ad4-slide-ruler.js"></script><script type="module" src="ad4-v3.js"></script>\n<script type="module" src="ad4-printer-dashboard.js"></script>
+<script type="module" src="ad4-schedule.js"></script><script type="module" src="ad4-manager.js"></script><script type="module" src="ad4-manager-tools.js"></script><script type="module" src="ad4-live-job.js"></script>\n<script type="module" src="ad4-studio.js"></script>\n<script src="ad4-slide-ruler.js"></script><script type="module" src="ad4-v3.js"></script>\n<script type="module" src="ad4-printer-dashboard.js"></script>
 """
     source = source.replace("</body>",dialog+"</body>")
     html.write_text(cache_bust_relative_assets(source, revision))
     built=html.read_text()
-    for required in ("ad4-settings.css", "ad4-studio.css", "ad4-studio.js", "ad4-v3.js", "ad4-v3.css", "ad4-slide-ruler.js", "ad4-manager.js", "ad4-printer-dashboard.js"):
+    for required in ("ad4-settings.css", "ad4-studio.css", "ad4-studio.js", "ad4-v3.js", "ad4-v3.css", "ad4-slide-ruler.js", "ad4-manager.js", "ad4-printer-dashboard.js", "ad4-schedule.js"):
         if required not in built:
             raise RuntimeError("Required AD4 overlay missing: "+required)
     print("AD4 Studio generated with native preset controls; slicing remains server-only")

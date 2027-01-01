@@ -343,7 +343,10 @@ body[data-ad4-screen=print] #ad4-v3-action-row,body[data-ad4-screen=filament] #a
 body[data-ad4-screen=print] #sidebar-container,body[data-ad4-screen=filament] #sidebar-container{
  top:calc(var(--v3-head) + var(--v3-tabs))!important;bottom:0!important;inset:calc(var(--v3-head) + var(--v3-tabs)) 0 0 0!important;
  height:auto!important;max-height:none!important;min-height:0!important;transform:none!important}
-body[data-ad4-screen=print] #sidebar,body[data-ad4-screen=filament] #sidebar{
+body[data-ad4-screen=print] #sidebar,
+body[data-ad4-screen=filament] #sidebar{
+ position:relative!important;inset:auto!important;top:auto!important;right:auto!important;
+ bottom:auto!important;left:auto!important;
  box-sizing:border-box!important;height:100%!important;max-height:100%!important;overflow-y:auto!important;
  overflow-x:hidden!important;min-height:0!important;display:block!important;
  padding:10px 12px max(38px,env(safe-area-inset-bottom))!important;scrollbar-gutter:stable}
@@ -391,6 +394,12 @@ body[data-ad4-screen=app] #ad4-v3-app{padding-bottom:max(30px,env(safe-area-inse
 #ad4-v3-app .ad4-v3-app-card button,#ad4-v3-app .ad4-v3-app-card a{min-height:44px}
 #ad4-manager button,#ad4-manager select,#ad4-manager input:not([role=switch]){min-height:44px}
 #ad4-manager #ad4-close-manager{min-width:44px;width:44px;min-height:44px;height:44px}
+body:not([data-ad4-editor-state=ready]) #viewer #ad4-empty-hint{display:none!important}
+#viewer #ad4-editor-startup{
+ position:absolute;z-index:3;top:50%;left:50%;transform:translate(-50%,-50%);margin:0;
+ max-width:calc(100% - 32px);width:max-content;padding:9px 13px;border:1px solid var(--v3-border);
+ border-radius:999px;background:var(--v3-card);color:var(--v3-muted);font-size:12px;pointer-events:none
+}
 @media(max-width:767px){
  :root{--v3-actions:58px;--v3-bottom:64px;--v3-tabs:68px}
  #ad4-v3-top .ad4-v3-icon-button svg{width:20px;height:20px}
@@ -2437,3 +2446,123 @@ body[data-ad4-screen=printer] #ad4-v3-printer-page{
 .ad4-restore-dialog #ad4-restore-name{margin:8px 0;color:#ebf6ee;font-size:14px;font-weight:650;overflow-wrap:anywhere}
 .ad4-restore-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .ad4-restore-actions button:first-child{background:#1d2b23;border-color:#536a5b}
+
+/* Fan controls stay grouped on one compact row; each fan owns its On/Off pair. */
+#ad4-v3-printer-page #ad4-manager .ad4-printer-fan-controls{
+ display:flex!important;flex-wrap:nowrap!important;align-items:center;gap:6px!important;margin-top:8px!important
+}
+#ad4-v3-printer-page #ad4-manager .ad4-printer-fan-group{
+ display:flex!important;flex:1 1 0;align-items:center;gap:4px!important;min-width:0
+}
+#ad4-v3-printer-page #ad4-manager .ad4-printer-fan-name{
+ flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+ font-size:10px!important;font-weight:700;color:#b9cdbf
+}
+#ad4-v3-printer-page #ad4-manager .ad4-printer-fan-group button{
+ flex:1 1 0;min-width:0!important;width:auto;min-height:38px!important;padding:6px 4px!important;
+ font-size:10px!important
+}
+#ad4-v3-printer-page #ad4-manager .ad4-file-row .ad4-file-delete{
+ flex:0 0 42px!important;min-width:42px!important;width:42px!important;height:42px;
+ min-height:42px!important;padding:0!important;border-radius:999px!important;
+ color:#ff8f86!important;border-color:#7a3c37!important;background:#3a2221!important;
+ font-size:21px!important;line-height:1;font-weight:800!important
+}
+#ad4-v3-printer-page #ad4-manager .ad4-file-row .ad4-file-delete:hover:not(:disabled){
+ color:#fff!important;background:#7f2c2c!important;border-color:#d45555!important
+}
+@media(max-width:375px){
+ #ad4-v3-printer-page #ad4-manager .ad4-printer-fan-controls{gap:4px!important}
+ #ad4-v3-printer-page #ad4-manager .ad4-printer-fan-group{gap:3px!important}
+ #ad4-v3-printer-page #ad4-manager .ad4-printer-fan-name{font-size:9px!important}
+ #ad4-v3-printer-page #ad4-manager .ad4-printer-fan-group button{padding:4px 2px!important}
+}
+/* Print scheduler: amber clock badges, split send action, modal and notices. */
+:root{--ad4-schedule-amber:#f5a524}
+.ad4-schedule-host{position:relative!important;overflow:visible!important}
+.ad4-schedule-bubble{position:absolute;z-index:6;top:-4px;right:-4px;width:20px;height:20px;
+ display:grid;place-items:center;border-radius:50%;background:var(--ad4-schedule-amber);color:#211506;
+ border:2px solid #101415;box-shadow:0 0 0 1px #f5a52466;pointer-events:none}
+.ad4-schedule-bubble svg,.ad4-schedule-bubble .ad4-icon-svg{width:11px!important;height:11px!important;stroke-width:2.6}
+#ad4-v3-top .ad4-v3-icon-button.ad4-schedule-host{overflow:visible!important}
+#ad4-v3-top .ad4-schedule-bubble{top:2px;right:auto;left:calc(50% + 9px)}
+#ad4-v3-action-row .ad4-schedule-bubble{top:-3px;right:-3px}
+button.ad4-schedule-locked:disabled{background:#1d2523!important;border-color:#4f4732!important;
+ color:#aaa18c!important;opacity:1!important;cursor:not-allowed!important}
+#ad4-v3-action-row button.ad4-schedule-locked:disabled,
+#ad4-manager button.ad4-schedule-locked:disabled,
+#ad4-bottom-dock button.ad4-schedule-locked:disabled{background:#1d2523!important;
+ border-color:#4f4732!important;color:#aaa18c!important;opacity:1!important}
+button.ad4-schedule-locked:disabled .ad4-schedule-bubble{opacity:1!important}
+#ad4-v3-action-row .ad4-send-split{display:flex;position:relative;flex:0 0 clamp(118px,30%,178px);
+ background:#202825;border-radius:11px;min-width:0}
+#ad4-v3-action-row .ad4-send-split>button{flex:1 1 auto;border-radius:11px}
+#ad4-v3-action-row #ad4-v3-send{white-space:nowrap;overflow-wrap:normal}
+#ad4-v3-action-row #ad4-v3-send-options{position:relative;flex:0 0 clamp(28px,6vw,36px);padding:0}
+#ad4-v3-send-options::before{content:"";position:absolute;inset:9px auto 9px 0;width:1px;background:#42534b}
+#ad4-v3-send-options svg{width:15px;height:15px}
+#ad4-v3-send-options[aria-expanded=true] svg{transform:rotate(180deg)}
+.ad4-send-options{position:absolute;z-index:4;right:0;bottom:calc(100% + 6px);min-width:max-content;
+ padding:4px;background:#101415;border:1px solid #5a4a28;border-radius:12px;box-shadow:0 8px 20px #000b}
+#ad4-v3-action-row .ad4-send-options button{padding:10px 12px;border-radius:8px}
+#ad4-v3-action-row .ad4-send-split button:focus-visible{outline:2px solid var(--ad4-schedule-amber);outline-offset:-3px}
+.ad4-schedule-dialog{box-sizing:border-box;width:min(470px,calc(100vw - 20px));max-height:min(90dvh,720px);
+ overflow:auto;padding:20px;background:#141d19;color:#ebf6ee;border:1px solid #80662e;
+ border-radius:16px;box-shadow:0 24px 64px #000c}
+.ad4-schedule-dialog::backdrop{background:#080e0bcf}
+.ad4-schedule-dialog h3{margin:0 0 6px;font-size:19px}
+.ad4-schedule-intro{margin:0 0 14px;color:#c2d2c6;font-size:12px;line-height:1.5}
+.ad4-schedule-summary{display:grid;grid-template-columns:minmax(105px,1fr) minmax(0,1.4fr);
+ gap:8px 12px;margin:0 0 14px;padding:12px;border:1px solid #3b473b;border-radius:11px;
+ background:#19241d;font-size:12px}
+.ad4-schedule-summary dt{color:#a9bcae}.ad4-schedule-summary dd{margin:0;min-width:0;overflow-wrap:anywhere;font-weight:650}
+.ad4-schedule-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:0 0 12px}
+.ad4-schedule-fields label,.ad4-schedule-manage label{display:grid;gap:5px;font-size:11px;color:#b9c9bc;min-width:0}
+.ad4-schedule-fields input,.ad4-schedule-manage input{box-sizing:border-box;width:100%;min-width:0;min-height:44px;
+ padding:8px 10px;border:1px solid #58634d;border-radius:9px;background:#101712;color:#f0f7ee;font:inherit;font-size:13px}
+.ad4-schedule-warning{margin:0 0 12px;padding:10px 11px;border-left:3px solid var(--ad4-schedule-amber);
+ border-radius:0 8px 8px 0;background:#2a2417;color:#f4dca8;font-size:11px;line-height:1.45}
+.ad4-schedule-issue{min-height:18px;margin:0 0 10px;color:#ffcf9a;font-size:12px}
+.ad4-schedule-actions{display:grid;grid-template-columns:1fr 1.4fr;gap:8px}
+.ad4-schedule-actions button{min-height:44px;border-radius:10px;border:1px solid #4c5e4f;background:#26352b;
+ color:#e9f7e9;font-size:12px;font-weight:750}
+.ad4-schedule-actions button.ad4-primary{background:var(--ad4-schedule-amber);border-color:var(--ad4-schedule-amber);color:#211506}
+#ad4-v3-top .ad4-v3-icon-button.ad4-notification-host{overflow:visible!important}
+.ad4-notification-bubble{position:absolute;z-index:7;top:2px;left:calc(50% + 9px);min-width:18px;height:18px;
+ padding:0 4px;display:grid;place-items:center;border-radius:999px;background:var(--ad4-schedule-amber);
+ color:#211506;font-size:10px;font-weight:850;line-height:1;border:1px solid #0c0f10;pointer-events:none}
+.ad4-notification-bubble[data-severity=error]{background:#f08a72;color:#2a1d1b}
+#ad4-v3-app .ad4-notification-count{display:inline-grid;place-items:center;min-width:22px;height:22px;padding:0 6px;
+ border-radius:999px;background:var(--ad4-schedule-amber);color:#211506;font-size:11px;font-weight:850}
+#ad4-v3-app .ad4-notification-count[hidden]{display:none!important}
+.ad4-notification-content{display:grid;gap:10px}
+.ad4-notification-actions{display:flex;gap:8px;flex-wrap:wrap}
+.ad4-notification-actions button{min-height:38px;padding:8px 12px;font-size:11px}
+.ad4-notification-list{display:grid;gap:8px}
+.ad4-notification-item{padding:11px;border:1px solid #3d4b40;border-left:3px solid #64766a;border-radius:10px;
+ background:#19221c;min-width:0}
+.ad4-notification-item[data-severity=error]{border-left-color:#f08a72;background:#2a1d1b}
+.ad4-notification-item[data-severity=warning]{border-left-color:var(--ad4-schedule-amber);background:#2a2417}
+.ad4-notification-item.ad4-notification-unread{box-shadow:inset 0 0 0 1px #f5a52455}
+.ad4-notification-head{display:flex;justify-content:space-between;gap:10px;align-items:baseline;flex-wrap:wrap}
+.ad4-notification-head strong{font-size:12px}
+.ad4-notification-head small{color:var(--v3-muted);font-size:10px}
+.ad4-notification-item p{margin:6px 0 0;color:#d4dfd5;font-size:11px;line-height:1.45;overflow-wrap:anywhere}
+#ad4-v3-printer-page .ad4-printer-scheduled{background:var(--printer-surface,#1b221d);
+ border:1px solid color-mix(in srgb,var(--ad4-schedule-amber) 42%,var(--printer-border,#3a443b));
+ border-radius:14px;padding:15px;display:grid;gap:10px;min-width:0}
+#ad4-v3-printer-page .ad4-printer-scheduled[hidden]{display:none!important}
+#ad4-v3-printer-page .ad4-printer-scheduled>strong{font-size:15px;overflow-wrap:anywhere}
+#ad4-v3-printer-page .ad4-printer-scheduled-time{margin:0;color:#e7c886;font-size:12px;font-variant-numeric:tabular-nums}
+#ad4-v3-printer-page .ad4-printer-status[data-state=scheduled]{background:#312816;
+ border-color:#8d6b27;color:var(--ad4-schedule-amber)}
+#ad4-v3-printer-page .ad4-schedule-manage{display:grid;grid-template-columns:minmax(0,1.3fr) auto auto;gap:8px;align-items:end}
+#ad4-v3-printer-page .ad4-schedule-manage button{min-height:44px;padding:8px 11px;border-radius:9px;
+ border:1px solid #5d6a55;background:#26332a;color:#eef7ea;font-size:11px;font-weight:700}
+#ad4-v3-printer-page .ad4-schedule-manage button.ad4-destructive{border-color:#8a5148;background:#352320;color:#ffd0c6}
+#ad4-v3-printer-page .ad4-printer-schedule-status{min-height:16px;margin:0;color:#ffd39b;font-size:11px}
+@media(max-width:560px){
+ .ad4-schedule-fields{grid-template-columns:1fr}
+ #ad4-v3-printer-page .ad4-schedule-manage{grid-template-columns:1fr}
+ #ad4-v3-action-row .ad4-send-split{flex-basis:132px}
+}

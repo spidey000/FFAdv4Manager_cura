@@ -4,6 +4,8 @@
  const $=id=>document.getElementById(id), manager=$("ad4-manager"), P=globalThis.AD4Printer;
  if(!manager||!P)return;
  const demo=globalThis.__AD4_STATIC_PREVIEW__===true;
+ const scheduleLocked=()=>Boolean(globalThis.AD4Schedule?.isLocked?.());
+ const scheduleBlocked=()=>"A scheduled print is pending. Cancel it in Printer before sending or printing another file.";
  const section=document.createElement("section");section.className="ad4-section";
  section.innerHTML=`<h3>Files and diagnostics</h3>
  <div class="ad4-tools"><label>Print file <input id="ad4-local-job" type="file" accept=".gx,.gcode,.gco,.g"></label>
@@ -102,6 +104,7 @@
  $("ad4-export-slice-gx").onclick=()=>run("Exporting sliced GX",P.downloadSliceGx);
  async function sendFile(start){
   try{
+   if(scheduleLocked())return P.say(scheduleBlocked(),true);
    const file=chosen();
    const report=await fileCall("/tools/inspect",file);$("ad4-inspect-result").textContent=JSON.stringify(report,null,2);
    const tags=P.gxTags();
@@ -115,7 +118,15 @@
    }),{method:"POST",headers:{"Content-Type":"application/octet-stream"},body:file}));
   }catch(e){P.say(e.message,true)}
  }
- $("ad4-upload-job").onclick=()=>sendFile(false);$("ad4-print-job").onclick=()=>sendFile(true);
+  $("ad4-upload-job").onclick=()=>sendFile(false);$("ad4-print-job").onclick=()=>sendFile(true);
+ function lockScheduleTargets(){
+  for(const id of ["ad4-upload-job","ad4-print-job"]){
+   const button=$(id);
+   if(button&&globalThis.AD4Schedule)globalThis.AD4Schedule.lock(button,demo,"");
+   else if(button&&demo)button.disabled=true;
+  }
+ }
+ document.addEventListener("ad4:schedule-state",lockScheduleTargets);lockScheduleTargets();
  $("ad4-monitor-start").onclick=()=>run("Starting history",()=>P.post("/tools/monitor",{action:"start"}));
  $("ad4-monitor-stop").onclick=()=>run("Stopping history",()=>P.post("/tools/monitor",{action:"stop"}));
  $("ad4-server-notify").onchange=async e=>{try{await P.post("/notifications",{action:e.target.checked?"start":"stop"})}catch(error){e.target.checked=false;P.say(error.message,true)}};

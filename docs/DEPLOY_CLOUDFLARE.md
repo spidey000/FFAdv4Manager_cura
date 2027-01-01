@@ -85,6 +85,25 @@ Si tu instalación y usuario tienen nombres diferentes, adapta **solo** esas rut
 
 Con `--require-access`, el proceso **rechaza el arranque** si faltan las variables de Access. Una petición directa a `http://127.0.0.1:8765` no incluirá el JWT de Access y será rechazada: eso es normal en modo protegido.
 
+### Programación por cron
+
+El servidor ejecuta las impresiones programadas mientras está arrancado, pero
+para que un trabajo se inicie aunque el servicio web esté caído o reiniciándose,
+añade una entrada de cron con el mismo usuario, la misma configuración y el
+mismo `AD4_DATA_DIR` que el servicio:
+
+```text
+* * * * * cd /opt/FFAdv4Manager_cura && AD4_DATA_DIR=/home/ad4studio/.local/share/ffadv4manager-cura /opt/FFAdv4Manager_cura/.venv/bin/ffadv4manager schedule run --json >> /home/ad4studio/.local/share/ffadv4manager-cura/scheduler-cron.log 2>&1
+```
+
+`schedule run` es idempotente: si no hay nada vencido termina con código `0`;
+si la impresora no está READY/IDLE o el archivo desapareció, guarda el aviso en
+**App → Notifications** y termina con código `1`. El servidor y cron comparten
+el bloqueo de ejecución, por lo que no lanzan dos impresiones del mismo
+trabajo. Instala la entrada con `crontab -e` como el usuario del servicio
+(`ad4studio` en este ejemplo); no uses `root` si el servicio corre como
+`ad4studio`.
+
 ## 4. Verificación sin imprimir
 
 - Desde datos móviles o una red externa, abre `https://impresora.example.com`. Confirma que se exige iniciar sesión con Cloudflare Access.

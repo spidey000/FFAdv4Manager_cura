@@ -26,6 +26,7 @@ jobs:
           node --check overlays/mosaic/public/ad4-studio.js
           node --check overlays/mosaic/public/ad4-v3.js
           node --check overlays/mosaic/public/ad4-manager.js
+          node --check overlays/mosaic/public/ad4-schedule.js
           node --check overlays/mosaic/public/ad4-printer-dashboard.js
           node tests/ui/printer_time_estimates.cjs
           node --check overlays/mosaic/src/gui/viewer/ad4-plate-layout.mjs
@@ -60,12 +61,14 @@ jobs:
           test ! -e frontend/dist/js/worker.js
           grep -q '<title>AD4 Studio</title>' frontend/dist/index.html
           grep -q ad4-manager.js frontend/dist/index.html
+          grep -q ad4-schedule.js frontend/dist/index.html
           grep -q ad4-settings.css frontend/dist/index.html
           grep -q ad4-studio.js frontend/dist/index.html
           grep -q ad4-studio.css frontend/dist/index.html
           grep -q ad4-v3.js frontend/dist/index.html
           grep -q ad4-v3.css frontend/dist/index.html
           test -f frontend/dist/ad4-studio.js
+          test -f frontend/dist/ad4-schedule.js
           test -f frontend/dist/ad4-studio.css
           test -f frontend/dist/resources/cura_data.tar.gz
           grep -q 'api/slice' overlays/mosaic/src/gui/slicer.mjs
@@ -102,6 +105,7 @@ jobs:
           CHROME_BIN="$CHROME_BIN" .venv/bin/python tests/ui/large_stl_browser.py
           CHROME_BIN="$CHROME_BIN" .venv/bin/python tests/ui/large_gcode_browser.py
           .venv/bin/python tests/ui/printer_manager_browser.py
+          CHROME_BIN="$CHROME_BIN" .venv/bin/python tests/ui/schedule_browser.py
           .venv/bin/python tests/ui/live_job_browser.py
           CHROME_BIN="$CHROME_BIN" .venv/bin/python tests/ui/app_settings_browser.py
       - uses: actions/upload-artifact@v4

@@ -1,6 +1,7 @@
 """Safe wrapper around the bundled HellEvro/FF_Gcode_to_GX-derived converter."""
 from __future__ import annotations
 
+import os
 import shutil
 import struct
 import tempfile
@@ -12,6 +13,7 @@ from .gx_converter.gx_writer import encode_gx
 from .gx_converter.metadata import extract_metadata
 from .gx_converter.printers.registry import resolve_profile
 from .gx_converter.thumbnail import extract_thumbnail_bmp
+from .job_file import GX_LAYOUT_PREFIX_SIZE, gx_gcode_offset
 
 GX_MAGIC = b"xgcode 1.0\n\0"
 HEADER_SIZE = 58
@@ -76,16 +78,15 @@ def convert_gcode_to_gx(source: str | Path, output: str | Path) -> Path:
 def upload_file(source: str | Path, *, no_convert: bool = False) -> Iterator[tuple[Path, str | None]]:
     """Yield upload file and remote name adjustment, cleaning converted temp output."""
     path = Path(source)
+    has_gx_suffix = path.suffix.casefold() == ".gx"
+    if has_gx_suffix or is_gx(path):
+        with path.open("rb") as stream:
+            gx_gcode_offset(stream.read(GX_LAYOUT_PREFIX_SIZE), os.fstat(stream.fileno()).st_size)
+        remote_name = None if no_convert or has_gx_suffix else path.with_suffix(".gx").name
+        yield path, remote_name
+        return
     if no_convert:
         yield path, None
-        return
-    if is_gx(path):
-        remote_name = (
-            path.name
-            if path.suffix.casefold() == ".gx"
-            else path.with_suffix(".gx").name
-        )
-        yield path, remote_name if remote_name != path.name else None
         return
     if path.suffix.casefold() not in GCODE_SUFFIXES:
         raise ValueError(f"cannot automatically convert {path.name!r}: expected .gcode, .gco, or .g")

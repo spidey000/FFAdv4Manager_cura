@@ -29,7 +29,7 @@ from urllib.parse import parse_qs, urlsplit
 from ffadv4manager.core.discovery import DEFAULT_PORT
 
 if __package__:
-    from . import observability, printer_discovery
+    from . import observability, printer_discovery, print_scheduler
     from .timelapse_service import TimelapseService
     from .gcode_safety import require_safe_artillery_heating
     from .cloudflare_access import load_access_config, verify_access_jwt, _jwks_client
@@ -37,6 +37,7 @@ if __package__:
 else:
     import observability
     import printer_discovery
+    import print_scheduler
     from timelapse_service import TimelapseService
     from gcode_safety import require_safe_artillery_heating
     from cloudflare_access import load_access_config, verify_access_jwt, _jwks_client
@@ -529,6 +530,39 @@ def save_upload_metadata(filename, metadata, *, scope):
         os.replace(temporary, FILE_METADATA_PATH)
 
 
+def _inferred_filename_metadata(filename):
+    """Best-effort duration/date encoded in FlashForge-generated filenames.
+
+    M661 only returns names, so older files without local upload metadata would
+    otherwise sort as unknown despite carrying these prefixes.
+    """
+    seconds = None
+    for pattern in (
+        r'^(\d{1,3})h(\d{1,2})m(?:_|$)',
+        r'^(\d{2})_(\d{2})_',
+        r'\btime\s*\((\d{1,2})h(\d{1,2})m\)',
+    ):
+        match = re.search(pattern, filename, flags=re.I)
+        if not match:
+            continue
+        hours, minutes = int(match.group(1)), int(match.group(2))
+        total = hours * 3600 + minutes * 60
+        if minutes < 60 and 0 < total < 30 * 86400:
+            seconds = total
+            break
+    uploaded_at = None
+    match = re.search(
+        r'(?<!\d)(\d{4})-(\d{2})-(\d{2})T(\d{2})(\d{2})(\d{2})(?!\d)',
+        filename,
+    )
+    if match:
+        try:
+            uploaded_at = datetime(*map(int, match.groups()), tzinfo=timezone.utc).isoformat()
+        except ValueError:
+            pass
+    return {'estimated_seconds': seconds, 'uploaded_at': uploaded_at}
+
+
 def listed_files(force=False, *, argv=None):
     if argv is None:
         argv = cli_argv()
@@ -553,9 +587,17 @@ def printer_file_details(force=False):
         if not isinstance(name, str):
             continue
         basename = name.rsplit('/', 1)[-1]
-        fields = metadata.get(basename)
+        fields = metadata.get(basename, {})
         if not isinstance(fields, dict):
             fields = {}
+        inferred = _inferred_filename_metadata(basename)
+        seconds = fields.get('estimated_seconds')
+        if (not isinstance(seconds, (int, float)) or isinstance(seconds, bool)
+                or not math.isfinite(seconds) or not 1 < seconds < 30 * 86400):
+            seconds = inferred['estimated_seconds']
+        uploaded_at = fields.get('uploaded_at')
+        if not isinstance(uploaded_at, str) or not uploaded_at.strip():
+            uploaded_at = inferred['uploaded_at']
         source = source_index.get(scope + ':' + basename)
         digest = source.get('sha256', '') if isinstance(source, dict) else ''
         valid_digest = (isinstance(digest, str) and len(digest) == 64
@@ -564,19 +606,16 @@ def printer_file_details(force=False):
         has_retained_source = (isinstance(source, dict) and source.get('remote_file') == name
                                and local is not None and local.is_file() and not local.is_symlink())
         too_large = has_retained_source and local.stat().st_size > current_job.MAX_STORED_VIEW_BYTES
-        viewable = has_retained_source and not too_large
-        reason = None
-        if too_large:
-            reason = 'Retained source exceeds the 70 MiB safe preview limit'
-        elif not viewable:
-            reason = 'No retained source; printer GX download is unverified'
+        viewable = not too_large
+        reason = 'Retained source exceeds the 70 MiB safe preview limit' if too_large else None
         result.append({'path': name, 'name': basename,
-                       'estimated_seconds': fields.get('estimated_seconds'),
+                       'estimated_seconds': seconds,
                        'hotend': fields.get('hotend'), 'bed': fields.get('bed'),
                        'nozzle_diameter': fields.get('nozzle_diameter') if has_retained_source else None,
-                       'uploaded_at': fields.get('uploaded_at'),
+                       'uploaded_at': uploaded_at,
                        'viewable': viewable, 'view_reason': reason,
-                       'source_downloaded': viewable and source.get('remote_verified') is True})
+                       'source_downloaded': viewable and isinstance(source, dict)
+                       and source.get('remote_verified') is True})
     return result
 
 
@@ -595,6 +634,7 @@ def list_timelapses():
 
 def cleanup():
     TIMELAPSES.shutdown()
+    print_scheduler.stop_worker()
     worker = WORKERS.get('notifications')
     if worker and worker.poll() is None:
         worker.terminate()
@@ -809,6 +849,8 @@ class Handler(SimpleHTTPRequestHandler):
                 with STATE_LOCK:
                     selection = dict(SELECTED)
                 return self.json(200, {**selection, 'notifying': worker_running('notifications')})
+            if path == '/api/printer/schedule':
+                return self.json(200, print_scheduler.state(sys.modules[__name__]))
             if path == '/api/printer/status':
                 return self.json(200, display_status(force=self.headers.get('X-AD4-Refresh') == '1'))
             if path == '/api/printer/files':
@@ -871,7 +913,12 @@ class Handler(SimpleHTTPRequestHandler):
             return self.json(409, {'error': 'Printer transaction already running; request was not queued',
                                    'outcome': 'not_started', 'retry_safe': True})
         try:
-            return operation()
+            try:
+                with print_scheduler.execution_lock(sys.modules[__name__], timeout=0):
+                    return operation()
+            except BlockingIOError:
+                return self.json(409, {'error': 'Scheduled print is running; request was not queued',
+                                       'outcome': 'not_started', 'retry_safe': True})
         finally:
             PRINTER_WRITE_LOCK.release()
 
@@ -924,8 +971,8 @@ class Handler(SimpleHTTPRequestHandler):
                         '/api/printer/selection', '/api/printer/profiles',
                         '/api/printer/profiles/delete', '/api/printer/timelapse',
                         '/api/printer/timelapses/delete', '/api/printer/files/download',
-                        '/api/printer/files/delete',
-                        '/api/printer/notifications'):
+                        '/api/printer/files/delete', '/api/printer/files/open',
+                        '/api/printer/notifications', '/api/printer/schedule'):
             return self.send_error(404)
         if not self.request_authorized(write=True):
             return self.json(401 if ACCESS_CONFIG else 403, {'error': 'Unauthorized request'})
@@ -942,17 +989,47 @@ class Handler(SimpleHTTPRequestHandler):
             # still prevents overlapping TCP sessions and fails busy within 2 s.
             if isinstance(body, dict) and body.get('action') in ('pause', 'resume', 'cancel'):
                 return self.printer_post(path, url, body)
+        if path == '/api/printer/schedule':
+            try:
+                body = self.data()
+            except (ValueError, TypeError) as error:
+                return self.json(422, {'error': str(error)})
+            if not isinstance(body, dict):
+                return self.json(422, {'error': 'Formato JSON no válido'})
+            if body.get('action') in ('mark_read', 'dismiss', 'clear'):
+                return self.printer_post(path, url, body)
         # Pin the connection and serialize writes through the whole transaction.
         return self.printer_write(lambda: self.printer_post(path, url, body))
 
     def printer_post(self, path, url, body=None):
         query = parse_qs(url.query, keep_blank_values=True)
+        bridge = sys.modules[__name__]
         is_upload = path in ('/api/printer/jobs', '/api/printer/upload')
-        is_file_mutation = path in ('/api/printer/files/download', '/api/printer/files/delete')
-        operation = ('upload_and_print' if query.get('start', ['false'])[0] == 'true'
-                     else 'upload') if is_upload else ('download' if path.endswith('/download')
-                                                      else 'delete' if is_file_mutation
-                                                      else path.rsplit('/', 1)[-1])
+        is_stored_file_action = path in ('/api/printer/files/download', '/api/printer/files/delete',
+                                         '/api/printer/files/open')
+        schedule_at = query.get('schedule_at', [None])[0] if is_upload else None
+        if is_upload:
+            if schedule_at is not None:
+                if query.get('start', ['false'])[0] == 'true':
+                    return self.json(422, {'error': 'start=true no se puede combinar con schedule_at'})
+                if query.get('timelapse', ['false'])[0] == 'true':
+                    return self.json(422, {'error': 'La captura de timelapse no está disponible al programar una impresión'})
+                try:
+                    print_scheduler.validate_due(schedule_at)
+                except ValueError as error:
+                    return self.json(422, {'error': str(error)})
+            if print_scheduler.has_scheduled(bridge):
+                return self.json(409, {
+                    'error': 'Hay una impresión programada. Cancélala en Printer antes de enviar o imprimir otro trabajo.',
+                    'outcome': 'not_started', 'retry_safe': True})
+        operation = path.rsplit('/', 1)[-1]
+        if is_upload:
+            if schedule_at is not None:
+                operation = 'upload_and_schedule'
+            elif query.get('start', ['false'])[0] == 'true':
+                operation = 'upload_and_print'
+            else:
+                operation = 'upload'
         filename = query.get('name', [None])[0] if is_upload else (
             body.get('file') if isinstance(body, dict) else None)
         trace_event(DATA_DIR, 'printer.transaction.started', operation=operation,
@@ -1037,6 +1114,12 @@ class Handler(SimpleHTTPRequestHandler):
                             preview_error = 'No valid printer host and port for upload metadata'
                     except (OSError, ConfigError, ValueError, KeyError) as exc:
                         preview_error = str(exc)
+                    if schedule_at is not None:
+                        if metadata_scope is None:
+                            return self.json(422, {'error': 'No hay una conexión de impresora válida para programar.'})
+                        host, port = values['host'], int(values.get('port', DEFAULT_PORT))
+                        selection.update(host=host, port=port)
+                        argv.extend(('--host', host, '--port', str(port)))
                     output = command('upload', str(filename), *options, timeout=3600, _argv=argv)
                     if metadata_scope is not None:
                         metadata = inspect_upload_metadata(filename)
@@ -1055,6 +1138,20 @@ class Handler(SimpleHTTPRequestHandler):
                     except (OSError, ValueError, KeyError) as exc:
                         preview_error = str(exc)  # Transfer/print already succeeded.
                     save_upload_metadata(remote_path.rsplit('/', 1)[-1], metadata, scope=metadata_scope)
+                scheduled = None
+                if schedule_at is not None:
+                    try:
+                        scheduled = print_scheduler.create(
+                            bridge, remote_path=remote_path,
+                            name=remote_path.rsplit('/', 1)[-1],
+                            due_at=schedule_at, selection=selection)
+                    except (OSError, ValueError, RuntimeError) as exc:
+                        trace_event(DATA_DIR, 'printer.schedule.create_failed',
+                                    filename=name, remote_path=remote_path, error=str(exc))
+                        return self.json(502, {
+                            'error': f'Archivo subido como {remote_path}, pero no se pudo guardar la programación: {exc}',
+                            'remote_name': remote_path.rsplit('/', 1)[-1],
+                            'remote_path': remote_path, 'started': False, 'scheduled': None})
                 timelapse_capture = None
                 timelapse_error = None
                 if auto_timelapse:
@@ -1070,9 +1167,11 @@ class Handler(SimpleHTTPRequestHandler):
                                 remote_path=remote_path, verification='command_acknowledged_only')
                 trace_event(DATA_DIR, 'printer.transaction.completed', operation=operation,
                             filename=name, remote_path=remote_path, started=start,
-                            timelapse_error=timelapse_error, preview_error=preview_error)
+                            scheduled=bool(scheduled), timelapse_error=timelapse_error,
+                            preview_error=preview_error)
                 return self.json(200, {'remote_name': remote_path.rsplit('/', 1)[-1],
                                        'remote_path': remote_path, 'started': start,
+                                       'scheduled': scheduled,
                                        'timelapse': timelapse_capture,
                                        'timelapse_error': timelapse_error,
                                        'preview_error': preview_error,
@@ -1080,16 +1179,45 @@ class Handler(SimpleHTTPRequestHandler):
             body = self.data() if body is None else body
             if not isinstance(body, dict):
                 raise ValueError('Formato JSON no válido')
-            if is_file_mutation:
+            if is_stored_file_action:
                 from server import stored_files
-                if path.endswith('/download'):
-                    return stored_files.download(self, body, sys.modules[__name__])
-                return stored_files.delete(self, body, sys.modules[__name__])
+                if operation == 'download':
+                    return stored_files.download(self, body, bridge)
+                if operation == 'delete':
+                    return stored_files.delete(self, body, bridge)
+                return stored_files.open_for_review(self, body, bridge)
+            if path == '/api/printer/schedule':
+                action = body.get('action')
+                try:
+                    if action == 'cancel':
+                        canceled = print_scheduler.cancel(bridge, body.get('id'))
+                        return self.json(200, {'canceled': canceled, **print_scheduler.state(bridge)})
+                    if action == 'reschedule':
+                        scheduled = print_scheduler.reschedule(bridge, body.get('id'), body.get('due_at'))
+                        return self.json(200, {'scheduled': scheduled, **print_scheduler.state(bridge)})
+                    if action == 'mark_read':
+                        return self.json(200, print_scheduler.mark_read(bridge, body.get('id')))
+                    if action == 'dismiss':
+                        return self.json(200, print_scheduler.dismiss(bridge, body.get('id')))
+                    if action == 'clear':
+                        return self.json(200, print_scheduler.clear(bridge))
+                except print_scheduler.ScheduleConflict as error:
+                    return self.json(409, {'error': str(error)})
+                except (ValueError, TypeError) as error:
+                    return self.json(422, {'error': str(error)})
+                raise ValueError('Acción de programación inválida')
             if path == '/api/printer/actions':
                 action = body.get('action')
                 simple = {'pause': ('pause',), 'resume': ('resume',), 'cancel': ('cancel',),
-                          'fan_on': ('fan', 'on'), 'fan_off': ('fan', 'off')}
+                          'fan_on': ('fan', 'on'), 'fan_off': ('fan', 'off'),
+                          'chamber_fan_on': ('fan', 'chamber', 'on'),
+                          'chamber_fan_off': ('fan', 'chamber', 'off'),
+                          'light_on': ('light', 'on'), 'light_off': ('light', 'off')}
                 if action == 'print':
+                    if print_scheduler.has_scheduled(bridge):
+                        return self.json(409, {
+                            'error': 'Hay una impresión programada. Cancélala en Printer antes de iniciar otro trabajo.',
+                            'outcome': 'not_started', 'retry_safe': True})
                     auto_timelapse = body.get('timelapse') is True
                     capture_mode = body.get('timelapse_mode', 'interval')
                     capture_fps = body.get('timelapse_fps', 10)
@@ -1128,6 +1256,9 @@ class Handler(SimpleHTTPRequestHandler):
                             response=output[-1000:] if output else '')
                 return self.json(200, {'detail': output[-1000:]})
             if path == '/api/printer/selection':
+                if print_scheduler.has_scheduled(bridge):
+                    return self.json(409, {
+                        'error': 'Cancela la impresión programada antes de cambiar la conexión de impresora.'})
                 profile = body.get('profile')
                 host = body.get('host')
                 if bool(profile) == bool(host):
@@ -1161,6 +1292,11 @@ class Handler(SimpleHTTPRequestHandler):
                 name = body.get('name')
                 if not isinstance(name, str) or not PROFILE_NAME.fullmatch(name):
                     raise ValueError('Perfil inválido')
+                if print_scheduler.has_scheduled(bridge):
+                    scheduled = print_scheduler.state(bridge).get('scheduled') or {}
+                    if (scheduled.get('selection') or {}).get('profile') == name:
+                        return self.json(409, {
+                            'error': 'Cancela la impresión programada antes de borrar su perfil de conexión.'})
                 command('profiles', 'delete', name, selected=False)
                 with STATE_LOCK:
                     if SELECTED['profile'] == name:
@@ -1204,7 +1340,7 @@ class Handler(SimpleHTTPRequestHandler):
                 json.JSONDecodeError) as error:
             transaction = getattr(error, 'transaction', {})
             stage = transaction.get('stage', transaction_stage)
-            uncertain = (is_upload or is_file_mutation or
+            uncertain = (is_upload or is_stored_file_action or
                          (isinstance(body, dict) and body.get('action') == 'print')) and stage != 'preflight'
             detail = {'error': str(error), 'stage': stage,
                       'outcome': 'unknown' if uncertain else 'not_started',
@@ -1230,13 +1366,15 @@ def serve(*, require_access=False):
         print('Local-only mode: Cloudflare authentication disabled; do NOT publish a Tunnel route', flush=True)
     TIMELAPSES.recover()
     port = int(os.environ.get('AD4_WEB_PORT', '8765'))
-    print('FFAdv4Manager: http://127.0.0.1:' + str(port) + '/', flush=True)
     server = ThreadingHTTPServer(('127.0.0.1', port), Handler)
     try:
+        print_scheduler.start_worker(sys.modules[__name__])
+        print('FFAdv4Manager: http://127.0.0.1:' + str(port) + '/', flush=True)
         server.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
+        print_scheduler.stop_worker()
         server.server_close()
 
 

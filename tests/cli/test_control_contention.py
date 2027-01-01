@@ -52,6 +52,19 @@ def test_busy_is_bounded_and_different_printers_are_independent():
                 pool.submit(contender).result(timeout=1)
 
 
+def test_wait_times_out_while_the_control_port_is_busy(monkeypatch, tmp_path, capsys):
+    monkeypatch.setenv("FFADV4MANAGER_CONFIG", str(tmp_path / "config.ini"))
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *_a, **_kw: pytest.fail("port is locked"))
+    host = "wait-lock-test"
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with control_session(host, 8899):
+            result = pool.submit(
+                cli.main, ["--host", host, "wait", "--state", "READY", "--timeout", "0.05"]
+            )
+            assert result.result(timeout=0.75) == 1
+    assert "Timed out" in capsys.readouterr().err
+
+
 def test_status_transaction_cannot_interleave_position_queries(monkeypatch):
     entered, release = threading.Event(), threading.Event()
     commands = []

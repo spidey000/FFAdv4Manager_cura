@@ -44,8 +44,8 @@ El modelo de la demo es un [3DBenchy original](docs/DEMO_BENCHY.md). Su G-code d
 | **Ajustes de Cura** | Catálogo de parámetros de Mosaic/Cura, filtros All/Basic/Advanced/Expert, categorías Quality/Strength/Speed/Support/Material, búsqueda, presets locales y restauración de valores. Los perfiles de impresión usan **Infill Before Walls** desactivado por defecto: primero se imprimen las paredes. Ayuda contextual de [SettingsGuide](https://github.com/Ghostkeeper/SettingsGuide). |
 | **Laminado y capas** | **Slice model** calcula las instrucciones de impresión con CuraEngine en Linux. Revisa las trayectorias por capas y las estimaciones de tiempo y filamento. **Print info** estima el coste de filamento y electricidad con las tarifas de **App → Print costs**. |
 | **Trabajos guardados** | Recuperación opcional de un trabajo con modelo y biblioteca plegable en **App → Saved jobs** para buscar, restaurar, previsualizar o descargar. |
-| **Archivos y envío** | Inspección de G-code/GX, conversión a GX con miniatura y metadatos, subida a almacenamiento de la impresora o envío con inicio de impresión tras confirmación. |
-| **Gestor de impresora** | Detección LAN, conexiones y perfiles, estado, temperaturas, archivos almacenados, miniaturas M662, diagnósticos, cámara MJPEG, ventilador, pausa/reanudación/cancelación y avisos. |
+| **Archivos y envío** | Inspección de G-code/GX, conversión a GX con miniatura y metadatos, subida para guardar, imprimir tras confirmación o [programar el inicio](docs/GUIA_DE_USO.md#programar-una-impresión). |
+| **Gestor de impresora** | Detección LAN, conexiones y perfiles, estado, temperaturas, apertura y borrado de archivos almacenados, miniaturas M662, diagnósticos, cámara MJPEG, ventiladores, luz del extrusor y controles de pausa/reanudación/cancelación. |
 | **Timelapse** | Captura de la cámara por intervalo o por capa Z **estimada** cuando hay datos disponibles; inicio opcional asociado a una impresión, MP4 persistentes y galería para ver, descargar o borrar. |
 | **Impresión actual** | Cámara y representación 3D lado a lado, posición M114 y capa estimada a partir de alturas de depósito de material. Diferenciación explícita de la procedencia del G-code. |
 
@@ -57,6 +57,7 @@ El modelo de la demo es un [3DBenchy original](docs/DEMO_BENCHY.md). Su G-code d
 | Recuperación opcional al abrir o recargar | **Accept** recupera el trabajo ofrecido. **Discard** o esperar 10 segundos deja el editor vacío sin borrar la copia, que se vuelve a ofrecer al recargar. |
 | **App → Saved jobs** empieza plegado | La biblioteca deja espacio para los demás ajustes de App; el contador queda visible y conservas la búsqueda y las acciones al desplegarla. |
 | **Printer → Discover** verifica la Adventurer 4 por TCP | Si el router cambia la IP, puedes volver a encontrar la impresora sin escribir la dirección. Si solo se detecta una Adventurer 4, se guarda como predeterminada; si hay varias, eliges cuál usar. El nombre o el puerto abierto por sí solos no identifican el modelo. |
+| Arranque sin pantalla completa | El aviso de carga queda en el visor; **App** y **Printer** siguen accesibles mientras se prepara el editor. |
 
 ## Instalación en Linux
 
@@ -117,7 +118,7 @@ Con la impresora encendida y al alcance del servidor por la red local, abre **Pr
 1. **Preview → Open model:** importa un STL/3MF y ajusta su posición, orientación y tamaño en la plataforma virtual.
 2. **Print y Filament:** elige cómo se imprime la pieza. Revisa material, temperatura, altura de capa, relleno y soportes.
 3. **Slice model → Layers:** convierte el modelo en instrucciones G-code y revisa las trayectorias. **Print info** estima tiempo, filamento y costes si configuras tus precios en **App → Print costs**. Todavía no se envía nada.
-4. **Download GX** para USB o **Download G-code** desde la flecha. **Send only** guarda el GX en la impresora; **Send + print** solicita imprimir tras confirmar. En **App → GX job files** puedes ordenar etiquetas del nombre y previsualizar el resultado.
+4. **Download GX** para USB o **Download G-code** desde la flecha. **Send only** guarda el GX en la impresora; su flecha abre **Send and schedule** para subirlo ahora y programar el inicio. **Send + print** solicita imprimir tras confirmar. En **App → GX job files** puedes ordenar etiquetas del nombre y previsualizar el resultado.
 5. **Printer:** comprueba el progreso y las temperaturas, consulta la cámara y, si hay una fuente G-code disponible, revisa la capa estimada. También puedes grabar un timelapse.
 
 ### Qué sucede por dentro
@@ -140,7 +141,7 @@ Este proyecto está en **desarrollo activo (alpha)** y está diseñado para la A
 - **Verificado en CI:** carga de STL real en Chromium, interfaz móvil y de escritorio, generación de G-code con CuraEngine compilado en Ubuntu 24.04, conversión a GX, metadatos térmicos, análisis de capas y pruebas de API/CLI con impresora simulada. [Ver workflows](https://github.com/spidey000/FFAdv4Manager_cura/actions).
 - **Validación física limitada:** se ha comprobado la identificación por TCP en una Adventurer 4 por Wi‑Fi. Eso no valida cada firmware, las impresiones reales, la cámara ni el resultado de otros comandos. Un test con impresora simulada **no acredita** un resultado físico.
 - **Capa estimada, no telemetría exacta:** Adventurer 4 devuelve posición Z mediante M114 y porcentaje mediante M27; la capa se infiere de alturas depositadas en el archivo. Los Z-hop no crean una capa nueva, pero no se conoce la línea exacta ejecutada ni hay sincronización de fotogramas con la cámara.
-- **Descarga de trabajo activo:** no hay un comando de descarga de G-code confirmado para el protocolo estándar de la AD4. La visualización usa archivos que el servidor conservó, asociación explícita del usuario o un descargador opcional **verificado y configurado por el administrador**. M661 lista archivos y M662 recupera miniaturas, no G-code.
+- **Archivos en la impresora:** M661 lista archivos y M662 recupera miniaturas, no G-code. **View** y **Toolpath** pueden descargar el GX/G-code mediante el mecanismo descrito en la [integración de impresora](docs/PRINTER_INTEGRATION.md); su compatibilidad depende del firmware y del acceso de la impresora al receptor del servidor por LAN. El visor del trabajo activo también admite copias retenidas y archivos asociados por el usuario.
 - **Seguridad:** se aplican comprobaciones térmicas y de archivos, pero el operador debe revisar temperaturas, homing, geometría, superficie y máquina antes de iniciar cualquier impresión. Los límites para el perfil PLA integrado son 220 °C para boquilla y 65 °C para cama.
 
 Para acceso remoto o para actualizar un servicio ya instalado, consulta la [guía de despliegue protegido](docs/DEPLOY_CLOUDFLARE.md). No publiques los puertos **8899/8080** de la impresora ni el servidor local sin la protección prevista.
@@ -154,11 +155,11 @@ Para acceso remoto o para actualizar un servicio ya instalado, consulta la [guí
 | [3DBenchy demo](docs/DEMO_BENCHY.md) | Procedencia del STL original y G-code visual, validación de activos y limitaciones |
 | [Referencia CLI](docs/CLI.md) | Comandos y opciones de <code>ffadv4manager</code> |
 | [API web](docs/WEB_API.md) | Endpoints locales y requisitos de autorización |
+| [Acceso a `/data` y descarga remota](docs/descubrimientos/AD4_ACCESO_DATA_Y_DESCARGA_REMOTA.md) | Investigación de seguridad y PoC de descarga de archivos de la Adventurer 4 v2.2.4 |
 | [Formato GX](docs/AD4_GX_METADATA.md) | Metadatos, miniaturas y validación |
 | [Despliegue protegido](docs/DEPLOY_CLOUDFLARE.md) | Acceso remoto y seguridad |
 | [Auditoría de UI](docs/AD4_UI_REGRESSION_TESTS.md) y [avisos del visor](docs/VIEWER_ERROR_CODES.md) | Pruebas y diagnóstico de problemas de importación, laminado y previsualización |
 | [Backlog de interfaz](docs/AD4_STUDIO_UI_BACKLOG.md) | Referencia histórica de diseño; no describe qué está disponible hoy |
-| [Acceso a `/data` y descarga remota](docs/descubrimientos/AD4_ACCESO_DATA_Y_DESCARGA_REMOTA.md) | Investigación de seguridad y PoC de descarga de archivos de la Adventurer 4 v2.2.4 |
 | [Instalación para agentes](AGENTS.md) | Guía breve para instalar, conectar la impresora y arrancar AD4 Studio |
 
 El código de la UI propia está en **<code>overlays/mosaic/</code>**. El directorio **<code>frontend/</code>** se genera con <code>scripts/prepare_mosaic.py</code> a partir del submódulo; **no debe modificarse como código fuente**. La API y CuraEngine están en <code>server/</code>, la lógica de impresora en <code>ffadv4manager/</code>, y los tests en <code>tests/</code>.

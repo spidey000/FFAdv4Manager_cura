@@ -258,10 +258,23 @@ def test_file_details_with_multiple_stored_files_keeps_retained_index(setup_job,
     }}))
     files = bridge.printer_file_details()
     assert [file['path'] for file in files] == paths
-    assert [file['viewable'] for file in files] == [True, False, True]
+    assert [file['viewable'] for file in files] == [True, True, True]
     assert [file['estimated_seconds'] for file in files] == [100, None, None]
-    assert files[1]['view_reason'] == 'No retained source; printer GX download is unverified'
+    assert files[1]['view_reason'] is None
     assert bridge.listed_files() == ['/data/other-printer.gx']
+
+
+def test_file_details_infer_duration_and_upload_date_from_filename(setup_job, monkeypatch, tmp_path):
+    monkeypatch.setattr(bridge, 'listed_files', lambda *args, **kwargs: [
+        '/data/0h7m_0.01$_2gr_m_name_motor-ring_2026-03-07T175247_lw_0.4mm.gx',
+        '/data/00_16_0.38m_Spider_1.gx',
+        '/data/spool holder v1 time (1h38m) cost.gx',
+    ])
+    monkeypatch.setattr(bridge, 'FILE_METADATA_PATH', tmp_path / 'missing.json')
+    files = bridge.printer_file_details()
+    assert [file['estimated_seconds'] for file in files] == [420, 960, 5880]
+    assert files[0]['uploaded_at'] == '2026-03-07T17:52:47+00:00'
+    assert files[1]['uploaded_at'] is None
 
 
 def test_stale_status_never_associates_an_old_file_with_a_live_print(setup_job, monkeypatch):
@@ -296,7 +309,31 @@ def test_oversized_live_preview_is_unavailable_without_losing_layer_heights(setu
     assert handler.json.call_args.args[0] == 422
 
 
-def test_download_without_transport_explicitly_returns_501(setup_job):
+def test_current_job_fetch_uses_integrated_files_download(setup_job, monkeypatch):
+    from ffadv4manager.core.gx_converter.gx_writer import encode_gx
+    from ffadv4manager.core.gx_converter.metadata import PrintMetadata
+    from ffadv4manager.core.gx_converter.thumbnail import extract_thumbnail_bmp
+    calls = []
+
+    def download(*args, **kwargs):
+        calls.append((args, kwargs))
+        target = Path(args[args.index('--output') + 1])
+        target.write_bytes(encode_gx(PrintMetadata(), extract_thumbnail_bmp([]), GCODE.decode()))
+        return str(target)
+
+    monkeypatch.setattr(bridge, 'command', download)
+    handler = Mock()
+    handler.data.return_value = {'current_file': '/data/test.gx'}
+    jobs.post(handler, '/api/printer/current-job/fetch', urlsplit('/'), bridge)
+    source = handler.json.call_args.args[1]['source']
+    assert source['kind'] == 'printer_download'
+    assert source['remote_verified'] is True
+    assert source['remote_file'] == '/data/test.gx'
+    assert calls[0][0][:3] == ('files', 'download', '/data/test.gx')
+
+
+def test_current_job_fetch_without_private_transport_returns_501(setup_job, monkeypatch):
+    monkeypatch.setattr(bridge, 'SELECTED', {'host': 'printer.local', 'profile': None})
     handler = Mock()
     handler.data.return_value = {'current_file': '/data/test.gx'}
     jobs.post(handler, '/api/printer/current-job/fetch', urlsplit('/'), bridge)
@@ -345,6 +382,7 @@ def test_configured_downloader_uses_argv_and_checks_job_after_download(setup_job
     source = handler.json.call_args.args[1]['source']
     assert source['kind'] == 'printer_download'
     assert source['remote_verified'] is True
+    assert source['remote_file'] == '/data/test.gx'
 
 
 

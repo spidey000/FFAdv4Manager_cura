@@ -44,11 +44,11 @@ read as a migration source. Writes use the new default path and leave the legacy
 file untouched. These environment variables are read directly; `ffadv4manager`
 does not load `.env` files. No credentials are stored or used.
 
-Camera options also resolve from command-line camera options, config values,
-then defaults: port `8080` and path `/?action=stream`. Camera commands use the
-configured host or root `--host`, but do not open the printer-command TCP
-connection. Discovery, config, and help likewise do not require a printer
-host.
+Camera options resolve from command-line camera options, config values, then
+defaults: port `8080` and path `/?action=stream`. Camera commands use the
+configured host or root `--host`. Only `camera timelapse` also opens the
+printer-command TCP connection, to read the bed position. Discovery, config,
+and help do not require a printer host.
 
 Set and inspect defaults locally:
 
@@ -91,21 +91,25 @@ ffadv4manager watch --interval 2
 line. `files-raw` prints the unparsed response, which can be useful when
 diagnosing output the parser does not recognize.
 
- ```sh
- ffadv4manager files
- ffadv4manager files-raw
- ffadv4manager files download REMOTE --output FILE.gx
- ffadv4manager files delete REMOTE
- ```
+```sh
+ffadv4manager files
+ffadv4manager files-raw
+ffadv4manager files download REMOTE --output FILE.gx
+ffadv4manager files delete REMOTE
+```
 
-`files download REMOTE --output FILE` y `files delete REMOTE` requieren
-que el listado actual contenga el nombre y que la impresora reporte READY/IDLE.
-Download pide a la impresora que haga un PUT HTTP a un receptor local de un solo
-uso y guarda el archivo recibido en `FILE`; delete ejecuta el borrado y
-verifica que el nombre desaparece de M661.
-Son operaciones que usan el mismo mecanismo de M28/M29 documentado en
-`docs/descubrimientos/AD4_ACCESO_DATA_Y_DESCARGA_REMOTA.md`; no se reintentan
-automáticamente y delete es destructivo.
+`files download REMOTE --output FILE` and `files delete REMOTE` require the
+current M661 listing to contain the requested `/data/` name. Download asks the
+printer to send the file through a one-shot local HTTP receiver and writes
+`FILE` only after the complete payload arrives; it requires a known printer
+state and also works while a confirmed print is active. Delete is destructive,
+requires READY/IDLE, executes the removal and verifies that M661 no longer
+lists the name. Neither operation retries automatically. The download receiver
+uses a fixed local TCP port (default 8766, override with
+`AD4_FILE_CALLBACK_PORT`; 0 asks for an ephemeral port) and the host firewall
+must allow the printer's LAN address to reach that port. Both use the
+`M28`/`M29` transfer path documented in the [remote-data discovery notes](descubrimientos/AD4_ACCESO_DATA_Y_DESCARGA_REMOTA.md); the
+printer's temporary directory may retain leftovers if cleanup does not fit.
 
 ### `discover`
 
@@ -136,10 +140,11 @@ ffadv4manager discover --timeout 5 --json
 
 ### `camera`
 
-Camera actions use HTTP MJPEG, separate from the printer's command TCP
-protocol. A host is needed to construct the URL, from config or root `--host`.
-Each action accepts `--camera-port PORT` and `--camera-path PATH` to override
-camera defaults. Paths are used literally, including query strings.
+Camera actions use HTTP MJPEG. `camera timelapse` additionally uses the
+printer's command TCP protocol to check the bed position. A host is needed to
+construct the URL, from config or root `--host`. Each action accepts
+`--camera-port PORT` and `--camera-path PATH` to override camera defaults.
+Paths are used literally, including query strings.
 
 ```sh
 ffadv4manager camera url
@@ -196,9 +201,12 @@ converter code operates on a temporary copy, selecting the `adventurer4` profile
 Pillow is installed automatically as a project dependency; no standalone
 converter installation is needed. Converted uploads use a `.gx` remote
 extension; a requested remote basename is retained with that extension.
-`--no-convert` uploads bytes unchanged. Unknown input types are rejected for
-automatic conversion. Wrapping only adds the GX container and thumbnail; it does
-not rewrite incompatible machine or toolpath commands. No actual-printer
+`--no-convert` uploads bytes unchanged. Existing GX files (recognized by their
+extension or signature) must still have a valid header and thumbnail/G-code
+layout, even with `--no-convert`, `--gx-tags`, or `--remote-name`. This check
+does not verify that their toolpaths are safe. Unknown input types are rejected
+for automatic conversion. Wrapping only adds the GX container and thumbnail;
+it does not rewrite incompatible machine or toolpath commands. No actual-printer
 acceptance of converted files has been validated.
 The embedded G-code text follows the upstream encoder's Latin-1 conversion;
 characters outside that encoding are replaced, though the original local file
@@ -241,6 +249,41 @@ ffadv4manager print /data/model.gcode --force
 
 This starts a physical print; check the printer and file first. `--force`
 bypasses the reported-printing check only.
+
+### `schedule run`
+
+One-shot entry point for a cron job or systemd timer. It reads the pending
+schedule saved by AD4 Studio, does nothing before the due time, and when due
+verifies READY/IDLE plus the M661 listing before calling the normal CLI
+`print` path. It uses the same data directory as AD4 Studio:
+
+```sh
+AD4_DATA_DIR=/home/ad4studio/.local/share/ffadv4manager-cura \
+  ffadv4manager schedule run --json
+```
+
+The job uses the printer host and TCP port saved at upload time. Run the timer
+as the AD4 Studio service user with the same printer configuration and data
+directory; the web server does not need to be running. `--data-dir PATH`
+overrides `AD4_DATA_DIR`; otherwise the default is `ffadv4manager-cura` under
+`$XDG_DATA_HOME` or `~/.local/share`. Use `--json` for machine-readable output.
+
+The command exits `0` when there is no schedule, the job is not due, execution is
+deferred behind another operation, or the printer acknowledges the start. A due
+job that fails, including one more than five minutes late, exits `1` and
+records a `Scheduled print failed` notice in **App → Notifications**. The job
+is not automatically retried after failure.
+
+Example crontab entry (recognize the service user and paths; do not copy the
+paths blindly):
+
+```text
+* * * * * cd /opt/FFAdv4Manager_cura && AD4_DATA_DIR=/home/ad4studio/.local/share/ffadv4manager-cura /opt/FFAdv4Manager_cura/.venv/bin/ffadv4manager schedule run --json >> /home/ad4studio/.local/share/ffadv4manager-cura/scheduler-cron.log 2>&1
+```
+
+AD4 Studio also checks for due jobs while the web server is running. The
+two runners coordinate through the shared data directory so they do not
+execute the same pending job concurrently.
 
 ### `pause`, `resume`, and `cancel`
 
@@ -298,8 +341,9 @@ ffadv4manager inspect ~/Downloads/model.gcode
 `info` reads M115 fields (which vary by model); `position` reads M114 reported
 coordinates and does not independently measure physical position. `inspect`
 is local-only: it reports file size, SHA-256, and narrowly recognized G-code
-comment metadata. GX files are treated as binary and currently report metadata
-as unavailable.
+comment metadata. For a compatible GX file, it reads embedded G-code comments
+from the validated offset. Unrecognized or malformed GX files report no
+metadata.
 
 `files preview REMOTE_NAME --output FILE.bmp` requests an M662 printer-side
 thumbnail. The client requires a standalone ACK and a complete BMP before
@@ -317,14 +361,23 @@ ffadv4manager monitor --output print.jsonl --snapshots ./events
 ffadv4manager notify --events paused,offline
 ```
 
-`doctor` reports printer-status and camera HTTP checks. `wait` polls until one
-reported state or bed-temperature condition matches; a timeout returns nonzero.
-Timelapse captures interval-based JPEG stills plus a JSONL manifest. It does not
-claim layer synchronization. `monitor` appends status samples and observed state
-transitions to JSONL; when `--snapshots` is supplied, it captures a still on an
-observed state change. `notify` requires Linux `notify-send`; supported events
-are `paused`, `offline`, `printing`, and `ready`. These commands can be stopped
-with Ctrl+C; monitoring/watching handles interruption with exit status 130.
+- `doctor` reports printer-status and camera HTTP checks.
+- `wait` polls for the requested state or bed temperature. `--timeout` is a
+  shared budget for waiting on the control port, TCP requests and pauses
+  between polls. A result received after the deadline does not count: the
+  command exits `1`. Use an IP address to avoid delays in system DNS resolution,
+  which is outside the TCP timeout.
+- `camera timelapse` saves interval-based JPEGs and a JSONL manifest. It saves a
+  frame only if M114 reports the bed within ±1 mm of `Y=0` before and after the
+  snapshot; this is not layer synchronization. `--count` counts only saved
+  frames. Use `--duration` instead to stop trying after a set time. Capture or
+  write errors exit `1`, as does a duration that ends without any saved frame.
+- `monitor` appends status samples and observed state transitions to JSONL;
+  `--snapshots` captures a still on an observed state change.
+- `notify` requires Linux `notify-send` and a desktop notification session.
+  Supported events are `paused`, `offline`, `printing`, and `ready`. If
+  `notify-send` fails, the command exits `1` without emitting a JSON event for
+  the failed notification.
 
 ### Named profiles and printer controls
 
@@ -338,26 +391,38 @@ ffadv4manager profiles delete workshop
 ffadv4manager printer rename workshop-ad4
 ffadv4manager fan on
 ffadv4manager fan off
+ffadv4manager fan layer on
+ffadv4manager fan layer off
+ffadv4manager fan chamber on
+ffadv4manager fan chamber off
+ffadv4manager light on
+ffadv4manager light off
 ```
 
 Profiles live separately in `profiles.json`; within each setting, explicit
 connection flags override the selected profile, which overrides global config.
 `printer rename` sends M610 and checks that M115 reports the requested name;
-this verifies reported state, not persistence across reboot. `fan` controls the
-layer/part-cooling fan only. It does not control the enclosure fan. Rename and
-fan commands change printer state; acknowledgements are not proof of physical
-effect.
+this verifies reported state, not persistence across reboot. `fan on|off`
+(and `fan layer on|off`) controls the layer/part-cooling fan with M106/M107.
+`fan chamber on|off` controls the enclosure/chamber fan with M651 P100/M652.
+`light on|off` controls the extruder light with M146 white on/off
+(`r255 g255 b255 F0` / `r0 g0 b0 F0`). LAN speed control is not established:
+the printer accepts on/off commands. Rename, fan and light commands change
+printer state; acknowledgements are not proof of physical effect.
 
 ## Exit behavior and safety
 
 Successful commands return `0`. Runtime/configuration errors generally return
 `1`; argparse usage errors and unknown built-in help topics return `2`. A
 busy-printer refusal by `upload` or `print`, and `config set` with no options,
-also return `2`. Ctrl+C during `watch` returns `130`. `camera open` returns `1`
+also return `2`. Ctrl+C during `watch`, `wait`, `monitor`, `notify`, or
+`camera timelapse` returns `130`. `camera open` returns `1`
 if it cannot open a browser; camera/discovery errors (including a missing
 camera host) return `1`.
 
-`status`, `files`, `files-raw`, and `watch` are observational. Upload writes to
+`status`, `files`, `files-raw`, and `watch` are observational. `files download`
+writes a local output file and uses the printer transfer path without changing
+the stored file list; `files delete` removes one listed file. Upload writes to
 printer storage; `print`, `upload --start`, `pause`, `resume`, and `cancel`
 affect a physical printer/job. The upload code path without `--start` sends no
 M23/M24, but its physical no-start behavior is not guaranteed on undocumented

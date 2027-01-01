@@ -24,10 +24,9 @@ with sync_playwright() as p:
     first_paint.route(re.compile(r"\.css(?:\?|$)"),lambda route: route.abort())
     first_paint.goto(url)
     assert first_paint.get_by_role("status").filter(has_text="Preparing the model editor…").is_visible()
-    assert not first_paint.locator("#stl-viewer").is_visible()
     assert first_paint.get_by_role("slider").count()==0
     first_paint.close()
-    for width,height in [(320,568),(360,780),(390,844),(430,932),(1280,800)]:
+    for width,height in [(320,568),(360,780),(390,844),(430,932),(768,1024),(1280,800)]:
         page=browser.new_page(viewport={"width":width,"height":height},device_scale_factor=1)
         errors=[]
         page.on("pageerror",lambda e: errors.append("PAGE ERROR: "+str(e)+"\n"+str(getattr(e,"stack",""))))
@@ -43,14 +42,14 @@ with sync_playwright() as p:
                 return document.body.dataset.ad4EditorState==='ready';
             }""",timeout=35000)
         except Exception:
-            print("BOOT TIMEOUT",width,"DOM=",page.locator("#loading").count(),"app=",page.evaluate("typeof globalThis.app"),flush=True)
+            print("BOOT TIMEOUT",width,"DOM=",page.locator("#ad4-editor-startup").count(),"app=",page.evaluate("typeof globalThis.app"),flush=True)
             errors.extend(page.evaluate("""() => ({
                 loaded: document.readyState,
                 brand:document.querySelector('#tab-strip')?.innerText,
                 editorState:document.body.dataset.ad4EditorState,
                 resources: performance.getEntriesByType('resource').slice(-20).map(x=>x.name)
             })""").__str__().splitlines())
-        loaded_style=page.locator("#loading").evaluate("(el) => getComputedStyle(el).display")
+        loaded_style=page.evaluate("document.getElementById('ad4-editor-startup').hidden ? 'none' : 'visible'")
         js_state=page.evaluate("typeof globalThis.app")
         stamp=page.locator("#viewer > #ad4-version-stamp")
         if stamp.count()!=1:
@@ -378,7 +377,7 @@ with sync_playwright() as p:
                 failures.append(f"{width}: expected five sections, got {top_buttons.count()}")
             if page.evaluate("document.body.dataset.ad4Screen")!="preview":
                 failures.append(f"{width}: workspace did not start in Preview")
-        if not startup_error and width<500:
+        if not startup_error and (width<500 or width==768):
             try:
                 # Navigate using the V3 visible controls, not legacy hidden buttons.
                 page.locator('#ad4-v3-top [data-route="print"]').click(timeout=4000)

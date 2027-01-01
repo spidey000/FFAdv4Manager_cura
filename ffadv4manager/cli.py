@@ -9,6 +9,7 @@ from pathlib import Path
 import secrets
 import shutil
 import subprocess
+import threading
 from contextlib import nullcontext
 from .core.control import ControlBusy, control_session
 import sys
@@ -31,8 +32,8 @@ from ffadv4manager.core.gcode_to_gx import (
     upload_file as gx_upload_file,
     is_gx,
 )
-from ffadv4manager.core.timelapse import capture_centered_frame
 from ffadv4manager.core.client import GX_MAGIC
+from ffadv4manager.core.timelapse import capture_centered_frame
 from ffadv4manager.core.transfer import TransferReceiver, local_ip_for
 from ffadv4manager.core.upload_naming import (
     DEFAULT_GX_TAGS, existing_gx_filename, gx_remote_filename, parse_gx_tags,
@@ -45,33 +46,38 @@ DEFAULT_CAMERA_PATH = "/?action=stream"
 
 _HELP_TOPICS = {
     "status": "status\n  Read printer state, current file, temperatures, and progress. Prints a human-readable status summary.",
-    "files": "files\n  List printer-side files. Output is one file per line.",
+    "files": "files {list,preview,download,delete}\n  List printer-side files or act on one listed /data file. Download requires a known printer state and writes the received GX/G-code locally; delete requires READY/IDLE and verifies absence.",
+    "files download": "files download REMOTE --output FILE\n  Download one listed /data file through the printer's M28/M29 transfer path. Requires a known printer state; does not retry automatically. Writes FILE only after the complete payload arrives.",
+    "files delete": "files delete REMOTE\n  Delete one listed /data file through the printer's M28/M29 path. Requires READY/IDLE and verifies that M661 no longer lists the file. Destructive; never retried automatically.",
     "files-raw": "files-raw\n  Print the unparsed response to the printer's file-list request.",
     "files preview": "files preview REMOTE_NAME --output FILE.bmp\n  Fetch a printer-side BMP thumbnail with M662; this is not a live camera image.",
     "watch": "watch [--interval SECONDS] [--jsonl] [--count N]\n  Refresh status; JSONL emits one structured sample per line.",
     "discover": "discover [--timeout SECONDS] [--json]\n  Search for printers with UDP multicast/broadcast discovery. Does not require a configured host or connect to printer TCP. Prints a name/IP/port table, or a JSON array with --json; no JSON results is []. On an interactive terminal, human-readable output offers to save a discovered host when exactly one printer advertises command port 8899; with multiple such printers, choose one first. This uses the port advertised in UDP discovery, not a TCP port scan. JSON and non-interactive runs never prompt or save config.",
-    "camera": "camera {url,open,snapshot}\n  Build or use the printer's live MJPEG stream URL. Uses the configured printer host or root --host, and does not open a printer TCP connection. Camera defaults: HTTP port 8080 and path /?action=stream. The HTTP endpoint has no authentication; use only on a trusted network. See `ffadv4manager help camera url`, `ffadv4manager help camera open`, or `ffadv4manager help camera snapshot`.",
+    "camera": "camera {url,open,snapshot,timelapse}\n  Use the printer's live MJPEG stream. Only timelapse also opens a printer TCP connection, to read the bed position. Camera defaults: HTTP port 8080 and path /?action=stream. The HTTP endpoint has no authentication; use only on a trusted network. See `ffadv4manager help camera timelapse` for capture options.",
     "camera url": "camera url [--camera-port PORT] [--camera-path PATH]\n  Print only the camera stream URL, suitable for piping. Uses the configured printer host or root --host. Defaults are port 8080 and path /?action=stream; paths are kept literally, including query strings. No network request is made.",
     "camera open": "camera open [--camera-port PORT] [--camera-path PATH]\n  Ask Python's stdlib webbrowser module to open the MJPEG URL. This depends on a usable desktop browser; headless systems may not open a browser, in which case the URL is printed with guidance. The stream is plain HTTP and has no authentication.",
     "camera snapshot": "camera snapshot OUTPUT [--camera-port PORT] [--camera-path PATH]\n  Download and save the first complete JPEG frame, bounded by the helper's response-size limit. On success prints only the saved path. Requires the camera HTTP endpoint to be reachable; no printer TCP connection is used.",
-    "camera timelapse": "camera timelapse DIRECTORY [--interval SECONDS] [--count N | --duration SECONDS]\n  Capture interval-based JPEGs only near the bed center (Y=0 ±1 mm). Skipped attempts do not count as frames.",
-    "upload": "upload LOCAL_FILE [--remote-name NAME] [--gx-tags TAG,TAG,...] [--no-convert] [--start] [--force] [--log-file PATH]\n  Upload a local G-code/GX file; G-code is wrapped as GX automatically, preserving the original. Choose the automatic filename with ordered --gx-tags (default: time,filament,model). --no-convert bypasses wrapping. Without --start, upload does not select or print the file; M661 does not verify size or content. --start explicitly selects and starts it after the listing check. Upload is refused when status reports printing unless --force is supplied. --log-file appends timestamped printer-response JSONL.",
+    "camera timelapse": "camera timelapse DIRECTORY [--interval SECONDS] [--count N | --duration SECONDS]\n  Save JPEGs only when the bed is near Y=0 (±1 mm) before and after the capture. Skipped attempts do not count as frames. Capture errors, or a duration that ends without a frame, exit 1.",
+    "upload": "upload LOCAL_FILE [--remote-name NAME] [--gx-tags TAG,TAG,...] [--no-convert] [--start] [--force] [--log-file PATH]\n  Upload a local G-code/GX file; G-code is wrapped as GX automatically, preserving the original. Choose the automatic filename with ordered --gx-tags (default: time,filament,model). --no-convert bypasses wrapping but does not bypass GX layout validation. Without --start, upload does not select or print the file; M661 does not verify size or content. --start explicitly selects and starts it after the listing check. Upload is refused when status reports printing unless --force is supplied. --log-file appends timestamped printer-response JSONL.",
     "convert": "convert INPUT --output OUTPUT.gx\n  Locally wrap supported G-code as GX. Does not contact a printer.",
     "inspect": "inspect LOCAL_FILE\n  Inspect local size, SHA-256, format, and recognized G-code metadata; does not contact a printer.",
     "info": "info [--json]\n  Query identity and firmware fields reported by M115.",
     "position": "position [--json]\n  Query reported axes using M114; reported coordinates are not independently measured.",
     "doctor": "doctor\n  Check stored connection, printer status, and camera endpoint availability.",
-    "wait": "wait [--state STATE | --bed-below CELSIUS] [--interval SECONDS] [--timeout SECONDS]\n  Poll until one observed condition is true; timeout exits 1.",
+    "wait": "wait [--state STATE | --bed-below CELSIUS] [--interval SECONDS] [--timeout SECONDS]\n  Poll for one condition within a shared time budget for polling and printer I/O. Timeout exits 1.",
     "monitor": "monitor --output PATH [--interval SECONDS] [--snapshots DIR]\n  Append printer status and state transitions to JSONL; optional still-image capture on change.",
-    "notify": "notify --events paused,offline [--interval SECONDS]\n  Watch observed state changes and send Linux desktop notifications via notify-send.",
+    "notify": "notify --events paused,offline [--interval SECONDS] [--count N]\n  Send Linux desktop notifications via notify-send. A failed delivery exits 1 without emitting a JSON event for it.",
     "printer rename": "printer rename NAME\n  Set the reported printer name with M610 and verify it with M115.",
-    "fan": "fan {on,off}\n  Switch the layer/part-cooling fan. This does not control the enclosure fan.",
+    "fan": "fan {on,off} | fan layer {on,off} | fan chamber {on,off}\n  Control the layer/part-cooling fan (M106/M107) or the enclosure/chamber fan (M651 P100/M652). LAN speed control is not established.",
+    "light": "light {on,off}\n  Control the extruder light with M146 white on/off. Acknowledgements are not proof of physical light state.",
     "profiles": "profiles {list,show,add,update,delete}\n  Manage named local connection/camera profiles; use --profile NAME before another command.",
     "print": "print REMOTE_NAME [--force]\n  Select a file already on the printer and start it. Use the printer-side name, with or without /data/. This starts a physical print. It is refused while status reports printing unless --force is supplied.",
     "pause": "pause\n  Pause the current print.",
     "resume": "resume\n  Resume the current print.",
     "cancel": "cancel\n  Cancel/reset the current SD print state. This is destructive to the active job.",
     "slicer": "slicer [--require-access]\n  Serve the built unified web frontend and printer API on 127.0.0.1:8765. For remote Tunnel access, configure Cloudflare Access and require --require-access.",
+    "schedule": "schedule run [--data-dir PATH] [--json]\n  Execute one due scheduled print saved by AD4 Studio and return. Intended for cron or a timer: it does not require the web server to be running. Uses the same AD4_DATA_DIR/XDG data directory as AD4 Studio and the saved printer selection. It prints a concise result and exits 1 when a due job fails (the failure is also saved in App → Notifications).",
+    "schedule run": "schedule run [--data-dir PATH] [--json]\n  One-shot scheduler step for cron. Checks the saved due time, verifies READY/IDLE and the M661 file listing, then calls the normal CLI print path under the cross-process control lock. Returns 0 when there is nothing due or the print starts; returns 1 when a due job fails.",
     "config": "config show | path | set | unset\n  Manage connection and camera defaults locally; these actions do not contact a printer. See `ffadv4manager help config show`, `ffadv4manager help config path`, `ffadv4manager help config set`, or `ffadv4manager help config unset`.",
     "config show": "config show\n  Print stored connection and camera values, or explain that no config is stored. Does not contact a printer.",
     "config path": "config path\n  Print the active config file location. Does not contact a printer.",
@@ -99,7 +105,7 @@ USAGE
 SUPPORTED COMMANDS
   status       Read machine state, temperatures, current file, and progress.
   watch        Repeatedly display status; supports JSONL and bounded samples.
-  files        List remote files or fetch an M662 BMP preview.
+  files        List remote files, fetch a preview, download or delete a file.
   files-raw    Show the unparsed file-list response.
   info         Read model/firmware information (M115).
   position     Read reported axes (M114).
@@ -115,12 +121,14 @@ SUPPORTED COMMANDS
   resume       Resume the active print.
   cancel       Cancel/reset the active SD print state.
   discover     Find printers by UDP multicast/broadcast; no host required.
-  camera       Build a stream URL, open the stream, or save a snapshot.
+  camera       Open the stream or capture a snapshot or centered timelapse.
   config       Show, locate, set, or unset local connection/camera defaults.
   profiles     Manage named local printer profiles.
   printer      Rename the printer-reported name.
-  fan          Control the layer/part-cooling fan.
+  fan          Control the layer fan (on/off) or chamber fan (chamber on/off).
+  light        Control the extruder light (on/off).
   slicer       Run the integrated web UI/API (build frontend first).
+  schedule     Run one due scheduled print (for cron/timers).
 
 CONNECTION AND CONFIGURATION
   Options: --host HOST, --port PORT, --timeout SECONDS. Defaults are port {DEFAULT_PORT}
@@ -186,6 +194,7 @@ EXAMPLES
   ffadv4manager upload ~/Downloads/part.gcode --start
   ffadv4manager print part.gcode
   ffadv4manager config show
+  ffadv4manager schedule run
 
 Run `ffadv4manager help COMMAND` for command-specific details. `ffadv4manager COMMAND --help`
 also displays that command's argument syntax.""")
@@ -212,10 +221,10 @@ def main(argv: list[str] | None = None) -> int:
     preview_cmd = files_sub.add_parser("preview", help="Save a printer-side BMP thumbnail")
     preview_cmd.add_argument("remote_name")
     preview_cmd.add_argument("--output", required=True)
-    download_cmd = files_sub.add_parser("download", help="Download a stored /data file to a local file")
+    download_cmd = files_sub.add_parser("download", help="Download a listed /data file locally")
     download_cmd.add_argument("remote_name")
     download_cmd.add_argument("--output", required=True)
-    delete_cmd = files_sub.add_parser("delete", help="Delete a stored /data file and verify its absence")
+    delete_cmd = files_sub.add_parser("delete", help="Delete a listed /data file and verify absence")
     delete_cmd.add_argument("remote_name")
     sub.add_parser("files-raw")
 
@@ -294,10 +303,18 @@ def main(argv: list[str] | None = None) -> int:
     printer_sub = printer_cmd.add_subparsers(dest="printer_action", required=True)
     rename_cmd = printer_sub.add_parser("rename", help="Set the printer-reported name")
     rename_cmd.add_argument("name")
-    fan_cmd = sub.add_parser("fan", help="Control the part-cooling fan")
+    fan_cmd = sub.add_parser("fan", help="Control the layer or chamber fan")
     fan_sub = fan_cmd.add_subparsers(dest="fan_action", required=True)
     fan_sub.add_parser("on")
     fan_sub.add_parser("off")
+    fan_layer_parser = fan_sub.add_parser("layer", help="Control the layer/part-cooling fan")
+    fan_layer_parser.add_argument("state", choices=("on", "off"))
+    fan_chamber_parser = fan_sub.add_parser("chamber", help="Control the enclosure/chamber fan")
+    fan_chamber_parser.add_argument("state", choices=("on", "off"))
+    light_cmd = sub.add_parser("light", help="Control the extruder light")
+    light_sub = light_cmd.add_subparsers(dest="light_action", required=True)
+    light_sub.add_parser("on")
+    light_sub.add_parser("off")
 
     profiles_cmd = sub.add_parser("profiles", help="Manage named printer profiles")
     profiles_sub = profiles_cmd.add_subparsers(dest="profiles_action", required=True)
@@ -321,6 +338,17 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Refuse startup unless complete Cloudflare Access settings are configured",
     )
+
+    schedule_cmd = sub.add_parser(
+        "schedule", help="Run the persistent scheduled print (for cron/timers)"
+    )
+    schedule_sub = schedule_cmd.add_subparsers(dest="schedule_action", required=True)
+    schedule_run = schedule_sub.add_parser("run", help="Execute one due scheduled print, if any")
+    schedule_run.add_argument(
+        "--data-dir",
+        help="AD4 Studio data directory (default: AD4_DATA_DIR or XDG_DATA_HOME/ffadv4manager-cura)",
+    )
+    schedule_run.add_argument("--json", action="store_true", help="Print the result as JSON")
 
     config_cmd = sub.add_parser("config", help="View or edit stored connection defaults")
     config_sub = config_cmd.add_subparsers(dest="config_action", required=True)
@@ -347,6 +375,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "profiles":
         return _handle_profiles(args)
+
+    if args.command == "schedule":
+        return _handle_schedule(args)
 
     if args.command == "slicer":
         from server.cura_bridge import serve
@@ -400,6 +431,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "camera":
         try:
             return _handle_camera(args)
+        except KeyboardInterrupt:
+            return 130
         except Exception as exc:  # noqa: BLE001 - CLI should show clear errors
             print(f"Error: {exc}", file=sys.stderr)
             return 1
@@ -435,22 +468,26 @@ def main(argv: list[str] | None = None) -> int:
                     print(args.output)
                 elif args.files_action in ("download", "delete"):
                     status = client.status()
-                    if not status.status_available or not status.ready_to_print:
-                        raise RuntimeError("Printer state unavailable or not ready; file mutation blocked")
+                    if args.files_action == "delete":
+                        if not status.status_available or not status.ready_to_print:
+                            raise RuntimeError("Printer state unavailable or not ready; delete blocked")
+                    elif not status.status_available:
+                        raise RuntimeError("Printer state unavailable; download blocked")
                     listed = client.files()
                     transaction_stage = "file_mutation"
                     if args.files_action == "download":
                         try:
-                            callback_port = int(os.environ.get("AD4_FILE_CALLBACK_PORT", "0"))
+                            callback_port = int(os.environ.get("AD4_FILE_CALLBACK_PORT", "8766"))
                         except ValueError as exc:
                             raise ValueError("Invalid AD4_FILE_CALLBACK_PORT") from exc
                         if not 0 <= callback_port <= 65535:
                             raise ValueError("Invalid AD4_FILE_CALLBACK_PORT")
-                        receiver = TransferReceiver(local_ip_for(host, port),
-                                                    secrets.token_urlsafe(24), callback_port)
+                        receiver = TransferReceiver(
+                            local_ip_for(host, port), secrets.token_urlsafe(24), callback_port
+                        )
                         try:
                             client.download_stored(args.remote_name, listed, receiver.url)
-                            if not receiver.received.wait(10) or not receiver.payload:
+                            if not receiver.received.wait(30) or not receiver.payload:
                                 raise RuntimeError("Printer did not send the requested file")
                             if args.remote_name.lower().endswith(".gx") and not receiver.payload.startswith(GX_MAGIC):
                                 raise RuntimeError("Downloaded file is not a valid GX archive")
@@ -491,7 +528,16 @@ def main(argv: list[str] | None = None) -> int:
                     raise RuntimeError("M610 acknowledged but M115 did not report the requested printer name")
                 print(response.rstrip())
             elif args.command == "fan":
-                print((client.set_fan(255) if args.fan_action == "on" else client.fan_off()).rstrip())
+                target = args.fan_action if args.fan_action in ("layer", "chamber") else "layer"
+                state = getattr(args, "state", args.fan_action)
+                if target == "chamber":
+                    response = client.set_chamber_fan() if state == "on" else client.chamber_fan_off()
+                else:
+                    response = client.set_fan(255) if state == "on" else client.fan_off()
+                print(response.rstrip())
+            elif args.command == "light":
+                response = client.light_on() if args.light_action == "on" else client.light_off()
+                print(response.rstrip())
             elif args.command == "upload":
                 status = client.status()
                 if status.has_active_job and not args.force:
@@ -550,12 +596,12 @@ def main(argv: list[str] | None = None) -> int:
                 print(client.resume())
             elif args.command == "cancel":
                 print(client.cancel())
-            elif args.command == "camera":
-                return _capture_timelapse(client, args, host)
     except KeyboardInterrupt:
         return 130
     except Exception as exc:  # noqa: BLE001 - CLI should show clear errors
-        if args.command in ("upload", "print") or (args.command == "files" and args.files_action in ("download", "delete")):
+        if args.command in ("upload", "print") or (
+            args.command == "files" and args.files_action in ("download", "delete")
+        ):
             print("AD4_TRANSACTION_ERROR " + json.dumps({"stage": transaction_stage}), file=sys.stderr)
         print(f"Error: {exc}", file=sys.stderr)
         return 1
@@ -657,6 +703,100 @@ def _add_profile_values(parser) -> None:
     parser.add_argument("--timeout", type=float)
     parser.add_argument("--camera-port", type=_camera_port_arg)
     parser.add_argument("--camera-path")
+
+
+def _schedule_data_dir(args) -> Path:
+    if getattr(args, "data_dir", None):
+        return Path(args.data_dir).expanduser()
+    base = os.environ.get("AD4_DATA_DIR")
+    if base is not None:
+        return Path(base).expanduser()
+    xdg = os.environ.get("XDG_DATA_HOME")
+    root = (Path(xdg).expanduser() if xdg is not None
+            else Path.home() / ".local/share")
+    return root / "ffadv4manager-cura"
+
+
+def _schedule_cli_command() -> list[str]:
+    override = os.environ.get("AD4_CLI")
+    if override:
+        return [override]
+    return [sys.executable, "-m", "ffadv4manager.cli"]
+
+
+class _ScheduleCliBridge:
+    """Minimal bridge for cron; every printer call is the normal CLI."""
+
+    def __init__(self, data_dir: Path, *, host: str | None = None, profile: str | None = None):
+        self.DATA_DIR = data_dir
+        self.CLI = _schedule_cli_command()
+        self.HOST = host
+        self.SELECTED = {"profile": profile, "host": host}
+        self.STATE_LOCK = threading.RLock()
+        self.PRINTER_WRITE_LOCK = threading.RLock()
+
+    def command(self, *args, timeout=30, accepted_codes=(0,), _argv=None):
+        argv = [*_argv, *args] if _argv is not None else [*self.CLI, *args]
+        result = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, check=False)
+        if result.returncode not in accepted_codes:
+            message = (result.stderr or result.stdout).strip()[:1000]
+            raise RuntimeError(message or f"CLI exit {result.returncode}")
+        return result.stdout
+
+
+def _emit_schedule_result(result: dict, as_json: bool) -> None:
+    if as_json:
+        print(json.dumps(result, ensure_ascii=False, sort_keys=True))
+        return
+    if result.get("started"):
+        print(f"Scheduled print started: {result.get('filename', 'file')}")
+    elif result.get("error"):
+        print(f"Error: {result['error']}", file=sys.stderr)
+    elif result.get("deferred"):
+        print("Scheduled print deferred; another printer operation is running")
+    elif result.get("pending"):
+        print("Scheduled print is not due yet")
+    else:
+        print("No scheduled print")
+
+
+def _handle_schedule(args) -> int:
+    try:
+        from server import print_scheduler
+
+        data_dir = _schedule_data_dir(args)
+        bridge = _ScheduleCliBridge(data_dir, host=args.host, profile=args.profile)
+        now = datetime.now(timezone.utc)
+        before = print_scheduler.state(bridge)["scheduled"]
+        if not isinstance(before, dict):
+            _emit_schedule_result({"started": False, "scheduled": None}, args.json)
+            return 0
+        try:
+            due = print_scheduler._parse_time(before.get("due_at"))
+        except ValueError:
+            due = now
+        if due > now:
+            _emit_schedule_result({"started": False, "scheduled": before, "pending": True}, args.json)
+            return 0
+        result = print_scheduler.run_due(bridge, now=now)
+        if result is None:
+            after = print_scheduler.state(bridge)["scheduled"]
+            if isinstance(after, dict) and after.get("id") == before.get("id"):
+                _emit_schedule_result(
+                    {"started": False, "scheduled": after, "pending": True, "deferred": True},
+                    args.json,
+                )
+            else:
+                _emit_schedule_result({"started": False, "scheduled": None}, args.json)
+            return 0
+        _emit_schedule_result(result, args.json)
+        return 0 if result.get("started") else 1
+    except Exception as exc:  # noqa: BLE001 - cron needs a clean message and exit code
+        if getattr(args, "json", False):
+            print(json.dumps({"started": False, "error": str(exc)}, ensure_ascii=False))
+        else:
+            print(f"Error: {exc}", file=sys.stderr)
+        return 1
 
 
 def _handle_profiles(args) -> int:
@@ -783,7 +923,7 @@ def _handle_camera(args) -> int:
         return 0
     if args.camera_action == "timelapse":
         client = FlashForgeClient(host, int(stored.get("port", DEFAULT_PORT)), timeout=float(stored.get("timeout", DEFAULT_TIMEOUT)))
-        return _capture_timelapse(client, args, host, url)
+        return _capture_timelapse(client, args, url)
     return 0
 
 
@@ -872,19 +1012,23 @@ def _wait_for_condition(client, state: str | None, bed_below: float | None, inte
     if bed_below is not None and not math.isfinite(bed_below):
         raise ValueError("bed-below must be a finite temperature")
     deadline = time.monotonic() + timeout
-    while True:
-        status = client.status()
-        matched = (state is not None and status.machine_status == state) or (
-            bed_below is not None and status.bed_current is not None and status.bed_current < bed_below
-        )
-        if matched:
-            print(json.dumps({"matched": True, **_status_json(status)}, sort_keys=True))
-            return 0
+    while time.monotonic() < deadline:
+        try:
+            status = client.status(deadline=deadline)
+        except (ControlBusy, TimeoutError):
+            status = None
         remaining = deadline - time.monotonic()
         if remaining <= 0:
-            print("Timed out waiting for printer condition.", file=sys.stderr)
-            return 1
+            break
+        if status is not None and (
+            (state is not None and status.machine_status == state)
+            or (bed_below is not None and status.bed_current is not None and status.bed_current < bed_below)
+        ):
+            print(json.dumps({"matched": True, **_status_json(status)}, sort_keys=True))
+            return 0
         time.sleep(min(interval, remaining))
+    print("Timed out waiting for printer condition.", file=sys.stderr)
+    return 1
 
 
 def _handle_doctor(args) -> int:
@@ -923,7 +1067,7 @@ def _handle_doctor(args) -> int:
     return 1 if failures else 0
 
 
-def _capture_timelapse(client, args, host: str, url: str | None = None) -> int:
+def _capture_timelapse(client, args, url: str) -> int:
     _validate_poll(args.interval, args.count)
     if args.duration is not None and (not math.isfinite(args.duration) or args.duration <= 0):
         raise ValueError("duration must be a positive finite number")
@@ -931,13 +1075,6 @@ def _capture_timelapse(client, args, host: str, url: str | None = None) -> int:
         raise ValueError("choose either --count or --duration, not both")
     directory = Path(args.directory)
     directory.mkdir(parents=True, exist_ok=True)
-    if url is None:
-        settings = _effective_settings(args)
-        url = build_stream_url(
-            host,
-            int(getattr(args, "camera_port", None) or settings.get("camera_port", DEFAULT_CAMERA_PORT)),
-            getattr(args, "camera_path", None) or settings.get("camera_path", DEFAULT_CAMERA_PATH),
-        )
     deadline = time.monotonic() + args.duration if args.duration is not None else None
     index = 0
     manifest = directory / "timelapse.jsonl"
@@ -949,7 +1086,7 @@ def _capture_timelapse(client, args, host: str, url: str | None = None) -> int:
         try:
             center = capture_centered_frame(output, client.position(), client.position,
                                             lambda temp: capture_first_frame(url, temp))
-        except (OSError, RuntimeError, ValueError):
+        except ControlBusy:
             center = None
         if center is not None:
             try:
@@ -972,6 +1109,8 @@ def _capture_timelapse(client, args, host: str, url: str | None = None) -> int:
         remaining = deadline - time.monotonic() if deadline is not None else delay
         if remaining > 0:
             time.sleep(min(delay, remaining))
+    if index == 0:
+        raise RuntimeError("Timelapse duration elapsed without a centered frame")
     return 0
 
 
@@ -1045,7 +1184,7 @@ def _notify(client, args) -> int:
         except Exception:
             state = "offline"
         if state != previous and state in wanted:
-            subprocess.run([executable, "FFADV4Manager", f"Printer state: {state}"], check=False)
+            subprocess.run([executable, "FFADV4Manager", f"Printer state: {state}"], check=True)
             print(json.dumps({"timestamp": _utc_now(), "event": state}), flush=True)
         previous = state
         samples += 1

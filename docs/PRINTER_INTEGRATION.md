@@ -71,13 +71,13 @@ The Printer workspace also lets you:
 - Upload an external GX/G-code, inspect its metadata and SHA-256, convert G-code
   to a downloadable GX, or export the current server slice as GX.
 - Printer files default to newest recorded upload date first (undated files follow).
-  Tapping the filename no longer requests an M662 thumbnail. **View** opens
-  retained executable G-code in the read-only sliced viewer, where layers,
-  file metadata and a separate **Print stored file** action are available.
-  It is disabled when the server has no source for that printer filename; M661
-  and M662 cannot supply the GX contents. The confirmation before printing a
-  retained upload warns that printer bytes cannot be verified. Stored-print
-  confirmation may still request a single on-demand thumbnail.
+  Tapping the filename no longer requests an M662 thumbnail. **View** downloads
+  the GX from the printer through the CLI download path, validates it, retains
+  it with `printer_download` provenance and opens its layers in the read-only
+  sliced viewer, where file metadata and a separate **Print stored file** action
+  are available. Each row also has a red **X** delete action with confirmation;
+  deletion requires READY/IDLE and verifies the name disappeared from M661.
+  Stored-print confirmation may still request a single on-demand thumbnail.
 - Read the raw M661 listing, rename the physical printer and open the CLI guide.
   Every Diagnostics action has a separate ? explanation button, including
   disabled actions. Tapping the ? shows an inline tooltip without running the
@@ -105,11 +105,16 @@ Tool routes never accept
 arbitrary server file paths or shell commands. Connection forms accept private
 IPv4 printer addresses. Diagnostics remain available if the printer is offline.
 
-Fan control remains on/off: the AD4 firmware references examined do not establish
-variable physical speed control. The read-only live status view provides the
-equivalent of CLI `watch`; CLI `camera open` is represented by the embedded camera
-and does not open a browser on the Linux host. `--force` and `--no-convert` remain
-terminal-only options.
+Fan control remains on/off: the layer fan uses M106/M107 and the chamber/enclosure
+fan uses M651 P100/M652. The AD4 firmware references examined do not establish
+variable physical speed control over LAN. Printer controls present both fans with
+their On/Off pairs on the same compact row. Extruder light control uses M146
+with white RGB values (`r255 g255 b255 F0` on, `r0 g0 b0 F0` off) and has its
+own On/Off pair; the command was verified physically through camera brightness.
+The read-only live status view
+provides the equivalent of CLI `watch`; CLI `camera open` is represented by the
+embedded camera and does not open a browser on the Linux host. `--force` and
+`--no-convert` remain terminal-only options.
 
 ## Incomplete state and failed transfers
 
@@ -228,8 +233,10 @@ geometry and shader as the sliced-layer viewer, without omitting distant layers.
 The initial view looks from the bed's right wall (+X), with printer Z upright;
 small objects are framed to remain legible. Leaving the overview, hiding the tab
 or closing the manager stops automatic reads and closes the stream; switching
-off Toolpath releases its renderer without stopping the camera. An optional, configured printer-file download is **never automatic** on page
-entry; it requires pressing Fetch printer file. The existing editor model,
+off Toolpath releases its renderer without stopping the camera. When an active
+print has no retained G-code source, the overview automatically downloads the
+current GX/G-code from the printer and renders the resulting toolpath; **Fetch
+printer file** remains available for a manual retry. The existing editor model,
 slicing settings and exported G-code are not changed.
 
 The parser extracts deposited layer heights from G-code/GX, supports absolute and
@@ -260,24 +267,31 @@ and non-XY arcs return an explicit preview limitation rather than inventing
 geometry. Source files are limited to 100 MB and retained in a bounded
 20-entry/512 MiB server archive.
 
-### File provenance and the AD4 download limitation
+### File provenance and the AD4 download path
 
-No G-code file-download command has been verified for the stock AD4 TCP protocol.
 M661 lists filenames and M662 retrieves a thumbnail; neither downloads executable
-G-code. References examined:
+G-code. Remote file access uses the M28/M29 discovery documented in
+`docs/descubrimientos/AD4_ACCESO_DATA_Y_DESCARGA_REMOTA.md`, exposed through
+`ffadv4manager files download` and `ffadv4manager files delete`. The integration
+validates the requested name against M661, uses a one-shot authenticated LAN
+receiver and writes downloaded files atomically. Deletion is confirmed in the UI
+and verified by re-reading M661. This path depends on the discovered firmware
+behavior (including shell injection in M28/M29 names) and should be treated as a
+verified stock-Adventurer-4 v2.2.4 workflow, not a generic AD5M/FTP transport.
+References examined:
 
 - https://github.com/Parallel-7/flashforge-api-docs/wiki/Adventurer-4-Series
 - https://github.com/Parallel-7/flashforge-api-docs/wiki/TCP-Protocol
 
-`/api/printer/files/source?file=...` serves only a SHA-256-checked, locally
-retained executable source scoped to the current connection and still listed on
-that printer. It does not retrieve a remote GX. View availability in the Files
-list means the retained source can be read, **not** that the printer file's bytes
-have been verified. The sliced viewer remains read-only without an STL: it cannot
-re-slice or change Cura parameters. Starting a stored print uses the listed
-printer filename, subject to the live-status confirmation, not the browser's
-retained G-code bytes. Files without a retained source cannot be viewed until
-an independently verified download transport exists.
+`/api/printer/files/source?file=...` serves a SHA-256-checked, locally retained
+executable source scoped to the current connection and still listed on that
+printer. **View** instead calls `/api/printer/files/open`, which downloads the
+printer's GX through `files download`, validates its layout, retains it as
+`printer_download` and returns the executable text for the read-only sliced
+viewer. The sliced viewer remains read-only without an STL: it cannot re-slice
+or change Cura parameters. Starting a stored print uses the listed printer
+filename, subject to the live-status confirmation, not the browser's retained
+G-code bytes.
 
 The backend records source provenance in `/api/printer/current-job`; the compact
 Printer overview does not repeat file names, hashes or provenance text available
@@ -289,13 +303,14 @@ printer's remote file is byte-identical:
    overwritten that remote filename.
 2. **User association:** the user confirms the exact file for the current job.
    The server rechecks the current filename before accepting the association.
-3. **Printer download:** optional, only when an administrator configures a
-   separately verified read-only transport for this printer/firmware.
+3. **Printer download:** obtained by the integrated `files download` path (or
+   the optional `AD4_JOB_DOWNLOAD_ARGV` adapter) when the user views a file or
+   the active toolpath has no retained source.
 
 Without an available source, live XYZ and camera remain usable and the toolpath
-states why it cannot be drawn. Fetch printer file is disabled when no verified
-transport is configured. There is no use of an AD5M-only HTTP endpoint or a made-up
-AD4 G-code download command.
+states why it cannot be drawn; the UI attempts an automatic download for the
+active job when the selected printer address is a private LAN IPv4. There is no
+use of an AD5M-only HTTP endpoint or a made-up AD4 G-code command.
 
 The optional `AD4_JOB_DOWNLOAD_ARGV` environment variable is a JSON argv array for
 an administrator-provided downloader, for example:
@@ -306,10 +321,10 @@ an administrator-provided downloader, for example:
 
 `{host}`, `{port}`, `{remote_file}` and `{output}` are substituted without a shell.
 The supplied program must download that printer file to the temporary output
-path. Execution is bounded to 60 seconds; output is checked as a print file and
+path. Execution is bounded to 90 seconds; output is checked as a print file and
 the current printer filename is rechecked before use. This adapter is not a
-working stock-AD4 downloader by itself. Its hardware transport must be validated
-independently before configuring it.
+requirement for the integrated downloader; its hardware transport must be
+validated independently if configured.
 
 `python tests/ui/live_job_browser.py` tests the actual bundled Three.js renderer,
 side-by-side camera layout, discovery feedback, cleanup and editor isolation

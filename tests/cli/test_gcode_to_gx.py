@@ -1,6 +1,7 @@
 import base64
 import io
 import struct
+from unittest.mock import Mock
 
 import pytest
 from PIL import Image
@@ -60,8 +61,9 @@ def test_in_process_conversion_preserves_input_and_generates_ad4_gx(monkeypatch,
 
 
 def test_upload_file_detects_gx_magic_and_rejects_unknown(tmp_path):
-    gx = tmp_path / "weird.bin"
-    gx.write_bytes(GX_MAGIC + bytes(GCODE_OFFSET - len(GX_MAGIC)))
+    source = tmp_path / "part.gcode"
+    source.write_text("G1 X1\n")
+    gx = convert_gcode_to_gx(source, tmp_path / "weird.bin")
     with upload_file(gx) as (path, remote):
         assert path == gx and remote == "weird.gx"
     with pytest.raises(ValueError, match="cannot automatically convert"):
@@ -101,6 +103,26 @@ def test_convert_cli_local_output_and_upload_conversion(monkeypatch, tmp_path, c
     assert cli.main(["--host", "printer", "upload", str(named_gx), "--gx-tags", "model,time"]) == 0
     assert uploaded == ["01_02_0.12m_part.gx", "part_01_02.gx", "part_01_02.gx"]
     assert source.read_bytes() == original
+
+
+@pytest.mark.parametrize(("name", "flags"), [
+    ("part.gx", []),
+    ("part.bin", ["--gx-tags", "model"]),
+    ("part.gx", ["--remote-name", "custom.gx"]),
+    ("part.gx", ["--no-convert"]),
+])
+def test_upload_rejects_truncated_gx_regardless_of_naming(monkeypatch, tmp_path, capsys, name, flags):
+    monkeypatch.setenv("FFADV4MANAGER_CONFIG", str(tmp_path / "config.ini"))
+    client = Mock()
+    client.status.return_value = PrinterStatus(raw="", machine_status="READY")
+    monkeypatch.setattr(cli, "FlashForgeClient", lambda *_a, **_kw: client)
+    source = tmp_path / name
+    source.write_bytes(GX_MAGIC)
+
+    assert cli.main(["--host", "printer", "upload", str(source), "--start", *flags]) == 1
+    assert "truncated GX header" in capsys.readouterr().err
+    client.upload_and_confirm_listed.assert_not_called()
+    client.print_file.assert_not_called()
 
 
 @pytest.mark.parametrize(
