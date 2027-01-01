@@ -4,6 +4,8 @@
 
 La pestaña **All** reúne las categorías del nivel elegido. La búsqueda funciona en todas las categorías de ese nivel. Para encontrar un parámetro calculado, elige **Expert** y busca su nombre o su identificador.
 
+Consulta el [CSV con los 710 ajustes de Cura](MAPA_AJUSTES_CURA.csv) para filtrar por categoría, nivel mínimo o disponibilidad y revisar las fórmulas y dependencias de cada ajuste. Incluye las 693 filas del panel y los 17 identificadores internos del extrusor.
+
 ## Controles de Basic y Advanced
 
 La columna de Advanced incluye solo los controles adicionales. Se usan los nombres del panel. Los ajustes sin aplicación en el contexto actual se ocultan en estos dos niveles.
