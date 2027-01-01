@@ -7,7 +7,7 @@ import {cura_engine} from "./slicer.mjs";
 import {installSettingHelp,openSettingHelp,helpIcon} from "./ad4-setting-help.mjs";
 import {captureProfile,replaceProfile,selection,inheritedRule,settingOrigin,supportsFormula} from "../settings/ad4-profile.mjs";
 import {installEditor,requireValidSettings} from "./ad4-editor.mjs";
-import {KEY,LEGACY_KEY,GROUPS,LEVELS,TIERS,allowed,readLibrary,savePreset,configureCatalog,normalize,importLibrary} from "./ad4-presets.mjs";
+import {KEY,LEGACY_KEY,GROUPS,LEVELS,settingLevel,allowed,readLibrary,savePreset,configureCatalog,normalize,importLibrary} from "./ad4-presets.mjs";
 
 const $=id=>document.getElementById(id);
 const categories=["All",...Object.keys(GROUPS)];
@@ -51,7 +51,7 @@ function invalidate(){
 }
 function recalculate(){
  update_all(printer());
- refreshSettingSummary();
+ refreshSettings();
  editor.render();
  if(!editor.error)reSlice();
 }
@@ -116,13 +116,14 @@ function dialogHelp(id,trigger){
  if(expression)rules.push("Inherited formula: "+expression);
  if(setting.resolve)rules.push("Resolution: "+setting.resolve);
  if(typeof setting.enabled==="string")rules.push("Enabled when: "+setting.enabled);
- const follow=origin!=="Auto"&&supportsFormula(id)?()=>editor.followFormula(id):null;
+ const follow=printer().is_setting_enabled(id)&&origin!=="Auto"&&supportsFormula(id)?()=>editor.followFormula(id):null;
  openSettingHelp(id,setting,trigger,rules,follow);
 }
 function decorateRows(){
  for(const row of sections.querySelectorAll(".setting[data-setting_id]")){
   const id=row.dataset.setting_id,name=row.querySelector(".setting-name"),bar=row.querySelector(".setting-bar");
   if(!name||name.dataset.helpAttached)continue;
+  row.dataset.ad4Level=settingLevel(id);
   name.dataset.helpAttached="1";name.tabIndex=0;name.setAttribute("role","button");name.title="Explain "+name.textContent;
   name.addEventListener("click",event=>{event.preventDefault();event.stopPropagation();dialogHelp(id,name)});
   name.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();e.stopPropagation();dialogHelp(id,name)}});
@@ -185,45 +186,48 @@ function groupContains(section,group){
  const label=nativeCategoryLabel(section).toLowerCase();
  return (GROUPS[group]||[]).some(word=>id===word||id.includes(word)||label.includes(word.replaceAll("_"," ")));
 }
-function filterRows(){
+function filterRows(expandResults=false){
  const search=($("setting-search")?.value||"").trim().toLowerCase();
  const clear=$("ad4-search-clear");if(clear)clear.hidden=!search;
- let visibleCount=0;
+ const expert=tier==="Expert";
+ sections.dataset.ad4Tier=tier;
+ let visibleCount=0,hiddenMatch=false;
  for(const section of nativeSections()){
   const inGroup=Boolean(search)||groupContains(section,selected);
-  const rows=[...section.querySelectorAll(".setting[data-setting_id]")];
+  const rows=section.querySelectorAll(".setting[data-setting_id]");
+  const ancestors=new Set();
   let shown=0;
-  // Walk from leaves upwards so a nested matching Cura property never
-  // disappears when its containing property itself fails the text search.
+  // A nested match needs its container, never the parent's edit control.
   for(let index=rows.length-1;index>=0;index--){
    const row=rows[index],id=row.dataset.setting_id;
-   const name=row.querySelector(":scope > .setting-bar .setting-name")?.textContent?.toLowerCase()||"";
-   const matches=!search||name.includes(search)||id.includes(search);
-   const rank=TIERS[id]??2;
-   const allowedAtLevel=Boolean(search)||tier==="All"||tier==="Expert"||
-     (tier==="Basic"?rank===0:rank<=2);
-   const visibleChild=[...row.querySelectorAll(".setting[data-setting_id]")].some(child=>!child.hidden);
-   const show=Boolean(inGroup)&&((matches&&allowedAtLevel)||visibleChild);
-   row.hidden=!show;
-    // Replace Mosaic's separate native visibility flag with our active category filter.
-    row.dataset.should_show=String(show);
+   const level=settingLevel(id);
+   const allowedAtLevel=expert||level==="Basic"||(tier==="Advanced"&&level==="Advanced");
+   const matches=inGroup&&(!search||id.includes(search)||meta(id)?.label?.toLowerCase().includes(search));
+   const show=matches&&allowedAtLevel&&(expert||row.dataset.is_enabled==="true");
+   if(search&&matches&&!show)hiddenMatch=true;
+   const keep=show||ancestors.has(row);
+   if(keep)ancestors.add(row.parentElement);
+   if(row.hidden===keep)row.hidden=!keep;
+   row.classList.toggle("ad4-ancestor",keep&&!show);
+   if(row.dataset.should_show!==String(keep))row.dataset.should_show=String(keep);
    if(show)shown++;
   }
   section.hidden=!shown;
   section.dataset.should_show=String(shown>0);
-  // Native section enablement can be stale after Cura resolves settings.
-  // Recompute from the real enabled children rather than hiding entire
-  // Speed/Travel groups that contain enabled parameters.
-  section.dataset.is_enabled=String(rows.some(row=>row.dataset.is_enabled==="true"));
+  section.dataset.is_enabled=String(shown>0);
   section.classList.toggle("ad4-single-setting",shown===1);
   if(shown){
    visibleCount+=shown;
+   if(search&&expandResults){
+    section.dataset.closed="false";
+    section.querySelector(".section-title-container")?.setAttribute("aria-expanded","true");
+   }
    section.style.removeProperty("height");section.style.removeProperty("max-height");
   }
  }
  $("ad4-tuning-empty").hidden=visibleCount>0;
- $("ad4-tuning-empty").textContent=search?"No settings match your search":"No parameters available in this category";
- decorateRows();
+ $("ad4-tuning-empty").textContent=hiddenMatch?"Select Expert to see matching settings.":
+   search?"No settings match your search":"No parameters available in this category";
 }
 function refreshSettingSummary(){
  const parts=[];
@@ -245,7 +249,7 @@ function selectTab(nav,label){
 function installTabs(nav,labels,current,choose){
  for(const label of labels){
   const b=element("button",{type:"button","data-name":label},label);
-  b.addEventListener("click",()=>{choose(label);selectTab(nav,label);filterRows()});
+  b.addEventListener("click",()=>{choose(label);selectTab(nav,label);filterRows(true)});
   nav.append(b);
  }
  selectTab(nav,current);
@@ -281,7 +285,7 @@ export function install_ad4_features(){
  tools.append(element("button",{id:"ad4-update-preset",type:"button"},"Update selected"),
    element("button",{id:"ad4-delete-preset",type:"button",class:"ad4-danger-action"},"Delete selected"));
  custom.append(tools);panel.append(custom);
- // Full catalog reachable via All and the global setting search.
+ // All spans categories. Expert unlocks the complete catalog.
  root.append(panel,element("nav",{id:"ad4-categories","aria-label":"Cura setting categories"}),
   element("nav",{id:"ad4-complexity","aria-label":"Slicing complexity"}),
   element("p",{id:"ad4-tuning-empty"},"No parameters for this filter"),
@@ -309,10 +313,11 @@ export function install_ad4_features(){
  const legacy=$("profile-selector-div");
  if(legacy){legacy.hidden=true;legacy.setAttribute("aria-hidden","true")}
  $("profile-selector")?.setAttribute("aria-label","Process profile");
- const searchInput=$("setting-search");searchInput.setAttribute("aria-label","Search all Cura settings");
+ const searchInput=$("setting-search");searchInput.setAttribute("aria-label","Search Cura settings at this level");
+ searchInput.placeholder="Search within level";
  const clearSearch=element("button",{id:"ad4-search-clear",type:"button","aria-label":"Clear settings search"},"×");
  clearSearch.hidden=true;searchInput.after(clearSearch);
- clearSearch.addEventListener("click",()=>{searchInput.value="";filterRows();searchInput.focus()});
+ clearSearch.addEventListener("click",()=>{searchInput.value="";searchInput.dispatchEvent(new Event("input"));searchInput.focus()});
  const familyTabs=$("ad4-categories"),levelTabs=$("ad4-complexity");
  installTabs(familyTabs,categories,selected,name=>selected=name);
  installTabs(levelTabs,LEVELS,tier,name=>tier=name);
@@ -327,6 +332,7 @@ export function install_ad4_features(){
  document.addEventListener("ad4:enter-settings",event=>{
   selected=event.detail.screen==="filament"?"Material":"Quality";
   tier=DEFAULT_TIER;
+  if(searchInput.value){searchInput.value="";searchInput.dispatchEvent(new Event("input"))}
   selectTab(familyTabs,selected);selectTab(levelTabs,tier);
   closeAllGroups();refreshSettings();
  });
@@ -382,7 +388,7 @@ export function install_ad4_features(){
  auto.append(element("input",{id:"ad4-auto-slice",type:"checkbox",tabindex:"-1"}));
  auto.hidden=true;auto.setAttribute("aria-hidden","true");
  const actions=$("slice-button-container");actions?.parentNode?.insertBefore(auto,actions);
- $("setting-search").addEventListener("input",filterRows);
+ searchInput.addEventListener("input",()=>filterRows(true));
  function restoreControls(){
   editor.discard(new Set([...allowed("process"),...allowed("material")]));
   const selected=selection(active_containers);
@@ -393,13 +399,13 @@ export function install_ad4_features(){
    select.value=name;
   }
   syncCustomActions();
-  refreshSettings();
+  decorateRows();refreshSettings();
   editor.render();
  }
  document.addEventListener("ad4:profiles-restored",restoreControls);
  installProfileTransfer(custom,()=>{drawPresets();syncCustomActions()});
  $("stl-file")?.addEventListener("change",()=>setTimeout(reSlice,900));
- const observer=new MutationObserver(()=>{refreshSettings();editor.render()});
+ const observer=new MutationObserver(()=>{decorateRows();refreshSettings();editor.render()});
  observer.observe(sections,{childList:true});
  restoreControls();
 }

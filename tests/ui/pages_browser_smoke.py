@@ -451,8 +451,8 @@ with sync_playwright() as p:
                 # Ensure enough Cura settings exist for actual scrolling, then use a
                 # physical wheel gesture instead of assigning scrollTop directly.
                 page.locator("#ad4-presets-toggle").click()
-                # The flat All tab replaces the native-category dropdown but
-                # still exposes every Cura setting and keeps groups collapsed.
+                # The All category combined with Expert
+                # exposes every Cura setting and keeps groups collapsed.
                 if page.locator("#ad4-profile-summary").count():
                     failures.append(f"{width}: redundant profile overview still exists")
                 if page.locator("#ad4-native-category, #ad4-catalog-count").count():
@@ -460,7 +460,7 @@ with sync_playwright() as p:
                 if page.locator("#ad4-sheet-header:visible").count():
                     failures.append(f"{width}: duplicate Print heading still displayed")
                 page.locator('#ad4-categories button[data-name="All"]').click()
-                page.locator('#ad4-complexity button[data-name="All"]').click()
+                page.locator('#ad4-complexity button[data-name="Expert"]').click()
                 tab_look=page.locator('#ad4-v3-top [data-route="print"]').evaluate("""(el) => ({
                     border:getComputedStyle(el).borderWidth,
                     background:getComputedStyle(el).backgroundColor
@@ -561,7 +561,7 @@ with sync_playwright() as p:
                         if recovered < 20:
                             failures.append(f"{width}: Print sheet cannot scroll to its settings")
                 page.screenshot(path=f"/tmp/ad4-pages-print-scrolled-{width}.png",full_page=False)
-                # Search does not auto-expand groups, which is intentional.
+                # Search spans categories while keeping the selected level.
                 page.locator("#setting-search").fill("temperature")
                 for category in page.locator("#sections > .section:not([hidden])").all():
                     title=category.locator(".section-title-container").first

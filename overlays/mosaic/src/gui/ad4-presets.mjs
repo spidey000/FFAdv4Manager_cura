@@ -12,14 +12,38 @@ export const GROUPS={
   Support:["support","platform_adhesion","adhesion"],
   Material:["material"]
 };
-export const LEVELS=["All","Basic","Advanced","Expert"];
-export const TIERS={
-  layer_height:0,wall_line_count:0,infill_sparse_density:0,speed_print:0,support_enable:0,
-  material_print_temperature:0,material_bed_temperature:0,layer_height_0:1,
-  top_layers:1,bottom_layers:1,speed_wall:1,speed_infill:1,speed_travel:1,
-  support_angle:1,material_print_temperature_layer_0:1,material_bed_temperature_layer_0:1,
-  line_width:2,acceleration_print:2,acceleration_travel:2,support_infill_rate:0,support_line_distance:0,material_flow:2
-};
+// Levels govern presentation only. Profiles and slicing always use the full catalog.
+// Keep the two small sets explicit. New Cura fields and calculated outputs default
+// to Expert even when the user or a profile has pinned their current value.
+export const LEVELS = ["Basic", "Advanced", "Expert"];
+const basic = new Set([
+  "layer_height", "wall_thickness", "top_bottom_thickness", "infill_sparse_density",
+  "speed_print", "support_enable", "support_infill_rate", "adhesion_type",
+  "material_print_temperature", "material_bed_temperature",
+]);
+const advanced = new Set([
+  // Dimensions, seams and surface finishes
+  "layer_height_0", "xy_offset", "hole_xy_offset", "z_seam_type", "z_seam_position",
+  "z_seam_corner", "inset_direction", "optimize_wall_printing_order",
+  "top_bottom_pattern", "skin_monotonic", "ironing_enabled", "ironing_only_highest_layer",
+  // Infill
+  "infill_before_walls", "infill_multiplier", "gradual_infill_steps",
+  // Motion and travel
+  "speed_travel", "acceleration_enabled", "acceleration_print", "jerk_enabled", "jerk_print",
+  "retraction_enable", "retraction_amount", "retraction_speed", "retract_at_layer_change",
+  "retraction_hop_enabled", "retraction_hop", "travel_avoid_other_parts",
+  // Cooling and material
+  "cool_fan_enabled", "cool_fan_speed", "cool_min_layer_time", "material_flow",
+  // Support and contact surfaces
+  "support_structure", "support_type", "support_angle", "support_pattern",
+  "support_z_distance", "support_xy_distance", "support_brim_enable", "support_interface_enable",
+  "support_interface_density", "support_interface_pattern", "support_interface_height",
+  // Build plate adhesion
+  "skirt_line_count", "skirt_gap", "brim_width", "brim_gap", "raft_margin", "raft_airgap",
+]);
+export function settingLevel(id) {
+  return basic.has(id) ? "Basic" : advanced.has(id) ? "Advanced" : "Expert";
+}
 export const LIMITS={
   material_print_temperature:[180,220],material_print_temperature_layer_0:[180,220],
   material_bed_temperature:[0,65],material_bed_temperature_layer_0:[0,65],

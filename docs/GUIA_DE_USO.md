@@ -24,7 +24,14 @@ Durante la carga aparece un aviso discreto en el visor, sin bloquear la página 
 
 En el visor, **File** vuelve al editor de modelos, **Models** abre la lista de piezas de la cama y **Layers** abre las trayectorias del laminado. **Print** en la barra superior abre los ajustes: no inicia una impresión.
 
-**Print** y **Filament** abren en **Basic**. Cambia de nivel si necesitas más parámetros o usa la búsqueda para encontrar un ajuste en todo el catálogo. En los interruptores, el verde de acento indica activado y el rojo atenuado indica desactivado; la posición del mando también distingue ambos estados.
+**Print** y **Filament** abren en **Basic** con los controles habituales.
+**Advanced** añade los ajustes de proceso y material. **Expert** incluye los
+valores calculados y muestra como **Inactive** los que no se aplican.
+**All** y la búsqueda abarcan todas las categorías del nivel seleccionado.
+Consulta el [mapa de ajustes por nivel](MAPA_AJUSTES_CURA.md).
+
+En los interruptores, el verde indica activado y el rojo atenuado indica
+desactivado. La posición del mando también distingue ambos estados.
 
 ## 1. Encuentra la impresora (opcional para laminar)
 
@@ -48,8 +55,9 @@ Si el botón queda deshabilitado, revisa si falta un modelo, hay piezas fuera de
 ### Ajustes que dependen de otros valores
 
 En **Print → Support**, activa **Generate Support**. Con soporte normal, zigzag
-y ancho de línea de 0,4 mm, al cambiar **Support Density** del 15 % al 30 %
-verás que **Support Line Distance** pasa de 2,6667 a 1,3333 mm. La distancia
+y ancho de línea de 0,4 mm, cambia **Support Density** del 15 % al 30 %.
+En **Expert** puedes ver cómo **Support Line Distance** pasa de 2,6667 a
+1,3333 mm. El cálculo funciona en los tres niveles. La distancia
 de la primera capa hereda este cambio. Al 0 % la separación automática vale
 cero. La interfaz de contacto del soporte tiene su propia densidad. El patrón
 y el ancho de línea también intervienen en el cálculo.

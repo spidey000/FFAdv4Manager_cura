@@ -15,7 +15,7 @@
 
 #sidebar #ad4-categories,#sidebar #ad4-complexity{display:grid;gap:3px;min-width:0;padding:3px;background:#25303a;border:1px solid #44535e;border-radius:10px}
 #sidebar #ad4-categories{grid-template-columns:repeat(5,minmax(0,1fr))}
-#sidebar #ad4-complexity{grid-template-columns:repeat(4,minmax(0,1fr))}
+#sidebar #ad4-complexity{grid-template-columns:repeat(3,minmax(0,1fr))}
 #sidebar #ad4-categories button,#sidebar #ad4-complexity button{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:8px 1px;border:0;background:transparent;border-radius:8px;color:#c4d0d5;font-weight:650;font-size:10px;cursor:pointer}
 #sidebar #ad4-categories button[aria-pressed=true],#sidebar #ad4-complexity button[aria-pressed=true]{background:#a3e635;color:#19250d}
 #sidebar #ad4-tuning-empty,#sidebar #ad4-preset-note{margin:0;font-size:11px;color:#c5e2cb}
@@ -198,3 +198,11 @@ body[data-ad4-screen=filament] #sidebar .section[data-is_enabled="true"]:not([hi
 #ad4-profile-review input{appearance:auto;margin-right:8px;accent-color:#70d899}
 #ad4-profile-review button{padding:10px;border-radius:6px;background:#32503c;color:white;margin:4px;cursor:pointer}
 #sidebar .setting-value textarea[readonly]{width:100%;min-width:0;background:#172328;color:#d4e5e2;font:11px/1.45 monospace;resize:vertical}
+
+/* Preserve Cura's hierarchy while filtering the bar of each setting independently. */
+#sidebar #sections .setting.ad4-ancestor{display:contents!important}
+#sidebar #sections .ad4-ancestor>.setting-bar,
+#sidebar #sections .ad4-ancestor>.ad4-validation{display:none!important}
+#sidebar #sections[data-ad4-tier="Expert"] .setting[data-is_enabled="false"]:not([hidden]){display:flex}
+#sidebar .setting[data-is_enabled="false"]>.setting-bar .setting-value{opacity:.55}
+#sidebar .setting[data-is_enabled="false"]>.setting-bar .ad4-source::after{content:" · Inactive"}
