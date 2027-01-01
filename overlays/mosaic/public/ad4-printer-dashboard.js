@@ -231,7 +231,10 @@
     if(id==="ad4-cancel")b.classList.add("ad4-destructive");
    }
    const fans=$("ad4-fan-controls");
-   if(fans&&tools){tools.after(fans);}
+   if(fans)tools.after(fans);
+   for(const label of control.querySelectorAll(".ad4-printer-fan-name")){
+    label.insertAdjacentHTML("afterbegin",icon(label.closest("#ad4-light-controls")?"lightbulb":"fan"));
+   }
   }
  }
  const fileSection=section("files");

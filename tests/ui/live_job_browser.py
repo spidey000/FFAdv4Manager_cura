@@ -69,7 +69,6 @@ def run():
                 page = browser.new_page(viewport={'width': width, 'height': 1000})
                 errors = []
                 page.on('pageerror', lambda error: errors.append(str(error)))
-                page.on('dialog', lambda dialog: dialog.accept())
                 page.route('**/api/printer/**', printer)
                 page.route('**/api/slice/engine', lambda route: route.fulfill(status=503, content_type='application/json', body='{"available":false}'))
                 page.goto('http://127.0.0.1:' + str(server.server_port), wait_until='domcontentloaded')
@@ -83,9 +82,41 @@ def run():
                 assert page.locator("#ad4-live-camera-toggle").locator("xpath=ancestor::*[contains(@class,'ad4-live-visual-head')]").count()==1
                 assert page.locator("#ad4-live-toolpath-toggle").locator("xpath=ancestor::*[contains(@class,'ad4-live-visual-head')]").count()==1
                 assert page.locator('#ad4-live-consult, #ad4-live-stop').count()==0
-                fan_groups = page.locator('#ad4-fan-controls .ad4-printer-fan-group')
-                fan_boxes = [fan_groups.nth(index).bounding_box() for index in range(2)]
-                assert abs(fan_boxes[0]['y'] - fan_boxes[1]['y']) <= 1, f'Fan groups must share one row: {fan_boxes}'
+                controls = page.locator('[data-printer-feature="controls"]')
+                groups = controls.locator('.ad4-printer-fan-group')
+                expect(groups).to_have_count(3)
+                for index in range(3):
+                    pair = groups.nth(index).locator('button')
+                    expect(pair).to_have_text(['On', 'Off'])
+                    left, right = [pair.nth(i).bounding_box() for i in range(2)]
+                    assert left['height'] >= 44 and abs(left['x'] + left['width'] - right['x']) < 1
+                    if index:
+                        assert left['y'] >= previous['y'] + previous['height']
+                    previous = left
+                controls.screenshot(path=f'/tmp/ad4-controls-{width}.png')
+                if width == 390:
+                    for action in ('pause', 'cancel'):
+                        button = page.locator('#ad4-' + action)
+                        prompts = []
+                        def respond(dialog):
+                            prompts.append((dialog.type, dialog.message))
+                            if len(prompts) == 1:
+                                dialog.dismiss()
+                            else:
+                                dialog.accept()
+                        page.on('dialog', respond)
+                        before = requests.count('/actions')
+                        button.click()
+                        assert len(prompts) == 1 and prompts[0][0] == 'confirm'
+                        assert action in prompts[0][1].lower()
+                        assert requests.count('/actions') == before
+                        with page.expect_response('**/api/printer/actions', timeout=5000) as response:
+                            button.click()
+                        assert prompts == [prompts[0]] * 2
+                        assert response.value.request.post_data_json == {'action': action}
+                        assert requests.count('/actions') == before + 1
+                        page.remove_listener('dialog', respond)
+                page.on('dialog', lambda dialog: dialog.accept())
                 page.wait_for_function('document.querySelector("#ad4-live-canvas canvas") !== null && document.querySelector("#ad4-live-camera").naturalWidth > 0',timeout=15000)
                 for toggle_id in ('#ad4-live-toolpath-toggle', '#ad4-live-camera-toggle'):
                     toggle = page.locator(toggle_id)

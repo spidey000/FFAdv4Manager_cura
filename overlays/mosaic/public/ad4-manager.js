@@ -429,6 +429,7 @@ el("ad4-files-prev").addEventListener("click",()=>{page--;renderFiles()});
 el("ad4-files-next").addEventListener("click",()=>{page++;renderFiles()});
 for(const action of ["pause","resume","cancel","fan_on","fan_off","chamber_fan_on","chamber_fan_off","light_on","light_off"]){
  el("ad4-"+action).addEventListener("click",()=>{
+  if(action==="pause"&&!confirm("Pause the current print?"))return;
   if(action==="cancel"&&!confirm("Cancel the current physical print?"))return;
   task("Printer "+action,()=>post("/actions",{action}));
  });

@@ -1696,9 +1696,6 @@ body[data-ad4-screen=printer] #ad4-v3-printer-page{
  text-align:center!important
 }
 #ad4-v3-printer-page #ad4-manager .ad4-section-title button{width:auto!important}
-#ad4-v3-printer-page #ad4-manager .ad4-printer-fan-controls{
- display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px
-}
 #ad4-v3-printer-page #ad4-manager .ad4-printer-fan-controls button{width:100%}
 #ad4-v3-printer-page #ad4-manager .ad4-printer-subheading{
  color:var(--v3-muted);font-size:12px;font-weight:650;margin:12px 0 6px
@@ -2269,9 +2266,6 @@ body[data-ad4-screen=printer] #ad4-v3-printer-page{
 #ad4-v3-printer-page #ad4-manager [data-printer-feature=controls]>.ad4-tools button:disabled{
  opacity:.44!important;cursor:not-allowed!important
 }
-#ad4-v3-printer-page #ad4-manager .ad4-printer-fan-controls{
- margin-top:8px!important
-}
 #ad4-v3-printer-page #ad4-manager .ad4-section-title button,
 #ad4-v3-printer-page #ad4-manager button{
  transition:background-color .15s,border-color .15s,color .15s
@@ -2446,20 +2440,27 @@ body[data-ad4-screen=printer] #ad4-v3-printer-page{
 .ad4-restore-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .ad4-restore-actions button:first-child{background:#1d2b23;border-color:#536a5b}
 
-/* Fan controls stay grouped on one compact row; each fan owns its On/Off pair. */
+/* On and Off send separate commands. Neither indicates device state. */
 #ad4-v3-printer-page #ad4-manager .ad4-printer-fan-controls{
- display:flex!important;flex-wrap:nowrap!important;align-items:center;gap:6px!important;margin-top:8px!important
+ display:grid;grid-template-columns:1fr;gap:8px;margin-top:8px
 }
 #ad4-v3-printer-page #ad4-manager .ad4-printer-fan-group{
- display:flex!important;flex:1 1 0;align-items:center;gap:4px!important;min-width:0
+ display:grid;grid-template-columns:minmax(0,1fr) repeat(2,clamp(48px,24%,110px));align-items:center
 }
 #ad4-v3-printer-page #ad4-manager .ad4-printer-fan-name{
- flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
- font-size:10px!important;font-weight:700;color:#b9cdbf
+ display:flex;align-items:center;gap:8px;font-size:12px;font-weight:600;color:#d4e0db
 }
+.ad4-printer-fan-name .ad4-printer-icon{display:flex;color:#a1b9b0}
 #ad4-v3-printer-page #ad4-manager .ad4-printer-fan-group button{
- flex:1 1 0;min-width:0!important;width:auto;min-height:38px!important;padding:6px 4px!important;
- font-size:10px!important
+ min-width:0!important;min-height:44px!important;padding:6px!important;font-size:13px!important;
+ background:#24332f!important;color:#e1ede6!important;border:1px solid #3a5047!important;
+ border-radius:11px 0 0 11px!important
+}
+#ad4-v3-printer-page #ad4-manager .ad4-printer-fan-group button+button{
+ border-left:0!important;border-radius:0 11px 11px 0!important
+}
+#ad4-v3-printer-page #ad4-manager .ad4-printer-fan-group button:enabled:active{
+ background:#30523e!important;color:#32ef96!important
 }
 #ad4-v3-printer-page #ad4-manager .ad4-file-row .ad4-file-delete{
  flex:0 0 42px!important;min-width:42px!important;width:42px!important;height:42px;
@@ -2469,12 +2470,6 @@ body[data-ad4-screen=printer] #ad4-v3-printer-page{
 }
 #ad4-v3-printer-page #ad4-manager .ad4-file-row .ad4-file-delete:hover:not(:disabled){
  color:#fff!important;background:#7f2c2c!important;border-color:#d45555!important
-}
-@media(max-width:375px){
- #ad4-v3-printer-page #ad4-manager .ad4-printer-fan-controls{gap:4px!important}
- #ad4-v3-printer-page #ad4-manager .ad4-printer-fan-group{gap:3px!important}
- #ad4-v3-printer-page #ad4-manager .ad4-printer-fan-name{font-size:9px!important}
- #ad4-v3-printer-page #ad4-manager .ad4-printer-fan-group button{padding:4px 2px!important}
 }
 /* Print scheduler: amber clock badges, split send action, modal and notices. */
 :root{--ad4-schedule-amber:#f5a524}
