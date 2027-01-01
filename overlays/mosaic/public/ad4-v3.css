@@ -2495,7 +2495,10 @@ button.ad4-schedule-locked:disabled{background:#1d2523!important;border-color:#4
 button.ad4-schedule-locked:disabled .ad4-schedule-bubble{opacity:1!important}
 #ad4-v3-action-row .ad4-send-split{display:flex;position:relative;flex:0 0 auto;
  background:#202825;border-radius:11px;min-width:0}
-#ad4-v3-action-row .ad4-send-split>button{flex:1 1 auto;border-radius:11px}
+#ad4-v3-action-row .ad4-send-split>button{flex:1 1 auto}
+#ad4-v3-action-row #ad4-v3-send{border-radius:11px 0 0 11px!important}
+#ad4-v3-action-row #ad4-v3-send-options{border-radius:0 11px 11px 0!important}
+#ad4-v3-action-row #ad4-v3-print{border-radius:11px!important}
 #ad4-v3-action-row :is(#ad4-v3-export,#ad4-v3-send,#ad4-v3-print){
  flex:0 0 auto!important;white-space:nowrap;overflow-wrap:normal;
  min-width:44px;padding-inline:clamp(4px,1.6vw,14px)!important
