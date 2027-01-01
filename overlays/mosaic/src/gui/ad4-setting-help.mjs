@@ -169,13 +169,20 @@ export function installSettingHelp() {
   return viewer;
 }
 export function helpIcon(button) { icon(button,"circle-help"); }
-export function openSettingHelp(id,setting,trigger) {
+export function openSettingHelp(id,setting,trigger,rules=[],follow=null) {
   const state=installSettingHelp();
   if(state.dialog.open)state.dialog.close();
   state.currentId=id;state.currentPath=null;state.stack=[];state.request++;
   state.heading.textContent=setting?.label||id;
   state.defaultDescription=setting?.description||setting?.tooltip||"This parameter controls CuraEngine toolpath generation.";
   state.summary.textContent= id + (setting?.unit?" · "+setting.unit:"") + " — " + state.defaultDescription;
+  for(const rule of rules)state.summary.append(node("span","ad4-help-rule",rule));
+  if(follow){
+    const button=node("button","ad4-help-formula","Use Cura formula");
+    button.type="button";
+    button.addEventListener("click",()=>{state.dialog.close();follow()});
+    state.summary.append(button);
+  }
   state.body.replaceChildren(node("p","ad4-help-fallback",state.defaultDescription));
   state.back.hidden=true;
   state.scroll.scrollTop=0;
