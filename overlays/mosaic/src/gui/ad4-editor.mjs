@@ -92,6 +92,8 @@ export function installEditor(group, sections, refresh, invalidate) {
         manual && preset ? "Restore saved profile value" : "Restore inherited value";
       const message = row.querySelector(":scope > .ad4-validation");
       const enabled = row.dataset.is_enabled === "true";
+      // Expert can inspect inactive values and their help without editing them.
+      input.closest(".setting-value").inert = !enabled;
       let bounds = {};
       if (!fixed && enabled) {
         try {
@@ -99,7 +101,7 @@ export function installEditor(group, sections, refresh, invalidate) {
           const child = spacing.get(id);
           if (child && settingOrigin(group, child) !== "Auto") {
             const label = stack.resolve_setting_definition(child).label;
-            bounds.warning = label + " is fixed. Reset it with ↺ to follow density.";
+            bounds.warning = label + " is fixed. In Expert, reset it with ↺ to follow density.";
           }
         } catch { bounds = {error: "Could not evaluate Cura limits."}; }
       }

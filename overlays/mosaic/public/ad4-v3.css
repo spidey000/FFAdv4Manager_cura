@@ -621,7 +621,7 @@ body:is([data-ad4-screen=print],[data-ad4-screen=filament]) #sidebar>*{margin-bo
  box-shadow:none!important;border-radius:0!important;gap:0!important;padding:0!important
 }
 #sidebar #ad4-categories{grid-template-columns:repeat(6,minmax(0,1fr))!important}
-#sidebar #ad4-complexity{grid-template-columns:repeat(4,minmax(0,1fr))!important}
+#sidebar #ad4-complexity{grid-template-columns:repeat(3,minmax(0,1fr))!important}
 #sidebar #ad4-categories button,#sidebar #ad4-complexity button{
  min-width:0;min-height:42px;border:0!important;border-bottom:2px solid transparent!important;
  border-radius:0!important;box-shadow:none!important;background:transparent!important;

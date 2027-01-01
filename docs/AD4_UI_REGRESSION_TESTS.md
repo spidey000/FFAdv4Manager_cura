@@ -23,7 +23,7 @@ La UI viene de **MosaicSlicer fijado como submódulo** y de los overlays propios
 | R07 | Ajustes Print | Panel con scroll propio, sin botones fijos tapando parámetros ni desbordamiento a 320/390/1280 |
 | R08 | Catálogo Cura | All + Quality / Strength / Speed / Support / Material; contenido nativo completo, sin catálogo duplicado ni contador intrusivo |
 | R09 | Accordions | Grupos colapsados inicialmente; grupos vacíos ocultos, valores accesibles al abrir |
-| R10 | Filtros | All / Basic / Advanced / Expert y búsqueda global accesibles, filtros sin scroll horizontal |
+| R10 | Filtros | Basic / Advanced / Expert acumulativos, All y búsqueda respetan el nivel, filtros sin scroll horizontal |
 | R11 | Filament | Muestra opciones Material reales; no es una pestaña muerta |
 | R12 | Presets | Material y proceso recuperados; Guardar/Reset con estados acordes a los cambios reales |
 | R13 | Ayuda Cura | Icono Lucide de interrogación y nombre abren SettingsGuide empaquetado localmente |

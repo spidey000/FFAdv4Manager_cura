@@ -266,6 +266,10 @@ def verify_dependencies(browser, base, output, *, all_settings=False):
     assert page.evaluate("app.gui.slicer.exported_gcode === null")
     expect(page.locator("#ad4-slice-progress-hud")).to_be_hidden()
     density.press("Tab")
+    expect(distance).to_be_hidden()
+    page.get_by_role("button", name="Advanced", exact=True).click()
+    expect(distance).to_be_hidden()
+    page.get_by_role("button", name="Expert", exact=True).click()
     expect(distance).to_be_visible()
     page.screenshot(path=str(output / "support-density.png"))
     supported = snapshot(support_line_distance=40/30, support_initial_layer_line_distance=40/30,
