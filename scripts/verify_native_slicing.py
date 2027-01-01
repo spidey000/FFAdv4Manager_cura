@@ -327,7 +327,7 @@ def verify_gx_downloads(page, gcode, settings, output):
     page.locator('#ad4-job-files').screenshot(path=str(output / 'gx-tags.png'))
     page.get_by_role('navigation', name='Main sections').get_by_role('button', name='Preview', exact=True).click()
     page.locator('#ad4-v3-nav-slice').click()
-    primary = page.get_by_role('button', name='Download GX', exact=True)
+    primary = page.get_by_role('button', name='download', exact=True)
     with page.expect_download() as downloaded:
         primary.click()
     job = downloaded.value

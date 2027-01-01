@@ -209,6 +209,17 @@ def run():
                         expect(mobile.locator('#ad4-v3-send')).to_be_disabled()
                         expect(mobile.locator('#ad4-v3-print')).to_be_disabled()
                         expect(mobile.locator('#ad4-v3-send .ad4-schedule-bubble')).to_have_count(1)
+                        for action, label in [('export', 'download'), ('send', 'send'), ('print', 'send&print')]:
+                            expect(mobile.locator(f'#ad4-v3-{action}')).to_have_text(label)
+                        badge = mobile.locator('#ad4-v3-send [data-ad4-icon="calendar-clock"] svg')
+                        expect(badge).to_have_css('stroke', 'rgb(245, 165, 36)')
+                        layers = mobile.locator('#ad4-v3-nav-slice')
+                        layers.press('Shift+Tab')
+                        mobile.keyboard.press('Tab')
+                        expect(layers).to_be_focused()
+                        expect(layers).to_have_css('outline-style', 'none')
+                        expect(layers.get_by_text('Layers', exact=True)).to_have_css(
+                            'text-decoration-line', 'underline')
                         assert mobile.locator('#ad4-v3-action-row').evaluate(
                             '(el) => el.scrollWidth <= el.clientWidth + 1'), 'Scheduled send actions overflow on mobile'
                         bounds = mobile.evaluate("""() => [...document.querySelectorAll(

@@ -1,4 +1,4 @@
-/* Shared persistent print-schedule state and amber clock badges.
+/* Shared persistent print-schedule state and amber calendar badges.
  * Reads only the local authenticated bridge; never contacts the printer itself.
  */
 (() => {
@@ -121,7 +121,7 @@
    bubble = document.createElement("span");
    bubble.className = "ad4-schedule-bubble";
    bubble.setAttribute("aria-hidden", "true");
-   bubble.innerHTML = '<span data-ad4-icon="clock"></span>';
+   bubble.innerHTML = '<span data-ad4-icon="calendar-clock"></span>';
    button.append(bubble);
   }
   globalThis.AD4Icons?.hydrate?.(bubble);

@@ -11,7 +11,7 @@ const root = document.body;
  * The build system replaces REVISION_UI with the exact frontend checkout hash.
  * Neither a GitHub Pages preview nor a failed API request may invent a backend version.
  */
-const VERSION_UI = "0.6.3";
+const VERSION_UI = "0.6.4";
 const REVISION_UI = "__AD4_FRONTEND_REV__";
 const validRevision = value => /^[0-9a-f]{7,40}$/i.test(value || "");
 const versionStamp = document.createElement("div");
@@ -1923,7 +1923,7 @@ const exportSplit=make("div","ad4-export-split");
 exportSplit.setAttribute("role","group");
 exportSplit.setAttribute("aria-label","Download sliced file");
 let downloadingGx=false;
-const exportGx=actionButton("ad4-v3-export","Download GX",async()=>{
+const exportGx=actionButton("ad4-v3-export","download",async()=>{
  if(!sliceReady()||downloadingGx)return;
  setExportOptions(false);
  downloadingGx=true;exportGx.disabled=true;exportGx.setAttribute("aria-busy","true");
@@ -2211,7 +2211,7 @@ const storedPrint=actionButton("ad4-v3-stored-print","Print stored file",()=>{
  if(record)globalThis.AD4Printer?.printStored(record.file,record.selection,record.slicedNozzle);
 },true);
 storedPrint.title=STORED_PRINT_TITLE;
-const sendOnly=actionButton("ad4-v3-send","Send only",()=>{if(!staticPreview)globalThis.AD4Printer?.upload(false)});
+const sendOnly=actionButton("ad4-v3-send","send",()=>{if(!staticPreview)globalThis.AD4Printer?.upload(false)});
 sendOnly.setAttribute("aria-label","Send to printer without printing");
 const sendOptions=make("div","ad4-send-options");
 sendOptions.id="ad4-v3-send-menu";
@@ -2247,7 +2247,7 @@ document.addEventListener("pointerdown",event=>{
  if(!sendOptions.hidden&&!sendSplit.contains(event.target))setSendOptions(false);
 });
 globalThis.AD4Icons?.hydrate?.(sendToggle);
-const print=actionButton("ad4-v3-print","Send + print",()=>{if(!staticPreview)globalThis.AD4Printer?.upload(true)},true);
+const print=actionButton("ad4-v3-print","send&print",()=>{if(!staticPreview)globalThis.AD4Printer?.upload(true)},true);
 print.setAttribute("aria-label","Send to printer and start printing");
 const runSlice=actionButton("ad4-v3-run-slice","Slice model",()=>{if(!staticPreview)$("ad4-dock-slice")?.click();else notify("Slicing requires the private CuraEngine server")},true);
 function renderTools(){

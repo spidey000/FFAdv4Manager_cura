@@ -46,7 +46,7 @@ def test_removing_selected_model_clears_transform_and_native_gizmo():
 
 
 def test_nav_focus_no_longer_paints_rectangle():
-    assert "#ad4-v3-top > .ad4-v3-icon-button:focus-visible" in CSS
+    assert ":is(#ad4-v3-top,#ad4-v3-bottom) > .ad4-v3-icon-button:focus-visible" in CSS
     assert "outline:none!important" in CSS
     assert "text-decoration:underline" in CSS
 
