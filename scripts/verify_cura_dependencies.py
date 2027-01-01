@@ -112,8 +112,11 @@ def verify_layer_navigation(browser, base, output):
     })
     page.wait_for_function("Object.keys(app.gui.model_viewer.models).length === 1")
     page.evaluate("""() => {
-      window.readyCount=0;
-      document.addEventListener("ad4:new-slice-ready",()=>window.readyCount++);
+      window.readyStats=[];
+      document.addEventListener("ad4:new-slice-ready",()=>window.readyStats.push([
+        document.getElementById("ad4-v3-time").textContent,
+        document.getElementById("ad4-v3-material").textContent
+      ]));
     }""")
     start = page.locator("#ad4-v3-run-slice")
     hud = page.locator("#ad4-slice-progress-hud")
@@ -141,7 +144,7 @@ def verify_layer_navigation(browser, base, output):
     expect(body).to_have_attribute("data-ad4-screen", "preview")
     hud.get_by_role("button", name="Cancel").click()
     expect(hud).to_have_attribute("data-state", "cancelled")
-    assert cancelled and page.evaluate("window.readyCount") == 0
+    assert cancelled and page.evaluate("window.readyStats") == []
     expect(body).to_have_attribute("data-ad4-screen", "preview")
 
     # The next two jobs use the real API. Never click the Layers tab.
@@ -156,13 +159,15 @@ def verify_layer_navigation(browser, base, output):
         expect(body).to_have_attribute("data-ad4-screen", "sliced", timeout=60000)
         expect(page.locator("#ad4-v3-nav-slice")).to_have_attribute("aria-pressed", "true")
         page.wait_for_function("AD4GCodePreview.count > 1")
-        assert page.evaluate("window.readyCount") == count
+        stats = page.evaluate("window.readyStats")
+        assert len(stats) == count and all("—" not in label for label in stats[-1]), stats
         rendered = page.evaluate("AD4GCodePreview.count")
         gcode = page.evaluate("app.gui.slicer.exported_gcode")
         assert rendered == gcode.count(";LAYER:")
         assert math.isclose(support_pitch(gcode), 40/30, abs_tol=.002)
         layers.append(rendered)
     assert layers[0] > layers[1]
+    assert stats[0] != stats[1]
     expect(hud).to_be_hidden()
     expect(page.locator("#notifications")).not_to_contain_text("Job rejected")
     expect(page.locator("#ad4-viewer-error")).to_be_hidden()

@@ -474,7 +474,9 @@ function activate(name){
 document.addEventListener("ad4:new-slice-ready",()=>{
  if(staticPreview||!hasModel()||!globalThis.app?.gui?.slicer?.exported_gcode)return;
  closeSavedPreview();
- if(sliceReady())activate("sliced");
+ if(!sliceReady())return;
+ updatePrintStats();
+ activate("sliced");
 });
 for(const [symbol,label,route] of TOP){
  const b=navButton(symbol,label,()=>activate(route));b.dataset.route=route;top.append(b);
