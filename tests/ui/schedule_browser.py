@@ -211,8 +211,12 @@ def run():
                         expect(mobile.locator('#ad4-v3-send .ad4-schedule-bubble')).to_have_count(1)
                         for action, label in [('export', 'download'), ('send', 'send'), ('print', 'send&print')]:
                             expect(mobile.locator(f'#ad4-v3-{action}')).to_have_text(label)
-                        badge = mobile.locator('#ad4-v3-send [data-ad4-icon="clock"] svg')
-                        expect(badge).to_have_css('stroke', 'rgb(245, 165, 36)')
+                        for action, icon in [('send', 'upload'), ('print', 'send')]:
+                            button = mobile.locator(f'#ad4-v3-{action}')
+                            expect(button.locator(f':scope > [data-ad4-icon="{icon}"] svg')).to_be_visible()
+                            badge = button.locator('.ad4-schedule-bubble [data-ad4-icon="clock"] svg')
+                            expect(badge).to_be_visible()
+                            expect(badge).to_have_css('stroke', 'rgb(245, 165, 36)')
                         layers = mobile.locator('#ad4-v3-nav-slice')
                         layers.press('Shift+Tab')
                         mobile.keyboard.press('Tab')

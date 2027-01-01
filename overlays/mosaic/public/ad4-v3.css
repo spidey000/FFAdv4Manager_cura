@@ -2500,6 +2500,8 @@ button.ad4-schedule-locked:disabled .ad4-schedule-bubble{opacity:1!important}
  flex:0 0 auto!important;white-space:nowrap;overflow-wrap:normal;
  min-width:44px;padding-inline:clamp(4px,1.6vw,14px)!important
 }
+/* Leave room beside the upload icon for the scheduled clock. */
+#ad4-v3-action-row #ad4-v3-send.ad4-schedule-locked{min-width:54px}
 #ad4-v3-action-row:has(.ad4-send-split){justify-content:space-evenly}
 #ad4-v3-action-row:has(.ad4-send-split)>button{flex-grow:0}
 #ad4-v3-action-row #ad4-v3-send-options{position:relative;flex:0 0 clamp(28px,6vw,36px);padding:0}

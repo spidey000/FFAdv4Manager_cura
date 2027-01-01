@@ -31,7 +31,8 @@ export function install_ad4_icon_pack(){
   }
   for(const [id,name] of Object.entries(ACTIONS)){
    const button=document.getElementById(id);
-   if(!button||button.querySelector("[data-ad4-icon]"))continue;
+   // A nested schedule badge may already have its own clock.
+   if(!button||button.querySelector("[data-ad4-icon]:not(.ad4-schedule-bubble *)"))continue;
    const span=document.createElement("span");span.className="ad4-lucide ad4-action-icon";
    span.dataset.ad4Icon=name;span.innerHTML=svg(name);button.prepend(span);
   }
