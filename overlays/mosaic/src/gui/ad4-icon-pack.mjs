@@ -1,11 +1,11 @@
 /** AD4 Studio's one icon package. Locally bundled, tree-shaken Lucide v1.62.0 (ISC). */
 import { createElement, Box, Wrench, Disc3, Printer, Settings, Folder, Camera, Move,
- Layers, RotateCw, Maximize2, FolderPlus, Trash, Upload, Send, ChevronDown, Clock, CalendarClock,
+ Layers, RotateCw, Maximize2, FolderPlus, Trash, Upload, Send, ChevronDown, Clock,
  Save, Download, Info, Lock, LockOpen, SlidersHorizontal, RotateCcw, Ruler,
  FileUp, Scan, File, Check, X, RefreshCw, Plus, Minus, Play, Pause, LayoutGrid, CopyPlus, Square, Eye, ChevronRight, Hourglass, Thermometer, Fan } from "lucide";
 const ICONS={cube:Box,box:Box,wrench:Wrench,filament:Disc3,printer:Printer,gear:Settings,
  file:Folder,camera:Camera,orient:RotateCw,move:Move,rotate:RotateCw,scale:Maximize2,
- layers:Layers,plus:Plus,arrow:Send,back:RotateCcw,chevron:ChevronDown,clock:Clock,"calendar-clock":CalendarClock,
+ layers:Layers,plus:Plus,arrow:Send,back:RotateCcw,chevron:ChevronDown,clock:Clock,
  upload:Upload,send:Send,sliders:SlidersHorizontal,trash:Trash,"folder-plus":FolderPlus,
  download:Download,save:Save,info:Info,lock:Lock,unlock:LockOpen,ruler:Ruler,
  scan:Scan,"file-up":FileUp,check:Check,x:X,refresh:RefreshCw,minus:Minus,

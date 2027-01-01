@@ -2476,7 +2476,7 @@ body[data-ad4-screen=printer] #ad4-v3-printer-page{
  #ad4-v3-printer-page #ad4-manager .ad4-printer-fan-name{font-size:9px!important}
  #ad4-v3-printer-page #ad4-manager .ad4-printer-fan-group button{padding:4px 2px!important}
 }
-/* Print scheduler: amber calendar badges, split send action, modal and notices. */
+/* Print scheduler: amber clock badges, split send action, modal and notices. */
 :root{--ad4-schedule-amber:#f5a524}
 .ad4-schedule-host{position:relative!important;overflow:visible!important}
 .ad4-schedule-bubble{position:absolute;z-index:6;top:-4px;right:-4px;width:20px;height:20px;
