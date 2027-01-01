@@ -687,14 +687,6 @@ async function confirmPrint({
 }
 el("ad4-upload").addEventListener("click",()=>upload(false));
 el("ad4-send-print").addEventListener("click",()=>upload(true));
-function localDateValue(value){
- const pad=n=>String(n).padStart(2,"0");
- return value.getFullYear()+"-"+pad(value.getMonth()+1)+"-"+pad(value.getDate());
-}
-function localTimeValue(value){
- const pad=n=>String(n).padStart(2,"0");
- return pad(value.getHours())+":"+pad(value.getMinutes());
-}
 function openScheduleDialog(){
  if(globalThis.__AD4_STATIC_PREVIEW__===true)return say("Schedule requires the authenticated server",true);
  if(scheduleLocked())return say(scheduleBlockedMessage(),true);
@@ -714,8 +706,9 @@ function openScheduleDialog(){
  row("Print time · estimate",estimate||"Not reported");
  row("Time zone",Intl.DateTimeFormat().resolvedOptions().timeZone||"Local browser time");
  const fields=document.createElement("div");fields.className="ad4-schedule-fields";
- const dateLabel=document.createElement("label");dateLabel.textContent="Start date";
- const dateInput=document.createElement("input");dateInput.type="date";dateInput.id="ad4-schedule-date";dateInput.required=true;
+ const dateLabel=document.createElement("label");dateLabel.textContent="Start date (DD/MM/YYYY)";
+ const dateInput=document.createElement("input");dateInput.id="ad4-schedule-date";
+ dateInput.inputMode="numeric";dateInput.placeholder="DD/MM/YYYY";dateInput.maxLength=10;dateInput.required=true;
  dateLabel.append(dateInput);
  const timeLabel=document.createElement("label");timeLabel.textContent="Start time";
  const timeInput=document.createElement("input");timeInput.type="time";timeInput.id="ad4-schedule-time";timeInput.required=true;
@@ -723,8 +716,8 @@ function openScheduleDialog(){
  fields.append(dateLabel,timeLabel);
  const defaultDue=new Date(Date.now()+60*60*1000);
  defaultDue.setMinutes(Math.ceil(defaultDue.getMinutes()/5)*5,0,0);
+ const {localDateValue,localTimeValue,parseLocalDue}=globalThis.AD4Schedule;
  dateInput.value=localDateValue(defaultDue);timeInput.value=localTimeValue(defaultDue);
- dateInput.min=localDateValue(new Date());
  const warning=document.createElement("p");warning.className="ad4-schedule-warning";
  warning.textContent="While this scheduled print exists, sending another file or starting another print is blocked. Manage or cancel it in Printer → Overview.";
  const issue=document.createElement("p");issue.className="ad4-schedule-issue";issue.setAttribute("role","status");
@@ -739,8 +732,8 @@ function openScheduleDialog(){
  dlg.addEventListener("cancel",event=>{event.preventDefault();finish()});
  accept.addEventListener("click",async()=>{
   if(done||busy)return;
-  const due=new Date(dateInput.value+"T"+timeInput.value);
-  if(!dateInput.value||!timeInput.value||Number.isNaN(due.getTime())){issue.textContent="Choose a valid date and time.";return}
+  const due=parseLocalDue(dateInput.value,timeInput.value);
+  if(!due){issue.textContent="Enter a valid date (DD/MM/YYYY) and time.";return}
   if(due.getTime()<=Date.now()+1000){issue.textContent="The start date and time must be in the future.";return}
   if(globalThis.app?.gui?.slicer?.exported_gcode!==gcode||el("slice-export-container")?.dataset.active!=="true"){
    issue.textContent="The G-code changed. Re-slice before scheduling.";return;

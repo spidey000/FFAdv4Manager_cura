@@ -2556,7 +2556,7 @@ button.ad4-schedule-locked:disabled .ad4-schedule-bubble{opacity:1!important}
 #ad4-v3-printer-page .ad4-printer-scheduled-time{margin:0;color:#e7c886;font-size:12px;font-variant-numeric:tabular-nums}
 #ad4-v3-printer-page .ad4-printer-status[data-state=scheduled]{background:#312816;
  border-color:#8d6b27;color:var(--ad4-schedule-amber)}
-#ad4-v3-printer-page .ad4-schedule-manage{display:grid;grid-template-columns:minmax(0,1.3fr) auto auto;gap:8px;align-items:end}
+#ad4-v3-printer-page .ad4-schedule-manage{display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) auto auto;gap:8px;align-items:end}
 #ad4-v3-printer-page .ad4-schedule-manage button{min-height:44px;padding:8px 11px;border-radius:9px;
  border:1px solid #5d6a55;background:#26332a;color:#eef7ea;font-size:11px;font-weight:700}
 #ad4-v3-printer-page .ad4-schedule-manage button.ad4-destructive{border-color:#8a5148;background:#352320;color:#ffd0c6}

@@ -54,7 +54,8 @@
     '<strong id="ad4-schedule-job-name" title="Scheduled job">—</strong>'+
     '<p class="ad4-printer-scheduled-time" id="ad4-schedule-job-time"></p>'+
     '<div class="ad4-schedule-manage">'+
-     '<label>New date and time<input id="ad4-schedule-reschedule-at" type="datetime-local"></label>'+
+     '<label>New date (DD/MM/YYYY)<input id="ad4-schedule-reschedule-date" inputmode="numeric" placeholder="DD/MM/YYYY" maxlength="10" required></label>'+
+     '<label>New time<input id="ad4-schedule-reschedule-time" type="time" required></label>'+
      '<button type="button" id="ad4-schedule-reschedule">Reschedule</button>'+
      '<button type="button" id="ad4-schedule-cancel" class="ad4-destructive">Cancel schedule</button>'+
     '</div>'+
@@ -347,26 +348,22 @@
   if(days)return days+"d "+(hours%24)+"h";
   return hours?hours+"h "+(minutes%60)+"m":minutes+"m";
  }
- function formatScheduled(value){
-  const date=new Date(value);
-  return Number.isNaN(date.getTime())?"—":date.toLocaleString(undefined,
-   {weekday:"short",day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit"});
- }
+ let renderedDue=null;
  function renderScheduleCard(){
   const card=$("ad4-printer-scheduled");
   if(!card)return;
   const scheduled=globalThis.AD4Schedule?.scheduled;
   card.hidden=!scheduled;
-  if(!scheduled)return;
+  if(!scheduled){renderedDue=null;return}
+  const {formatDue,localDateValue,localTimeValue}=globalThis.AD4Schedule;
   $("ad4-schedule-job-name").textContent=scheduled.name;
-  $("ad4-schedule-job-time").textContent="Starts "+formatScheduled(scheduled.due_at)+" · in "+scheduleCountdown(scheduled.due_at);
-  const input=$("ad4-schedule-reschedule-at");
-  if(input&&document.activeElement!==input){
+  $("ad4-schedule-job-time").textContent="Starts "+formatDue(scheduled.due_at)+" · in "+scheduleCountdown(scheduled.due_at);
+  const dueKey=scheduled.id+"|"+scheduled.due_at;
+  if(renderedDue!==dueKey){
+   renderedDue=dueKey;
    const due=new Date(scheduled.due_at);
-   if(!Number.isNaN(due.getTime())){
-    const pad=n=>String(n).padStart(2,"0");
-    input.value=due.getFullYear()+"-"+pad(due.getMonth()+1)+"-"+pad(due.getDate())+"T"+pad(due.getHours())+":"+pad(due.getMinutes());
-   }
+   $("ad4-schedule-reschedule-date").value=localDateValue(due);
+   $("ad4-schedule-reschedule-time").value=localTimeValue(due);
   }
  }
  function renderStatus(state){
@@ -396,7 +393,7 @@
    // Stale and incomplete responses must not leave plausible-looking times onscreen.
    const elapsed=active&&!state.stale?printTime(state.elapsed_seconds,state.elapsed_seconds_estimate):{value:"—",estimated:false};
    const remaining=active&&!state.stale?printTime(state.remaining_seconds,state.remaining_seconds_estimate):{value:"—",estimated:false};
-   $("ad4-printer-elapsed").textContent=scheduled?formatScheduled(scheduled.due_at):elapsed.value;
+   $("ad4-printer-elapsed").textContent=scheduled?globalThis.AD4Schedule.formatDue(scheduled.due_at):elapsed.value;
    $("ad4-printer-remaining").textContent=scheduled?scheduleCountdown(scheduled.due_at):remaining.value;
    $("ad4-printer-elapsed-label").textContent=scheduled?"Scheduled for":"Elapsed"+(elapsed.estimated?" · estimated":"");
    $("ad4-printer-remaining-label").textContent=scheduled?"Starts in":"Remaining"+(remaining.estimated?" · estimated":"");
@@ -416,10 +413,11 @@
  });
  $("ad4-schedule-reschedule")?.addEventListener("click",async()=>{
   const scheduled=globalThis.AD4Schedule?.scheduled;
-  const input=$("ad4-schedule-reschedule-at"),status=$("ad4-schedule-manage-status");
-  if(!scheduled||!input?.value){status.textContent="Choose a new date and time";return}
-  const due=new Date(input.value);
-  if(Number.isNaN(due.getTime())||due.getTime()<=Date.now()+1000){status.textContent="Choose a future date and time";return}
+  if(!scheduled)return;
+  const status=$("ad4-schedule-manage-status");
+  const due=globalThis.AD4Schedule.parseLocalDue($("ad4-schedule-reschedule-date").value,$("ad4-schedule-reschedule-time").value);
+  if(!due){status.textContent="Enter a valid date (DD/MM/YYYY) and time.";return}
+  if(due.getTime()<=Date.now()+1000){status.textContent="Choose a future date and time";return}
   try{
    await globalThis.AD4Schedule.mutate("reschedule",{id:scheduled.id,due_at:due.toISOString()});
    status.textContent="Scheduled time updated";

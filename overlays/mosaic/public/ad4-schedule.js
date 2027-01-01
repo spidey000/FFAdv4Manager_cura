@@ -165,13 +165,32 @@
   else removeBubble(button);
  }
 
- function formatDue(value, includeDate = true, locale = undefined) {
+ const twoDigits = value => String(value).padStart(2, "0");
+
+ function localDateValue(date) {
+  return twoDigits(date.getDate()) + "/" + twoDigits(date.getMonth() + 1) + "/" +
+   String(date.getFullYear()).padStart(4, "0");
+ }
+
+ function localTimeValue(date) {
+  return twoDigits(date.getHours()) + ":" + twoDigits(date.getMinutes());
+ }
+
+ function parseLocalDue(dateValue, timeValue) {
+  const input = dateValue.trim();
+  const parts = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(input) ||
+   /^(\d{2})(\d{2})(\d{4})$/.exec(input);
+  if (!parts) return null;
+  const [, day, month, year] = parts;
+  const due = new Date(`${year}-${month}-${day}T${timeValue}`);
+  if (localDateValue(due) !== `${day}/${month}/${year}` || localTimeValue(due) !== timeValue)
+   return null;
+  return due;
+ }
+
+ function formatDue(value) {
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "Fecha no válida";
-  const options = includeDate ?
-   {weekday: "short", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit"} :
-   {hour: "2-digit", minute: "2-digit"};
-  return date.toLocaleString(locale, options);
+  return Number.isNaN(date.getTime()) ? "—" : localDateValue(date) + " " + localTimeValue(date);
  }
 
  const api = {
@@ -185,7 +204,10 @@
   mutate,
   lock,
   badge,
-  formatDue
+  formatDue,
+  localDateValue,
+  localTimeValue,
+  parseLocalDue
  };
  globalThis.AD4Schedule = api;
  if (staticPreview) {

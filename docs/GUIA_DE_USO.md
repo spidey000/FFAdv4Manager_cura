@@ -135,16 +135,18 @@ Antes de confirmar un inicio, comprueba la impresora destinataria, el estado, el
 ### Programar una impresión
 
 En **Layers**, abre la flecha de **Send only** y elige **Send and schedule**. El
-cuadro muestra el archivo y la zona horaria del navegador. Elige el día y la
-hora y confirma el envío. La impresora debe estar READY o IDLE: el GX se sube
+cuadro muestra el archivo y la zona horaria del navegador. Introduce la fecha
+como `DD/MM/AAAA` (también se acepta `DDMMAAAA`), elige la hora local y
+confirma el envío. La impresora debe estar READY o IDLE: el GX se sube
 en ese momento, sin iniciar la impresión ni activar un timelapse. AD4 Studio
 guarda la dirección y el puerto de esa impresora para el inicio posterior.
 
 Mientras haya una impresión programada, un reloj ámbar identifica **Printer**
 y las acciones de envío e inicio bloqueadas. AD4 Studio impide cambiar la
 conexión seleccionada o borrar el archivo reservado. En **Printer → Overview**,
-**Scheduled print** muestra el archivo, la hora y las opciones **Reschedule**
-y **Cancel schedule**. Reprogramar cambia la hora sin volver a subir el GX.
+**Scheduled print** muestra el archivo, la fecha y la hora y las opciones
+**Reschedule** y **Cancel schedule**. Puedes cambiar la fecha en el mismo
+formato y la hora sin volver a subir el GX.
 Cancelar libera la reserva y no borra el archivo de la impresora.
 
 A la hora prevista, se comprueba de nuevo que la impresora esté READY o IDLE y

@@ -3,6 +3,7 @@ from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import tempfile
 import threading
@@ -112,9 +113,19 @@ def run():
                         page.locator('#ad4-v3-send-schedule').click()
                         dialog = page.locator('dialog.ad4-schedule-dialog')
                         expect(dialog).to_be_visible()
-                        expect(dialog.locator('#ad4-schedule-date')).not_to_have_value('')
+                        date_field = dialog.get_by_label('Start date (DD/MM/YYYY)')
+                        expect(date_field).to_have_value(re.compile(r'^\d{2}/\d{2}/\d{4}$'))
+                        default_date = date_field.input_value()
                         expect(dialog.locator('#ad4-schedule-time')).not_to_have_value('')
-                        dialog.get_by_role('button', name='Send and schedule', exact=True).click()
+                        submit = dialog.get_by_role('button', name='Send and schedule', exact=True)
+                        date_field.fill('31/02/2099')
+                        submit.click()
+                        expect(dialog.get_by_role('status')).to_contain_text('Enter a valid date')
+                        date_field.fill('01/01/2000')
+                        submit.click()
+                        expect(dialog.get_by_role('status')).to_contain_text('must be in the future')
+                        date_field.fill(default_date.replace('/', ''))
+                        submit.click()
 
                         page.wait_for_function('globalThis.AD4Schedule.isLocked() === true')
                         expect(page.locator('#ad4-v3-send')).to_be_disabled()
@@ -129,18 +140,29 @@ def run():
                         expect(page.locator('#ad4-printer-job-status')).to_have_text('Scheduled')
                         expect(page.locator('#ad4-printer-scheduled')).to_be_visible()
                         expect(page.locator('#ad4-schedule-job-name')).to_have_text('00_01_test.gx')
+                        expect(page.locator('#ad4-schedule-job-time')).to_contain_text(f'Starts {default_date} ')
+                        new_date = page.get_by_label('New date (DD/MM/YYYY)')
+                        new_time = page.get_by_label('New time', exact=True)
+                        expect(new_date).to_have_value(default_date)
                         page.screenshot(path='/tmp/ad4-schedule-scheduled-1280.png')
-                        value = page.evaluate("""() => {
-                          const due = new Date(Date.now() + 2 * 86400000);
+                        future = page.evaluate("""() => {
+                          const due = new Date();
+                          due.setDate(due.getDate() + 2);
+                          due.setHours(16, 5, 0, 0);
                           const pad = n => String(n).padStart(2, '0');
-                          return due.getFullYear() + '-' + pad(due.getMonth() + 1) + '-' + pad(due.getDate()) +
-                            'T' + pad(due.getHours()) + ':' + pad(due.getMinutes());
+                          return {date: `${pad(due.getDate())}/${pad(due.getMonth() + 1)}/${due.getFullYear()}`,
+                                  iso: due.toISOString()};
                         }""")
-                        page.locator('#ad4-schedule-reschedule-at').fill(value)
+                        new_date.fill(future['date'])
+                        new_time.fill('16:05')
+                        page.evaluate('globalThis.AD4Schedule.refresh()')
+                        expect(new_date).to_have_value(future['date'])
                         page.locator('#ad4-schedule-reschedule').click()
                         page.wait_for_function(
-                            "globalThis.AD4Schedule.scheduled?.due_at && "
-                            "new Date(globalThis.AD4Schedule.scheduled.due_at).getTime() > Date.now() + 86400000")
+                            'iso => Date.parse(globalThis.AD4Schedule.scheduled?.due_at) === Date.parse(iso)',
+                            arg=future['iso'])
+                        expect(page.locator('#ad4-schedule-job-time')).to_contain_text(
+                            f"Starts {future['date']} 16:05")
 
                         page.locator('#ad4-v3-top button[data-route="app"]').click()
                         page.locator('#ad4-notifications > summary').click()
