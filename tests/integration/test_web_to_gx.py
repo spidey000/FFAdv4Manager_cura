@@ -18,7 +18,7 @@ def test_server_slice_output_converts_to_flashforge_gx(tmp_path, monkeypatch):
         "payload = __import__('json').loads(settings.read_text())\n"
         "assert any(key.endswith('/model.stl') for key in payload)\n"
         "pathlib.Path(sys.argv[sys.argv.index('-o')+1]).write_text("
-        "';TIME:3723\\n;Filament used: 1.234m\\nG28\\nM104 S205\\nG1 X1 Y1 E0.2\\n')\n"
+        "';TIME:3723\\n;Filament used: 1.234m\\nG28\\nM104 S205\\n;LAYER:0\\nG1 X1 Y1 E0.2\\n')\n"
     )
     executable.chmod(0o755)
     monkeypatch.setattr("server.mosaic_slicer.engine_binary", lambda: str(executable))

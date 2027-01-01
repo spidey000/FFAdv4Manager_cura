@@ -24,6 +24,7 @@ from ffadv4manager.core.gcode_to_gx import GCODE_OFFSET, HEADER_SIZE, convert_gc
 from server.gcode_safety import require_safe_artillery_heating
 from server.job_tracking import parse_toolpath
 from server.mosaic_slicer import engine_binary
+from scripts.verify_cura_dependencies import verify_dependencies, verify_layer_navigation
 
 
 def verify_saved_jobs_disclosure(page, output):
@@ -73,6 +74,7 @@ def verify_print_costs(page, payload, output, configure=False):
         expect(estimate).to_contain_text('320 W PSU rating, not measured')
         dialog.get_by_role('button', name='Close').click()
         top.get_by_role('button', name='App').click()
+        expect(page.locator('#ad4-gx-preview-source')).to_contain_text('current slice')
         section = page.locator('#ad4-print-costs')
         section.locator('summary').click()
         weight = section.get_by_role('spinbutton', name='Net spool weight (g)')
@@ -156,7 +158,7 @@ def verify_saved_model_recovery(page, payload, output):
     expect(prompt).to_be_hidden()
 
 
-def verify(output):
+def verify(output, *, all_settings=False):
     from playwright.sync_api import expect, sync_playwright
     executable = engine_binary()
     output.mkdir(parents=True, exist_ok=True)
@@ -241,10 +243,11 @@ def verify(output):
                 page.wait_for_function('typeof globalThis.app.gui.slicer.exported_gcode === "string"')
                 assert page.evaluate('globalThis.app.gui.slicer.exported_gcode') == gcode
                 page.wait_for_function('document.getElementById("slice-export-container")?.dataset.active === "true"')
-                page.locator('#ad4-gx-preview-source').get_by_text('current slice', exact=False).wait_for()
-                page.get_by_role('navigation', name='Main sections').get_by_role('button', name='Preview', exact=True).click()
-                page.locator('#ad4-v3-nav-slice').click()
+                # We navigated to App while slicing. The successful result must
+                # open Layers on its own, without a second navigation click.
                 page.wait_for_function('globalThis.AD4GCodePreview?.count > 1 && document.body.dataset.ad4Screen === "sliced"')
+                expect(page.locator('#ad4-v3-nav-slice')).to_have_attribute('aria-pressed', 'true')
+                expect(page.locator('#ad4-v3-export')).to_be_enabled()
                 browser_layers = page.evaluate('globalThis.AD4GCodePreview.count')
                 bounds = page.evaluate('globalThis.AD4GCodePreview.bounds')
                 for axis in (0, 2):
@@ -253,6 +256,8 @@ def verify(output):
                 verify_gx_downloads(page, gcode, settings, output)
                 verify_print_costs(page, payload, output, configure=True)
                 verify_saved_model_recovery(page, payload, output)
+                verify_layer_navigation(browser, base, output)
+                verify_dependencies(browser, base, output, all_settings=all_settings)
                 browser.close()
             source = output / 'native-cube.gcode'
             source.write_text(gcode)
@@ -277,7 +282,7 @@ def verify(output):
                       'gx_sha256': hashlib.sha256(gx_data).hexdigest(),
                       'gx_thumbnail_bounds': [left, top, right, bottom],
                       'layers': toolpath['layer_total'], 'deposited_segments': toolpath['segment_count'],
-                      'browser_preview_layers': browser_layers,
+                      'automatic_layers': True, 'browser_preview_layers': browser_layers,
                       'browser_preview_bounds': bounds,
                       'time_seconds': payload['time_seconds'], 'filament_mm': payload['filament_mm'],
                       'hardware_commands_sent': False}
@@ -317,7 +322,7 @@ def verify_gx_downloads(page, gcode, settings, output):
 
     page.get_by_role('button', name='App', exact=True).click()
     expect(page.locator('#ad4-gx-preview-source')).to_contain_text('current slice')
-    expected = 'demo-cube-20mm_PLA_0.20mm_50mms_2walls.gx'
+    expected = 'demo-cube-20mm_PLA_0.20mm_40mms_2walls.gx'
     expect(page.locator('#ad4-gx-preview')).to_have_text(expected)
     page.locator('#ad4-job-files').screenshot(path=str(output / 'gx-tags.png'))
     page.get_by_role('navigation', name='Main sections').get_by_role('button', name='Preview', exact=True).click()
@@ -398,4 +403,7 @@ def verify_gx_downloads(page, gcode, settings, output):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output-dir', type=Path, required=True)
-    verify(parser.parse_args().output_dir.resolve())
+    parser.add_argument('--all-settings', action='store_true',
+                        help='Also exercise every editable Cura setting with the native engine.')
+    args = parser.parse_args()
+    verify(args.output_dir.resolve(), all_settings=args.all_settings)

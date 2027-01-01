@@ -11,7 +11,7 @@ const root = document.body;
  * The build system replaces REVISION_UI with the exact frontend checkout hash.
  * Neither a GitHub Pages preview nor a failed API request may invent a backend version.
  */
-const VERSION_UI = "0.4.1";
+const VERSION_UI = "0.5.0";
 const REVISION_UI = "__AD4_FRONTEND_REV__";
 const validRevision = value => /^[0-9a-f]{7,40}$/i.test(value || "");
 const versionStamp = document.createElement("div");
@@ -94,6 +94,7 @@ function sliceElapsed(){
 }
 function setSliceHud(info){
  clearTimeout(hideSliceHud);
+ sliceHud.dataset.state=info.state;
  if(Number.isFinite(info.startedAt))lastSliceStartedAt=info.startedAt;
  const terminal=info.state==="cancelled"||info.state==="failed"||info.state==="cancel-unconfirmed";
  sliceHud.hidden=false;
@@ -113,6 +114,12 @@ function setSliceHud(info){
  if(info.state==="completed"||info.state==="cancelled")hideSliceHud=setTimeout(()=>{sliceHud.hidden=true},1600);
 }
 document.addEventListener("ad4:slice-progress",event=>setSliceHud(event.detail||{}));
+document.addEventListener("ad4:gcode-stale",()=>{
+ if(sliceHud.dataset.state==="completed"){
+  clearTimeout(hideSliceHud);
+  sliceHud.hidden=true;
+ }
+});
 document.addEventListener("ad4:preview-progress",event=>{
  if(event.detail?.busy)setSliceHud({state:"running",stage:"Preparing layer preview",startedAt:performance.now()});
  else if(!sliceHud.hidden&&sliceHud.querySelector("#ad4-slice-hud-stage").textContent==="Preparing layer preview"){
@@ -395,6 +402,12 @@ function refreshState(){
 function topActive(){
  for(const b of top.querySelectorAll("button"))b.setAttribute("aria-pressed",String(b.dataset.route===(current==="sliced"||current==="transform"||current==="slice-info"?"preview":current)));
 }
+function closeSavedPreview(){
+ if(!savedPreviewOpen)return;
+ globalThis.app?.gui?.saved_preview?.set_saved_preview(null);
+ savedPreviewOpen=false;
+ globalThis.AD4StoredPreview=null;
+}
 function activate(name){
  // Both screens share Three.js camera and OrbitControls. Preserve world pose.
  const renderApi=globalThis.app?.gui?.renderer;
@@ -408,11 +421,7 @@ function activate(name){
  }:null;
  closeStatusMenu();closeSheet();closeModelsMenu();
  current=name;
- if(name!=="sliced"&&savedPreviewOpen){
-  globalThis.app?.gui?.saved_preview?.set_saved_preview(null);
-  savedPreviewOpen=false;
-  globalThis.AD4StoredPreview=null;
- }
+ if(name!=="sliced")closeSavedPreview();
  root.dataset.ad4Screen=name;
  $("sidebar-container")?.setAttribute("aria-hidden",String(name!=="print"&&name!=="filament"));
  if(name==="print"||name==="filament")
@@ -460,6 +469,13 @@ function activate(name){
  });
  dispatchEvent(new Event("resize"));
 }
+// Progress can reach 100% before the job is downloadable. Only a successful
+// new slice publishes this event, after the export controls are active.
+document.addEventListener("ad4:new-slice-ready",()=>{
+ if(staticPreview||!hasModel()||!globalThis.app?.gui?.slicer?.exported_gcode)return;
+ closeSavedPreview();
+ if(sliceReady())activate("sliced");
+});
 for(const [symbol,label,route] of TOP){
  const b=navButton(symbol,label,()=>activate(route));b.dataset.route=route;top.append(b);
 }
@@ -1623,9 +1639,9 @@ obs("export").addEventListener("click",()=>{
  const url=URL.createObjectURL(new Blob([JSON.stringify(obsPage,null,2)],{type:"application/json"}));
  const link=make("a");link.href=url;link.download="ad4-server-events.json";link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 });
-const PRESET_KEY="ffadv4-mosaic-custom-presets-v1";
 $("ad4-v3-export-profiles").addEventListener("click",()=>{
- const json=localStorage.getItem(PRESET_KEY)||'{"process":[],"material":[]}';
+ if(!globalThis.AD4Profiles)return notify("Wait for the Cura editor to load");
+ const json=globalThis.AD4Profiles.export();
  const url=URL.createObjectURL(new Blob([json],{type:"application/json"}));
  const a=make("a");a.href=url;a.download="AD4_Studio_profiles.json";a.click();
  setTimeout(()=>URL.revokeObjectURL(url),1000);
@@ -1636,21 +1652,8 @@ $("ad4-v3-profile-file").addEventListener("change",async e=>{
  try{
   if(file.size>1048576)throw Error("The preset file is too large");
   const json=JSON.parse(await file.text());
-  const clean={process:[],material:[]};
-  for(const type of ["process","material"]){
-   if(!Array.isArray(json[type]))throw Error("Missing "+type+" preset list");
-   for(const item of json[type].slice(0,40)){
-    if(!item||typeof item.name!=="string"||!item.values||typeof item.values!=="object")continue;
-    const safe={};
-    for(const [key,value] of Object.entries(item.values)){
-     if(typeof value==="boolean"||(typeof value==="number"&&Number.isFinite(value)))safe[key]=value;
-    }
-    clean[type].push({name:item.name.slice(0,49),values:safe});
-   }
-  }
-  if(!confirm("Import browser-local presets? Existing custom presets will be replaced after refreshing the page."))return;
-  localStorage.setItem(PRESET_KEY,JSON.stringify(clean));
-  notify("Profiles imported. Reload the app to use them.");
+  if(!globalThis.AD4Profiles)throw Error("Wait for the Cura editor to load");
+  globalThis.AD4Profiles.import(json);
  }catch(error){notify("Profile import failed: "+error.message)}finally{e.target.value=""}
 });
 /* Reuse the live printer controller directly in the Printer workspace.

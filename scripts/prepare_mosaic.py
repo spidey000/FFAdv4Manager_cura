@@ -71,6 +71,8 @@ def build():
     from fetch_demo_benchy import download_demo
     download_demo(DEST/"public")
     shutil.copy2(OV/"src/gui/ad4-presets.mjs",DEST/"src/gui/ad4-presets.mjs")
+    shutil.copy2(OV/"src/settings/ad4-profile.mjs",DEST/"src/settings/ad4-profile.mjs")
+    shutil.copy2(OV/"src/gui/ad4-editor.mjs",DEST/"src/gui/ad4-editor.mjs")
     shutil.copy2(OV/"src/gui/ad4-settings.mjs",DEST/"src/gui/ad4-settings.mjs")
     shutil.copy2(OV/"src/gui/ad4-setting-help.mjs",DEST/"src/gui/ad4-setting-help.mjs")
     shutil.copy2(OV/"src/gui/ad4-live-renderer.mjs",DEST/"src/gui/ad4-live-renderer.mjs")
@@ -201,27 +203,60 @@ main().catch(error => {
   loaded_printers.length = 0;
   const printer = load_container("flashforge_adventurer4");
   set_active_printer(printer);
-  const global = printer.containers.global.active_profiles.user.values;
-  const filament = printer.containers.extruders[0].active_profiles.user.values;
-  Object.assign(global, {
-    machine_width:220, machine_depth:200, machine_height:250,
-    machine_center_is_zero:true, machine_extruder_count:1, machine_nozzle_size:0.4,
-    layer_height:0.2, speed_print:40, speed_travel:80,
-    acceleration_print:650, acceleration_travel:950,
-    material_print_temperature:205, material_print_temperature_layer_0:210,
-    material_bed_temperature:55, material_bed_temperature_layer_0:55,
-    adhesion_type:"skirt"
-  });
-  Object.assign(filament, {
-    material_diameter:1.75, material_print_temperature:205,
-    material_print_temperature_layer_0:210, material_bed_temperature:55,
-    material_bed_temperature_layer_0:55
-  });
+  initializeAD4(printer);
   printer.update_settings();
 }
 
 """
-    settings.write_text(source[:start]+replacement+source[stop:])
+    settings.write_text('import {initializeAD4} from "./ad4-profile.mjs";\n'+source[:start]+replacement+source[stop:])
+    # Keep upstream Cura expressions and aggregations. The AD4 override is
+    # typed data, never a Python expression supplied by the editor or a file.
+    patch("src/settings/containers.mjs", 'import * as utils from "../utils.mjs";',
+          'import * as utils from "../utils.mjs";\nimport {ad4Override, FORMULA, supportsFormula} from "./ad4-profile.mjs";')
+    patch("src/settings/containers.mjs", "    //we've run out of profiles to check on this container stack",
+          """    if (profile_num === 0 && this.parent.printer_id === "flashforge_adventurer4"
+        && this.parent.containers?.extruders[0]) {
+      const override = ad4Override(this.parent, setting_id);
+      if (override !== undefined) {
+        const definition = this.resolve_setting_definition(setting_id);
+        if (call_resolve && definition.resolve) return this.resolve_py_expression(definition.resolve, true, ctx);
+        if (override === FORMULA && supportsFormula(setting_id))
+          return this.resolve_value(definition.value, definition, call_resolve, ctx);
+        return override;
+      }
+    }
+
+    //we've run out of profiles to check on this container stack""")
+    patch("src/settings/containers.mjs", "    return this.parent.containers.global.resolve_setting(key);",
+          """    if (this.parent.printer_id === "flashforge_adventurer4")
+      return this.parent.containers.extruders[0].resolve_setting(key);
+    return this.parent.containers.global.resolve_setting(key);""")
+    # A global expression can read the extruder while the global cache is
+    # being populated. Clear both contexts first so neither sees a prior edit.
+    patch("src/settings/containers.mjs", "      extruder_stack.clear_cache();\n", "")
+    patch("src/settings/containers.mjs", "    global_stack.clear_cache();",
+          """    global_stack.clear_cache();
+    for (const stack of Object.values(this.containers.extruders)) stack.clear_cache();""")
+    patch("src/settings/containers.mjs", "    return settings;\n  }\n\n  update_settings()",
+          """    if (this.printer_id === "flashforge_adventurer4") {
+      for (const key of ["material_bed_temperature", "material_bed_temperature_layer_0", "material_diameter"])
+        settings["extruder.0"][key] = settings.global[key];
+    }
+    return settings;
+  }
+
+  update_settings()""")
+    # AD4 delegates all edits to a single controller on #sections. Remove the
+    # native per-field timer so it cannot overwrite a later preset or reset.
+    editor = DEST/"src/gui/settings.mjs"
+    code = editor.read_text()
+    code = code[:code.index("  let input_callback =")] + code[code.index("  if (setting.children)"):]
+    code = code[:code.index("function setting_changed(")] + code[code.index("export function update_values("):]
+    editor.write_text(code)
+    patch("src/gui/settings.mjs", "      setting_element.dataset.is_enabled = is_enabled;",
+          """      setting_element.dataset.is_enabled = is_enabled;
+      if (input_element.hasAttribute("data-ad4-draft")) continue;""")
+
     # Match the exact AD4 Studio UI accent for the unsliced STL model, while
     # keeping the G-code feature palette independent.
     model_file=DEST/"src/gui/viewer/model_viewer.mjs"
@@ -696,20 +731,22 @@ export function ad4_delete_model(uuid) {
     # Network failures/cancellations must restore the Slice button instead of
     # leaving MosaicSlicer's progress state stuck indefinitely.
     actions=DEST/"src/gui/actions.mjs"
-    action_code=actions.read_text()
+    action_code='import {requireValidSettings} from "./ad4-editor.mjs";\n'+actions.read_text()
     start='  let slice_info = await slicer.slice(export_stl(), (progress) => {'
     finish='  set_active_state(slice_export_div);\n});'
-    if start not in action_code or finish not in action_code:
+    if start not in action_code or finish not in action_code or '  set_active_state(slice_progress_div);' not in action_code:
         raise RuntimeError("Mosaic slice button implementation changed")
+    action_code=action_code.replace(
+        '  set_active_state(slice_progress_div);',
+        '  try {\n  requireValidSettings();\n  set_active_state(slice_progress_div);', 1)
     action_code=action_code.replace(start,
-        '''  try {
-  const modelSnapshot = Object.values(models).map(({mesh, data, name}) => ({
+        '''  const modelSnapshot = Object.values(models).map(({mesh, data, name}) => ({
     name, type: name.toLowerCase().endsWith(".3mf") ? "3mf" : "stl", data,
     position: mesh.position.toArray(),
     rotation: [mesh.rotation.x, mesh.rotation.y, mesh.rotation.z, mesh.rotation.order],
     scale: mesh.scale.toArray(),
   }));
-  const prefsSnapshot = active_containers.export_prefs();
+  const prefsSnapshot = structuredClone(active_containers.export_prefs());
   let slice_info = await slicer.slice(export_stl(), stl_file_name, (progress) => {''', 1)
     action_code=action_code.replace(
         '  });\n  gcode_time_estimate.innerText = slice_info.time_estimate;',
@@ -718,10 +755,10 @@ export function ad4_delete_model(uuid) {
         raise RuntimeError("Mosaic slice callback changed")
     action_code=action_code.replace(finish,
         '  set_active_state(slice_export_div);\n'
+        '  document.dispatchEvent(new Event("ad4:new-slice-ready"));\n'
         '  } catch (error) {\n'
         '    if (error?.name === "AbortError") return;\n'
         '    clear_slice_state();\n'
-        '    notify("Slicing failed", error?.message || String(error));\n'
         '    document.dispatchEvent(new CustomEvent("ad4:viewer-error",{\n'
         '      detail:{code:"SLICE_FAILED",message:error?.message || String(error)}\n'
         '    }));\n'

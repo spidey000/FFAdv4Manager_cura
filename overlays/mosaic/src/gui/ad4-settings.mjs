@@ -5,7 +5,9 @@ import {update_all} from "./actions.mjs";
 import {models} from "./viewer/model_viewer.mjs";
 import {cura_engine} from "./slicer.mjs";
 import {installSettingHelp,openSettingHelp,helpIcon} from "./ad4-setting-help.mjs";
-import {KEY,GROUPS,LEVELS,TIERS,allowed,readLibrary,savePreset,configureCatalog,validate} from "./ad4-presets.mjs";
+import {captureProfile,replaceProfile,selection,inheritedRule,settingOrigin,supportsFormula} from "../settings/ad4-profile.mjs";
+import {installEditor,requireValidSettings} from "./ad4-editor.mjs";
+import {KEY,LEGACY_KEY,GROUPS,LEVELS,TIERS,allowed,readLibrary,savePreset,configureCatalog,normalize,importLibrary} from "./ad4-presets.mjs";
 
 const $=id=>document.getElementById(id);
 const categories=["All",...Object.keys(GROUPS)];
@@ -15,7 +17,7 @@ const summarySettings=[
  ["Bed","material_bed_temperature"," °C"],["Supports","support_enable",""]
 ];
 const DEFAULT_TIER="Basic";
-let selected="Quality",tier=DEFAULT_TIER,library={},original={},autoTimer;
+let selected="Quality",tier=DEFAULT_TIER,library={},editor,autoTimer;
 const printer=()=>active_containers.containers.extruders[0];
 const meta=id=>printer().settings[id]||active_containers.containers.global.settings[id];
 const value=id=>{try{return printer().resolve_setting(id)}catch{return undefined}};
@@ -26,9 +28,10 @@ function element(tag,attrs={},text){
  if(text!==undefined)e.textContent=text;
  return e;
 }
-function persist(){
+function persist(next){
  const store=storage();if(!store)throw Error("Browser storage unavailable");
- store.setItem(KEY,JSON.stringify(library));
+ store.setItem(KEY,JSON.stringify(next));
+ library=next;
 }
 function notice(text){$("ad4-preset-note").textContent=text}
 function reSlice(){
@@ -39,31 +42,22 @@ function reSlice(){
   const button=$("slice-button");if(button&&!button.disabled)button.click();
  },1000);
 }
-function applyOverrides(values){
- for(const [key,next]of Object.entries(values)){
-  const descriptor=meta(key);if(!descriptor)continue;
-  const target=descriptor.settable_per_extruder?printer():active_containers.containers.global;
-  target.active_profiles.user.values[key]=next;
- }
- update_all(printer());
+function invalidate(){
+ clearTimeout(autoTimer);
+ notice("");
+ cura_engine.cancel();
  $("slice-export-container")?.setAttribute("data-active","false");
  document.dispatchEvent(new Event("ad4:gcode-stale"));
- 
+}
+function recalculate(){
+ update_all(printer());
  refreshSettingSummary();
- setTimeout(filterRows,350);
- reSlice();
+ editor.render();
+ if(!editor.error)reSlice();
 }
 function capture(type){
- // Save every explicitly overridden Cura setting from the native profile
- // rather than freezing hundreds of inherited/formula-based default values.
- const current={};
- for(const stack of [active_containers.containers.global,printer()]){
-  for(const [key,raw] of Object.entries(stack.active_profiles.user.values)){
-   if(!allowed(type).has(key))continue;
-   try{current[key]=validate(key,raw)}catch{/* omit unsafe/unsupported values */}
-  }
- }
- return current;
+ requireValidSettings();
+ return captureProfile(active_containers,allowed(type));
 }
 function drawPresets(){
  for(const type of ["process","material"]){
@@ -80,29 +74,50 @@ function drawPresets(){
  }
 }
 function choose(type,name){
- $("ad4-"+type+"-preset").value=name;
+ const select=$("ad4-"+type+"-preset"),previous=selection(active_containers)[type];
+ select.value=name;
  if(name==="builtin:0.40"){
   notice("0.40 mm layers need a verified larger nozzle and matching machine profile; this printer is configured for 0.4 mm.");
-  $("ad4-process-preset").value="";
-  return;
+  select.value=previous;
+  return false;
  }
  const item=library[type].find(p=>p.name===name);
- let values=item?item.values:Object.fromEntries(Object.entries(original).filter(([key])=>allowed(type).has(key)));
- if(type==="process"&&name==="builtin:0.30"){
-  values.layer_height=validate("layer_height",0.3);
-  values.layer_height_0=validate("layer_height_0",0.3);
+ if(name&&!item&&name!=="builtin:0.30"){
+  select.value=previous;
+  notice("This profile is only available in the restored job. Save it as a new profile first.");
+  return false;
  }
- if(type==="process"&&!Object.hasOwn(values,"infill_before_walls")){
-  values={...values,infill_before_walls:original.infill_before_walls};
+ const values=item?.values??(type==="process"&&name==="builtin:0.30"?{layer_height:0.3,layer_height_0:0.3}:{});
+ const keys=allowed(type);
+ editor.discard(keys);
+ editor.flush();
+ invalidate();
+ const before=structuredClone(active_containers.export_prefs());
+ try {
+  replaceProfile(active_containers,type,name,keys,values);
+  recalculate();
+ } catch {
+  active_containers.import_prefs(before);
+  select.value=previous;
+  recalculate();
+  notice("Cura could not calculate this profile. Previous values restored.");
+  return false;
  }
- applyOverrides(values);
  notice(name==="builtin:0.30"?"Applied 0.30 mm process (0.4 mm nozzle); re-slice before uploading.":
   item?"Applied "+name+"; re-slice before uploading.":"Restored default "+type+" values.");
+ return true;
 }
 function dialogHelp(id,trigger){
  const setting=meta(id);
  if(!setting)return;
- openSettingHelp(id,setting,trigger);
+ const origin=allowed("process").has(id)||allowed("material").has(id)?settingOrigin(active_containers,id):"Fixed";
+ const {expression}=inheritedRule(active_containers,id);
+ const rules=[origin+" · "+String(value(id))+" "+(setting.unit||"")];
+ if(expression)rules.push("Inherited formula: "+expression);
+ if(setting.resolve)rules.push("Resolution: "+setting.resolve);
+ if(typeof setting.enabled==="string")rules.push("Enabled when: "+setting.enabled);
+ const follow=origin!=="Auto"&&supportsFormula(id)?()=>editor.followFormula(id):null;
+ openSettingHelp(id,setting,trigger,rules,follow);
 }
 function decorateRows(){
  for(const row of sections.querySelectorAll(".setting[data-setting_id]")){
@@ -113,7 +128,10 @@ function decorateRows(){
   name.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();e.stopPropagation();dialogHelp(id,name)}});
   if(bar && !bar.querySelector(".ad4-setting-label-wrap")){
     const wrap=element("span",{class:"ad4-setting-label-wrap"});
-    name.before(wrap);wrap.append(name);
+    name.before(wrap);
+    const label=element("span",{class:"ad4-source-label"});
+    label.append(name,element("small",{class:"ad4-source",id:"ad4-source-"+id}));
+    wrap.append(label);
     const helpButton=element("button",{
       type:"button",class:"ad4-setting-help-trigger",
       "aria-label":"Read help for "+name.textContent.trim(),
@@ -128,17 +146,24 @@ function decorateRows(){
   }
   if(bar){
    const reset=element("button",{type:"button",class:"ad4-setting-reset","aria-label":"Reset "+name.textContent},"↺");
-   reset.addEventListener("click",()=>{
-    if(original[id]===undefined)return;
-    applyOverrides({[id]:original[id]});
-   });
+   reset.addEventListener("click",()=>editor.reset(id));
    bar.append(reset);
-    for(const input of row.querySelectorAll("input,select,textarea")){
+   if(id==="machine_start_gcode"||id==="machine_end_gcode"){
+    // Single-line inputs strip the firmware command separators.
+    const code=element("textarea",{name:id,rows:"4",readonly:""});
+    code.value=value(id);
+    bar.querySelector(".setting-value input").replaceWith(code);
+   }
+   const validation=element("small",{class:"ad4-validation",id:"ad4-check-"+id});
+   validation.hidden=true;bar.after(validation);
+    for(const input of bar.querySelectorAll("input,select,textarea")){
+      input.setAttribute("aria-describedby","ad4-source-"+id+" ad4-check-"+id);
       if(!input.getAttribute("aria-label")&&!input.getAttribute("aria-labelledby"))
         input.setAttribute("aria-label",(name.textContent||id).trim());
       if(input.matches('input[type="number"]')){
        input.classList.add("ad4-compact-number");
        input.inputMode="decimal";
+       if(meta(id).type==="float")input.step="any";
        input.setAttribute("size","5");
       }
       if(input.matches('input[type="checkbox"]')){
@@ -146,13 +171,6 @@ function decorateRows(){
       }
     }
   }
- }
- for(const row of sections.querySelectorAll(".setting[data-setting_id]")){
-  const id=row.dataset.setting_id,reset=row.querySelector(".ad4-setting-reset");
-  if(!reset)continue;
-  const changed=original[id]!==undefined&&JSON.stringify(value(id))!==JSON.stringify(original[id]);
-  reset.disabled=!changed;reset.classList.toggle("changed",changed);
-  reset.title=changed?"Restore default preset value":"Using default";
  }
 }
 // Native Mosaic already constructs the full Cura hierarchy; preserve it.
@@ -238,7 +256,7 @@ export function install_ad4_features(){
   ...active_containers.containers.global.settings,...printer().settings
  });
  library=readLibrary(storage());
- for(const key of new Set([...allowed("process"),...allowed("material")]))original[key]=value(key);
+
  const root=element("div",{id:"ad4-tuning-controls"});
  const toggle=element("button",{id:"ad4-presets-toggle",type:"button","aria-expanded":"false","aria-controls":"ad4-presets-panel"},"Profiles & filters");
  root.append(toggle,element("p",{id:"ad4-preset-summary"}));
@@ -267,6 +285,7 @@ export function install_ad4_features(){
  root.append(panel,element("nav",{id:"ad4-categories","aria-label":"Cura setting categories"}),
   element("nav",{id:"ad4-complexity","aria-label":"Slicing complexity"}),
   element("p",{id:"ad4-tuning-empty"},"No parameters for this filter"),
+  element("p",{id:"ad4-validation",role:"alert"}),
   element("p",{id:"ad4-preset-note",role:"status"}));
  const sidebar=$("sidebar");sidebar.insertBefore(root,$("profile-selector-div"));
  const sticky=element("footer",{id:"ad4-settings-footer"});
@@ -327,6 +346,7 @@ export function install_ad4_features(){
   toggle.setAttribute("aria-expanded",String(!panel.hidden));
  });
 
+ editor=installEditor(active_containers,sections,recalculate,invalidate);
  drawPresets();
  for(const type of ["process","material"])$("ad4-"+type+"-preset").addEventListener("change",e=>{
   choose(type,e.target.value);syncCustomActions();
@@ -340,8 +360,9 @@ export function install_ad4_features(){
  kind.addEventListener("change",syncCustomActions);syncCustomActions();
  function save(type,name,replace=false){
   try{
-   library=savePreset(library,type,name,capture(type),replace);persist();drawPresets();
-   $("ad4-"+type+"-preset").value=name;$("ad4-preset-name").value="";
+   persist(savePreset(library,type,name,capture(type),replace));drawPresets();
+   if(!choose(type,name))return;
+   $("ad4-preset-name").value="";
    syncCustomActions();notice("Saved "+name+" in this browser.");
   }catch(e){notice(e.message)}
  }
@@ -350,8 +371,10 @@ export function install_ad4_features(){
   if(!library[type].some(p=>p.name===name)){notice("Select a custom preset first");return}save(type,name,true)});
  $("ad4-delete-preset").addEventListener("click",()=>{const {type,name}=selectedPreset();
   if(!library[type].some(p=>p.name===name)||!confirm("Delete "+name+"?"))return;
-  library[type]=library[type].filter(p=>p.name!==name);
-  try{persist();drawPresets();$("ad4-"+type+"-preset").value="";syncCustomActions();notice("Deleted "+name)}
+  try{
+   persist({...library,[type]:library[type].filter(p=>p.name!==name)});
+   drawPresets();choose(type,"");syncCustomActions();notice("Deleted "+name)
+  }
   catch(e){notice(e.message)}
  });
  installSettingHelp();
@@ -360,13 +383,106 @@ export function install_ad4_features(){
  auto.hidden=true;auto.setAttribute("aria-hidden","true");
  const actions=$("slice-button-container");actions?.parentNode?.insertBefore(auto,actions);
  $("setting-search").addEventListener("input",filterRows);
- sections.addEventListener("change",()=>{
-  $("slice-export-container")?.setAttribute("data-active","false");
-  document.dispatchEvent(new Event("ad4:gcode-stale"));
-  
-  setTimeout(refreshSettings,360);reSlice()
- });
+ function restoreControls(){
+  editor.discard(new Set([...allowed("process"),...allowed("material")]));
+  const selected=selection(active_containers);
+  for(const type of ["process","material"]){
+   const select=$("ad4-"+type+"-preset"),name=selected[type];
+   if(name&&![...select.options].some(o=>o.value===name))
+    select.append(element("option",{value:name},name));
+   select.value=name;
+  }
+  syncCustomActions();
+  refreshSettings();
+  editor.render();
+ }
+ document.addEventListener("ad4:profiles-restored",restoreControls);
+ installProfileTransfer(custom,()=>{drawPresets();syncCustomActions()});
  $("stl-file")?.addEventListener("change",()=>setTimeout(reSlice,900));
- const observer=new MutationObserver(refreshSettings);observer.observe(sections,{childList:true});
- refreshSettings();
+ const observer=new MutationObserver(()=>{refreshSettings();editor.render()});
+ observer.observe(sections,{childList:true});
+ restoreControls();
+}
+
+// v1 could contain both manually edited values and a whole resolved snapshot.
+// Those are indistinguishable after saving. Keep the v1 source intact and
+// require a review before replacing any local profiles with migrated data.
+function installProfileTransfer(custom,redraw){
+ // Only compare with the initial state when reviewing a v1 snapshot. These
+ // values are never written back as a profile or used to resolve settings.
+ const defaults=new Map();
+ for(const type of ["process","material"])
+  for(const id of allowed(type))defaults.set(id,JSON.stringify(value(id)));
+ function replace(next){
+  persist(next);
+  for(const type of ["process","material"])choose(type,"");
+  redraw();
+  notice("Imported profiles. Select one to apply it.");
+ }
+ function review(raw){
+  if(!Array.isArray(raw?.process)||!Array.isArray(raw?.material))throw Error("Invalid profile lists");
+  const next=normalize(raw);
+  const dialog=element("dialog",{id:"ad4-profile-review","aria-label":"Review legacy profiles"});
+  dialog.append(element("h2",{},"Review legacy profiles"),
+   element("p",{},"Checked values stay fixed. Uncheck a value to inherit it from Cura. Large snapshots start with matching defaults unchecked. Your original v1 data is kept separately."));
+  const choices=[];
+  for(const type of ["process","material"]){
+   for(const item of next[type]){
+    const details=element("details",{}),keys=Object.keys(item.values);
+    const snapshot=keys.length>allowed(type).size/2;
+    details.append(element("summary",{},item.name+" · "+type+" ("+keys.length+")"+(snapshot?" · possible snapshot":"")));
+    for(const id of keys){
+     const label=element("label",{}),check=element("input",{type:"checkbox"});
+     const derived=Boolean(inheritedRule(active_containers,id).expression);
+     check.checked=!snapshot||JSON.stringify(item.values[id])!==defaults.get(id);
+     check.dataset.setting=id;
+     label.append(check,document.createTextNode(meta(id).label+" · "+JSON.stringify(item.values[id])+(derived?" (calculated)":"")));
+     details.append(label);
+     choices.push({check,item,id,derived});
+    }
+    dialog.append(details);
+   }
+  }
+  const oldKeys=["process","material"].flatMap(type=>raw[type]).reduce((total,item)=>total+Object.keys(item?.values||{}).length,0);
+  if(next.process.length+next.material.length!==raw.process.length+raw.material.length||oldKeys!==choices.length)
+   dialog.append(element("p",{},"Unsupported, invalid or hardware-specific entries have been excluded. Check the list before importing."));
+  const auto=element("button",{type:"button"},"Inherit calculated settings");
+  auto.onclick=()=>{for(const {check,derived} of choices)if(derived)check.checked=false};
+  const all=element("button",{type:"button"},"Keep all values");
+  all.onclick=()=>{for(const {check} of choices)check.checked=true};
+  const save=element("button",{type:"button"},"Replace local profiles");
+  const cancel=element("button",{type:"button"},"Cancel");
+  const problem=element("p",{role:"alert"});
+  save.onclick=()=>{
+   try{
+    const migrated=structuredClone(next);
+    for(const {check,item,id} of choices){
+     if(check.checked)continue;
+     const type=next.process.includes(item)?"process":"material";
+     delete migrated[type][next[type].indexOf(item)].values[id];
+    }
+    replace(importLibrary(migrated));
+    dialog.close();
+   }catch(error){problem.textContent=error.message}
+  };
+  cancel.onclick=()=>dialog.close();
+  dialog.append(problem,auto,all,save,cancel);
+  dialog.addEventListener("close",()=>dialog.remove(),{once:true});
+  document.body.append(dialog);dialog.showModal();
+ }
+ const legacy=storage()?.getItem(LEGACY_KEY);
+ if(legacy){
+  const button=element("button",{type:"button",id:"ad4-review-legacy"},"Review legacy profiles");
+  button.onclick=()=>{try{review(JSON.parse(legacy))}catch(error){notice(error.message)}};
+  custom.append(button);
+  if(!storage()?.getItem(KEY))notice("Previous profiles are available in Manage custom presets → Review legacy profiles.");
+ }
+ globalThis.AD4Profiles={
+  export:()=>JSON.stringify(library),
+  import(raw){
+   if(raw?.version==null||raw.version===1){review(raw);return}
+   const next=importLibrary(raw);
+   if(confirm("Replace local profiles and reset the current settings?"))replace(next);
+  }
+ };
 }

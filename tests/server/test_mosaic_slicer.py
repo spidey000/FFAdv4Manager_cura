@@ -76,3 +76,32 @@ def test_process_label_cannot_inject_commands_or_overrun_header(value):
         check_settings({"global": {}, "extruder.0": {}, "/tmp/input/model.stl": {},
                         "ad4": {"process_preset": value}})
 
+
+@pytest.mark.parametrize("group", ["global", "extruder.0"])
+def test_single_nozzle_temperatures_are_resolved_once_per_phase(group):
+    phases = {"material_bed_temperature": 58, "material_bed_temperature_layer_0": 60,
+              "material_print_temperature": 200, "material_print_temperature_layer_0": 215}
+    payload = {"global": {}, "extruder.0": {}, "/tmp/input/model.stl": {}}
+    payload[group] = dict(phases)
+    checked = check_settings(payload)
+    for target in ("global", "extruder.0"):
+        assert {k: checked[target][k] for k in phases} == phases
+        assert checked[target]["material_diameter"] == 1.75
+
+
+def test_conflicting_bed_values_do_not_silently_change_the_job():
+    with pytest.raises(SlicingError, match="Conflicting temperatures"):
+        check_settings({"global": {"material_bed_temperature": 58},
+                        "extruder.0": {"material_bed_temperature": 55}, "/tmp/input/model.stl": {}})
+
+
+@pytest.mark.parametrize("key,value", [
+    ("material_bed_temperature", False), ("material_bed_temperature_layer_0", 66),
+    ("support_line_distance", float("nan")), ("support_infill_rate", float("inf")),
+    ("support_infill_angles", [0, float("nan")]), ("infill_angles", [[None]]),
+    ("infill_angles", [[{"x": 1}]]), ("infill_angles", [[["0"]]]),
+    ("speed_print", 66), ("speed_travel", 101), ("acceleration_print", 1201),
+])
+def test_bad_material_or_calculated_numbers_are_rejected(key, value):
+    with pytest.raises(SlicingError):
+        check_settings({"global": {key: value}, "extruder.0": {}, "/tmp/input/model.stl": {}})

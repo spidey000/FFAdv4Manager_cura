@@ -519,7 +519,7 @@ with sync_playwright() as p:
                     page.locator("#ad4-preset-name").fill("Full Cura Catalog Test")
                     page.locator("#ad4-save-preset").click()
                     stored=page.evaluate("""() => {
-                      const data=JSON.parse(localStorage.getItem("ffadv4-mosaic-custom-presets-v1")||"{}");
+                      const data=JSON.parse(localStorage.getItem("ffadv4-mosaic-custom-presets-v2")||"{}");
                       return data.process?.find(p=>p.name==="Full Cura Catalog Test")?.values?.wall_line_width;
                     }""")
                     print("NATIVE WALL SETTING STORED IN PROFILE",stored,flush=True)

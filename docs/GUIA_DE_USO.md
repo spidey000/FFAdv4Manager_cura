@@ -41,9 +41,56 @@ Si no aparece, revisa que no esté en una red de invitados con aislamiento entre
 1. En **Preview → Open model**, carga un **STL** o **3MF**. El modelo describe la forma, no las instrucciones de impresión. Coloca cada pieza dentro de la plataforma. **Move**, **Rotate** y **Scale** abren los controles debajo de la columna izquierda del visor. En **Scale**, el interruptor **mm / %** cambia la unidad sin modificar el tamaño: **100 %** es el tamaño original. Usa **Models** para seleccionar una pieza si hay varias. Los avisos del visor aparecen en la esquina inferior izquierda.
 2. Revisa **Print** y **Filament**. Debajo de **Profiles & filters** verás los valores actuales de capa, paredes, relleno, velocidad, temperaturas y soportes, separados por ` ; `. El resumen sigue visible con el desplegable cerrado. La configuración de partida es para Adventurer 4 (220 × 200 × 250 mm y boquilla de 0,4 mm); **Artillery PLA Basic** es el material inicial. Comprueba el material y revisa también la adhesión.
 3. Vuelve a **Preview** y pulsa **Slice model** (antes **Generate toolpath**). También puedes hacerlo desde **Layers** si todavía no hay capas. Laminar significa dividir el modelo en capas y calcular la ruta de la boquilla. **CuraEngine** lo hace en Linux y devuelve **G-code**, es decir, las instrucciones del trabajo, con estimaciones de tiempo y filamento. Laminar no envía nada a la impresora.
-4. Abre **Layers**, recorre el rango de capas y revisa soportes, paredes y relleno. **Print info** muestra el tiempo, el filamento y los costes estimados. Si cambias la geometría o los ajustes de laminado, vuelve a laminar. Cambiar solo el precio no requiere volver a laminar.
+4. Cuando el nuevo laminado termina correctamente, se abre **Layers** de forma automática. Recorre el rango de capas y revisa soportes, paredes y relleno. **Print info** muestra el tiempo, el filamento y los costes estimados. Si cambias la geometría o los ajustes de laminado, vuelve a laminar. Cambiar solo el precio no requiere volver a laminar.
 
 Si el botón queda deshabilitado, revisa si falta un modelo, hay piezas fuera de la cama o se solapan. Puedes corregirlas sin perder el trabajo. Si el problema es el motor, comprueba su disponibilidad en `/api/slice/engine` en el mismo sitio donde abriste la app. Más detalles: [avisos del visor](VIEWER_ERROR_CODES.md).
+
+### Ajustes que dependen de otros valores
+
+En **Print → Support**, activa **Generate Support**. Con soporte normal, zigzag
+y ancho de línea de 0,4 mm, al cambiar **Support Density** del 15 % al 30 %
+verás que **Support Line Distance** pasa de 2,6667 a 1,3333 mm. La distancia
+de la primera capa hereda este cambio. Al 0 % la separación automática vale
+cero. La interfaz de contacto del soporte tiene su propia densidad. El patrón
+y el ancho de línea también intervienen en el cálculo.
+
+Debajo del nombre de cada ajuste se indica de dónde viene el valor.
+
+- **Auto** sigue una fórmula de Cura. Pulsa el nombre o la ayuda para ver la
+  fórmula y cuándo se aplica.
+- **Manual** conserva lo que escribiste aunque cambies un ajuste del que
+  depende. Pulsa **↺** para quitar esa edición.
+- **Profile** procede del perfil. Si el perfil guardado fija una distancia y
+  quieres recuperar su fórmula, pulsa **↺** en esa distancia. Si además habías
+  hecho una edición manual, la primera pulsación recupera el valor del perfil
+  y la segunda recupera la herencia. Esto solo cambia la sesión actual.
+- **Default** es el valor de partida de la definición. **Fixed** identifica
+  parámetros de la máquina como el diámetro de filamento de 1,75 mm.
+
+El perfil de partida fija la temperatura de boquilla en 210 °C para la
+primera capa y 205 °C para las siguientes. Si quieres que la primera siga
+la temperatura normal, abre la ayuda del ajuste de primera capa y elige
+**Use Cura formula**. Esta opción también está disponible para las
+temperaturas de cama, la velocidad de primera capa y la del ventilador.
+Puedes guardar la elección en un perfil y revertirla con **↺**.
+
+**Save profile** guarda los valores elegidos explícitamente. Al seleccionar
+otro perfil de proceso se sustituyen las ediciones de proceso y se conservan
+las de material y ventilación. Si quieres mantener tus cambios, guárdalos
+antes de cambiar de perfil. Con **Profiles & filters → Manage custom presets
+→ Update selected** puedes actualizar uno existente.
+
+Si tienes perfiles antiguos, abre **Review legacy profiles** en ese mismo
+menú. Revisa las casillas antes de importar. Deja marcados los valores que
+quieres fijar y desmarca los que deban recalcularse. El navegador conserva
+los originales de la versión anterior. La importación sustituye la biblioteca
+actual, que puedes exportar antes en **App → Export presets**.
+
+Un aviso de rango recomendado permite laminar. Una entrada incompleta o un
+límite obligatorio incumplido requiere corregir el campo o pulsar **↺**.
+Después de cambiar ajustes o perfiles, vuelve a laminar para actualizar las
+trayectorias. La web envía la escena como una única malla. Si marcas toda la
+escena como modificador y no quedan capas imprimibles, revisa esa opción.
 
 ### Configurar el coste de impresión
 

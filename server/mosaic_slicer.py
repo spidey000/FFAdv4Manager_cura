@@ -6,6 +6,7 @@ JSON flag. The standard CuraEngine build might not support this flag.
 from __future__ import annotations
 
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -151,6 +152,19 @@ def parse_frame(body: bytes) -> tuple[bytes, dict]:
     return stl, check_settings(settings)
 
 
+def _check_value(value: object, depth: int = 0) -> None:
+    if isinstance(value, list):
+        if depth >= 2 or len(value) > 500:
+            raise SlicingError("Invalid array setting")
+        for item in value:
+            _check_value(item, depth + 1)
+    elif isinstance(value, str):
+        if len(value) > 50000 or "\x00" in value:
+            raise SlicingError("Invalid string setting")
+    elif not isinstance(value, (int, float)) or isinstance(value, float) and not math.isfinite(value):
+        raise SlicingError("Invalid Cura setting value")
+
+
 def check_settings(settings: object) -> dict:
     if not isinstance(settings, dict) or set(settings) - {"ad4"} != SUPPORTED_GROUPS:
         raise SlicingError("Only the Adventurer 4, extruder 0 and one STL are supported")
@@ -169,23 +183,14 @@ def check_settings(settings: object) -> dict:
         for key, value in values.items():
             if not isinstance(key, str) or not SETTING_NAME.fullmatch(key):
                 raise SlicingError("Invalid Cura setting name")
-            if isinstance(value, (dict, type(None))):
-                raise SlicingError("Invalid Cura setting value")
-            if isinstance(value, (str, list)) and len(value) > 50000:
-                raise SlicingError("Cura setting too large")
-            # Validate nested list values, never hand arbitrary objects to native code.
-            if isinstance(value, list):
-                if len(value) > 500 or any(not isinstance(i, (int, float, bool, str, list)) for i in value):
-                    raise SlicingError("Invalid array setting")
-            if isinstance(value, str) and ("\x00" in value):
-                raise SlicingError("Invalid string setting")
+            _check_value(value)
             if key in LIMITS:
                 low, high = LIMITS[key]
                 try:
                     numerical = float(value)
-                except (TypeError, ValueError) as exc:
+                except (TypeError, ValueError, OverflowError) as exc:
                     raise SlicingError("Unsafe setting: " + key) from exc
-                if not low <= numerical <= high:
+                if isinstance(value, bool) or not low <= numerical <= high:
                     raise SlicingError("Unsafe setting: " + key)
             result[key] = value
         checked[group] = result
@@ -193,18 +198,19 @@ def check_settings(settings: object) -> dict:
     # The server is the sole authority for the printer and firmware commands.
     checked["global"].update(MACHINE)
     checked["extruder.0"]["machine_nozzle_size"] = MACHINE["machine_nozzle_size"]
-    # Artillery PLA Basic defaults are applied unless the user selects a
-    # value within the safety envelope, and never through another material.
-    for key, value in PLA.items():
-        checked["global"].setdefault(key, value)
-    checked["extruder.0"]["material_diameter"] = 1.75
+    # Single-nozzle AD4: one temperature for each phase. Older clients
+    # export global-only bed values. Never mask those with a PLA fallback.
+    global_values, extruder = checked["global"], checked["extruder.0"]
+    extruder["material_diameter"] = MACHINE["material_diameter"]
     for key in ("material_print_temperature", "material_print_temperature_layer_0",
                 "material_bed_temperature", "material_bed_temperature_layer_0"):
-        v = checked["extruder.0"].get(key, PLA[key])
+        value = extruder.get(key, global_values.get(key, PLA[key]))
         low, high = LIMITS[key]
-        if not isinstance(v, (int, float)) or not low <= v <= high:
+        if type(value) not in (int, float) or not low <= value <= high:
             raise SlicingError("Unsafe material value: " + key)
-        checked["extruder.0"][key] = v
+        if key in global_values and global_values[key] != value:
+            raise SlicingError("Conflicting temperatures for AD4: " + key)
+        global_values[key] = extruder[key] = value
     checked["/tmp/input/model.stl"] = {"extruder_nr": "0"}
     return checked
 
@@ -321,6 +327,9 @@ def slice_model(stl: bytes, settings: dict, *, timeout: int = 240, job_id: str =
                                     log_text, comments=_profile_comments(settings))
             if not re.search(r"(?m)^(?:G0|G1|M104|M109)\b", gcode):
                 raise SlicingError("CuraEngine did not return executable G-code")
+            # A modifier-only STL can still produce heating and homing commands.
+            if not re.search(r"(?m)^;LAYER:\d+\b", gcode):
+                raise SlicingError("CuraEngine produced no printable layers. Check the model and mesh modifiers.")
             match = re.search(r"(?m)^;TIME:(\d+)", gcode)
             seconds = int(match.group(1)) if match else None
             match = re.search(r"(?mi)^;filament used:\s*([\d.]+)\s*m\b", gcode)
