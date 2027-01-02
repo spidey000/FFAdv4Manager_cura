@@ -2,6 +2,10 @@
 const root="./api/printer";
 const el=id=>document.getElementById(id);
 const dialog=el("ad4-manager"), status=el("ad4-manager-status");
+if(globalThis.__AD4_UI_DEMO__===true){
+ const label=dialog.querySelector(".ad4-head small");
+ if(label)label.textContent="Simulated printer · no hardware or backend";
+}
 let files=[], page=0, poll=null, isLive=false, gallery=[], playing=null, busy=false;
 let lastSessionKey=null;
 let lastPrinterReceivedAt=0;
@@ -285,10 +289,11 @@ function renderGallery(){
   art.title="No recording thumbnail available";
   // Saved recording frames are real JPEGs served through the protected bridge.
   // Failed/missing frames keep the neutral placeholder, never a fabricated shot.
-  if(Number(item.frames)>0){
-   const frame=document.createElement("img");frame.loading="lazy";
-   frame.alt="First frame of recording "+date(item.created_at);
-   frame.src=root+"/timelapses/frame?id="+encode(item.id)+"&index=0";
+   if(Number(item.frames)>0){
+    const frame=document.createElement("img");frame.loading="lazy";
+    frame.alt="First frame of recording "+date(item.created_at);
+    frame.src=globalThis.__AD4_UI_DEMO__===true?globalThis.AD4DemoBackend.cameraImage:
+     root+"/timelapses/frame?id="+encode(item.id)+"&index=0";
    frame.addEventListener("error",()=>frame.remove());
    art.append(frame);
   }
@@ -444,9 +449,9 @@ el("ad4-snapshot").addEventListener("click",async event=>{
 el("ad4-live-toggle").addEventListener("click",()=>{
  if(isLive){closeVideo();return}
  const img=el("ad4-camera");if(img.dataset.blob){URL.revokeObjectURL(img.dataset.blob);delete img.dataset.blob}
- img.src=root+"/camera/live";img.hidden=false;isLive=true;
+ img.src=globalThis.__AD4_UI_DEMO__===true?globalThis.AD4DemoBackend.cameraImage:root+"/camera/live";img.hidden=false;isLive=true;
  el("ad4-live-toggle").textContent="Stop live video";el("ad4-live-toggle").setAttribute("aria-pressed","true");
- say("Live camera streaming via protected server");
+ say(globalThis.__AD4_UI_DEMO__===true?"Simulated camera preview":"Live camera streaming via protected server");
 });
 el("ad4-camera").addEventListener("error",()=>{if(isLive){closeVideo();say("Live camera unavailable",true)}});
 el("ad4-gallery-refresh").addEventListener("click",()=>loadGallery(true).catch(e=>say(e.message,true)));

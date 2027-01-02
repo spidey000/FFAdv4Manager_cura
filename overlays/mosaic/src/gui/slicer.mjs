@@ -7,17 +7,21 @@ import { requireValidSettings } from "./ad4-editor.mjs";
 import { saveLastSlice } from "./ad4-last-slice.mjs";
 
 export let exported_gcode = null;
+let revision = 0;
 
 // Only the matching persisted model and Cura profile may reactivate a slice.
 export function restore_completed_slice(gcode, traceId = null) {
   if (activeJob || typeof gcode !== "string" || !gcode) throw Error("No completed slice to restore");
+  revision++;
   exported_gcode = gcode;
   globalThis.AD4SliceTraceID = traceId;
 }
 
 export function load_demo_gcode(text) {
-  if (globalThis.__AD4_STATIC_PREVIEW__ !== true) throw Error('Demo toolpaths are Pages-only');
+  if (globalThis.__AD4_STATIC_PREVIEW__ !== true && globalThis.__AD4_UI_DEMO__ !== true)
+    throw Error('Demo toolpaths are available only in the static UI demo');
   if (typeof text !== 'string' || text.length > 70 * 1024 * 1024 || !/;\s*(?:LAYER\s*:\s*\d+|LAYER_CHANGE)\b/i.test(text)) throw Error('Invalid demo toolpath');
+  revision++;
   exported_gcode = text;
   globalThis.AD4DemoBenchyLoaded = true;
 }
@@ -26,6 +30,7 @@ let activeJob;
 let latestJob;
 
 export const cura_engine = {
+  get revision() { return revision; },
   get active() { return Boolean(activeJob && !activeJob.controller.signal.aborted); },
   cancel() { cancel_slice(); }
 };
@@ -62,6 +67,8 @@ async function confirmCancellation(job) {
 }
 
 export function cancel_slice() {
+  // Edits invalidate pending restorations even when no server job is running.
+  revision++;
   exported_gcode = null;
   globalThis.AD4SliceTraceID = null;
   const job = activeJob;
@@ -112,9 +119,7 @@ async function getJob(resource, id, signal, onRetry) {
 
 export async function slice(stl, modelName, onProgress, modelsSnapshot = null, prefsSnapshot = null) {
   requireValidSettings();
-  if (activeJob) cancel_slice();
-  exported_gcode = null;
-  globalThis.AD4SliceTraceID = null;
+  cancel_slice();
   const job = {controller: new AbortController(), id: null, startedAt: performance.now()};
   const {signal} = job.controller;
   activeJob = latestJob = job;
@@ -167,8 +172,10 @@ export async function slice(stl, modelName, onProgress, modelsSnapshot = null, p
     update("Downloading G-code");
     const payload = await getJob("result", job.id, signal, reconnect);
     signal.throwIfAborted();
-    if (payload.engine !== "server" || typeof payload.gcode !== "string" || !payload.gcode) {
-      throw Error("Server did not return valid G-code");
+    const expectedEngine = globalThis.__AD4_UI_DEMO__ === true ? "demo" : "server";
+    if (payload.engine !== expectedEngine || typeof payload.gcode !== "string" || !payload.gcode) {
+      throw Error(globalThis.__AD4_UI_DEMO__ === true ?
+        "Simulator did not return demo G-code" : "Server did not return valid G-code");
     }
     exported_gcode = payload.gcode;
     job.finishing = true;
@@ -179,7 +186,7 @@ export async function slice(stl, modelName, onProgress, modelsSnapshot = null, p
     const info = {id: job.id, name, createdAt: Date.now(), seconds, filamentMm: mm,
       centered: settings.global.machine_center_is_zero !== false,
       width: Number(settings.global.machine_width), depth: Number(settings.global.machine_depth)};
-    if (globalThis.__AD4_STATIC_PREVIEW__ !== true) {
+    if (globalThis.__AD4_STATIC_PREVIEW__ !== true && globalThis.__AD4_UI_DEMO__ !== true) {
       update("Saving browser copy");
       try {
         const context = modelsSnapshot?.length && prefsSnapshot ? {

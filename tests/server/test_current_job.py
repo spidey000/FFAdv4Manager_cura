@@ -311,7 +311,7 @@ def test_retained_gx_uses_declared_offset_and_preserves_nozzle_and_latin1(setup_
     monkeypatch.setattr(bridge, 'listed_files', lambda force=False, *, argv=None: ['/data/test.gx'])
     scope, values = jobs.connection(bridge)
     jobs.remember(bridge, scope, '/data/test.gx', bytes(payload), 'test.gx')
-    bridge.save_upload_metadata('test.gx', bridge.inspect_upload_metadata(gx),
+    bridge.save_upload_metadata('test.gx', bridge.inspect_upload_metadata(payload),
                                 scope=bridge.print_clock.endpoint(values))
     assert bridge.printer_file_details()[0]['nozzle_diameter'] == 0.4
     assert inspect_file(gx).metadata['process_preset'] == 'Café'

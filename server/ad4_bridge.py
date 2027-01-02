@@ -27,12 +27,14 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
 from ffadv4manager.core.discovery import DEFAULT_PORT
+from ffadv4manager.core.job_file import gx_gcode_offset
+from ffadv4manager.core.upload_naming import gx_remote_filename, parse_gx_tags
 from server import print_clock
 
 if __package__:
     from . import observability, printer_discovery, print_scheduler
     from .timelapse_service import TimelapseService
-    from .gcode_safety import require_safe_artillery_heating
+    from .gcode_safety import prepare_safe_gx
     from .cloudflare_access import load_access_config, verify_access_jwt, _jwks_client
     from .trace_logging import event as trace_event, begin_request, end_request, set_incoming_trace_id, trace_id, bind_trace_id
 else:
@@ -40,7 +42,7 @@ else:
     import printer_discovery
     import print_scheduler
     from timelapse_service import TimelapseService
-    from gcode_safety import require_safe_artillery_heating
+    from gcode_safety import prepare_safe_gx
     from cloudflare_access import load_access_config, verify_access_jwt, _jwks_client
     from trace_logging import event as trace_event, begin_request, end_request, set_incoming_trace_id, trace_id, bind_trace_id
 
@@ -389,73 +391,16 @@ def _metadata_for_scope(scope):
     return scoped if isinstance(scoped, dict) else {}
 
 
-def _print_seconds(value):
-    value = value.strip().lower()
-    if value.isdecimal():
-        return int(value)
-    parts = re.findall(r'(\d+)\s*([hms])\b', value)
-    if not parts:
-        return None
-    units = {'h': 3600, 'm': 60, 's': 1}
-    return sum(int(amount) * units[unit] for amount, unit in parts)
-
-
-def inspect_upload_metadata(file):
-    """Read recognized source-file metadata, never claim the printer reported it."""
-    with file.open('rb') as handle:
-        prefix = handle.read(1024 * 1024)
-    metadata = {'estimated_seconds': None, 'hotend': None, 'bed': None,
-                'remote_size_bytes': None, 'nozzle_diameter': None}
-    offset = 0
-    if prefix.startswith(b'xgcode 1.0\n\0') and len(prefix) >= 58:
-        metadata['remote_size_bytes'] = file.stat().st_size
-        seconds = struct.unpack_from('<i', prefix, 28)[0]
-        gx_values = struct.unpack_from('<8h', prefix, 42)
-        if 1 < seconds < 30 * 86400:
-            metadata['estimated_seconds'] = seconds
-        if 0 < gx_values[5] <= 350:
-            metadata['hotend'] = gx_values[5]
-        if 0 < gx_values[4] <= 150:
-            metadata['bed'] = gx_values[4]
-        from ffadv4manager.core.job_file import gx_gcode_offset
-        offset = gx_gcode_offset(prefix, metadata['remote_size_bytes'])
+def inspect_upload_metadata(gx):
+    """Read the actual GX sent, not a second interpretation of slicer comments."""
+    offset = gx_gcode_offset(gx, len(gx))
+    seconds = struct.unpack_from('<i', gx, 28)[0]
+    bed, hotend = struct.unpack_from('<2h', gx, 50)
     nozzle = re.search(rb'(?im)^;\s*nozzle_diameter\s*=\s*(\d{1,2}(?:\.\d{1,4})?)\s*$',
-                       prefix[offset:offset + 65536])
-    if nozzle:
-        metadata['nozzle_diameter'] = float(nozzle[1])
-    if offset or b'\0' in prefix:
-        return metadata
-    body = prefix.decode('utf-8', errors='replace')
-    for line in body.splitlines():
-        stripped = line.strip()
-        if stripped.startswith(';'):
-            comment = stripped[1:].strip()
-            for pattern in (r'estimated printing time \(normal mode\)\s*=\s*(.+)',
-                            r'(?:print time|estimated_print_time)\s*=\s*(.+)',
-                            r'TIME\s*:\s*(\d+)'):
-                match = re.fullmatch(pattern, comment, flags=re.I)
-                if match:
-                    seconds = _print_seconds(match.group(1))
-                    if seconds and 1 < seconds < 30 * 86400:
-                        metadata['estimated_seconds'] = seconds
-            for key, pattern in (('hotend', r'(?:nozzle_temperature|first_layer_temperature)\s*=\s*(\d+)'),
-                                 ('bed', r'(?:bed_temperature|first_layer_bed_temperature)\s*=\s*(\d+)')):
-                match = re.fullmatch(pattern, comment, flags=re.I)
-                if match and metadata[key] is None:
-                    value = int(match.group(1))
-                    if 0 < value <= (350 if key == 'hotend' else 150):
-                        metadata[key] = value
-        else:
-            match = re.match(r'^M(?:104|109|140|190)\b.*?\bS(\d+(?:\.\d+)?)', stripped, flags=re.I)
-            if match:
-                key = 'hotend' if stripped.upper().startswith(('M104', 'M109')) else 'bed'
-                if metadata[key] is None:
-                    value = round(float(match.group(1)))
-                    if 0 < value <= (350 if key == 'hotend' else 150):
-                        metadata[key] = value
-        if all(metadata.values()):
-            break
-    return metadata
+                       gx[offset:offset + 65536])
+    return {'estimated_seconds': seconds if 1 < seconds < 30 * 86400 else None,
+            'hotend': hotend, 'bed': bed, 'remote_size_bytes': len(gx),
+            'nozzle_diameter': float(nozzle[1]) if nozzle else None}
 
 
 def save_upload_metadata(filename, metadata, *, scope):
@@ -1001,19 +946,7 @@ class Handler(SimpleHTTPRequestHandler):
                     return self.json(400, {'error': str(exc)})
                 trace_event(DATA_DIR, 'printer.upload.received', filename=name, bytes=len(data),
                             sha256=hashlib.sha256(data).hexdigest())
-                # The server independently verifies the single supported Artillery PLA
-                # temperature envelope; POSTs cannot bypass the browser preflight.
-                try:
-                    require_safe_artillery_heating(data, name)
-                except ValueError as exc:
-                    return self.json(422, {'error': str(exc)})
                 gx_tags = query.get('gx_tags', [None])[0]
-                if gx_tags is not None:
-                    from ffadv4manager.core.upload_naming import parse_gx_tags
-                    try:
-                        parse_gx_tags(gx_tags)
-                    except ValueError as exc:
-                        return self.json(422, {'error': str(exc)})
                 start = query.get('start', ['false'])[0] == 'true'
                 auto_timelapse = start and query.get('timelapse', ['false'])[0] == 'true'
                 capture_mode = query.get('timelapse_mode', ['interval'])[0]
@@ -1041,12 +974,22 @@ class Handler(SimpleHTTPRequestHandler):
                 preview_error = None
                 metadata_scope = None
                 with tempfile.TemporaryDirectory() as directory:
-                    filename = Path(directory) / name
-                    filename.write_bytes(data)
-                    transaction_stage = 'upload_and_verify'
+                    source = Path(directory) / name
+                    try:
+                        tags = parse_gx_tags(gx_tags) if gx_tags is not None else None
+                        filename, gx = prepare_safe_gx(data, source)
+                    except ValueError as exc:
+                        return self.json(422, {'error': str(exc)})
+                    metadata = inspect_upload_metadata(gx)
+                    del gx
                     options = []
-                    if gx_tags is not None:
-                        options.extend(('--gx-tags', gx_tags))
+                    if tags is not None:
+                        if filename == source:
+                            options.extend(('--gx-tags', gx_tags))
+                        else:
+                            # The CLI preserves existing GX names when given tags.
+                            remote = gx_remote_filename(filename, name, tags=tags)
+                            options.append('--remote-name=' + remote)
                     if start:
                         options.append('--start')
                     with STATE_LOCK:
@@ -1065,11 +1008,10 @@ class Handler(SimpleHTTPRequestHandler):
                         host, port = values['host'], int(values.get('port', DEFAULT_PORT))
                         selection.update(host=host, port=port)
                         argv.extend(('--host', host, '--port', str(port)))
+                    transaction_stage = 'upload_and_verify'
                     output = command('upload', str(filename), *options, timeout=3600, _argv=argv)
                     if start:
                         acknowledged_at = datetime.now(timezone.utc)
-                    if metadata_scope is not None:
-                        metadata = inspect_upload_metadata(filename)
                 # The CLI chooses the printer filename using GX header metadata;
                 # report the actual destination returned by the CLI, not the
                 # temporary name used to pass the file to the converter.

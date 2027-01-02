@@ -82,7 +82,10 @@ la temperatura normal, abre la ayuda del ajuste de primera capa y elige
 temperaturas de cama, la velocidad de primera capa y la del ventilador.
 Puedes guardar la elección en un perfil y revertirla con **↺**.
 
-**Save profile** guarda los valores elegidos explícitamente. Al seleccionar
+**Save process** guarda los ajustes de proceso y **Save material** los de
+material, incluida la ventilación aunque aparezca en **Speed**. Desde ambas
+pantallas puedes restablecer cada grupo por separado con **Reset process**
+o **Reset material**. Solo se guardan las elecciones explícitas. Al seleccionar
 otro perfil de proceso se sustituyen las ediciones de proceso y se conservan
 las de material y ventilación. Si quieres mantener tus cambios, guárdalos
 antes de cambiar de perfil. Con **Profiles & filters → Manage custom presets
@@ -97,7 +100,15 @@ actual, que puedes exportar antes en **App → Export presets**.
 Un aviso de rango recomendado permite laminar. Una entrada incompleta o un
 límite obligatorio incumplido requiere corregir el campo o pulsar **↺**.
 Después de cambiar ajustes o perfiles, vuelve a laminar para actualizar las
-trayectorias. La web envía la escena como una única malla. Si marcas toda la
+trayectorias. La altura normal y la inicial deben ser inferiores a 0,40 mm.
+**Print Speed** avisa si hay velocidades específicas fijadas. Revisa también
+los valores calculados en **Expert**: el límite es 65 mm/s para impresión,
+100 mm/s para desplazamientos y 1200 mm/s² para aceleración. Por ejemplo,
+bajar la velocidad de impresión puede aumentar la de viaje inicial. Si se
+supera un límite, corrige el valor antes de laminar; no se recorta en silencio.
+
+La web envía la escena como una única malla, así que las piezas se imprimen
+juntas por capas, sin orden manual por objeto. Si marcas toda la
 escena como modificador y no quedan capas imprimibles, revisa esa opción.
 
 ### Configurar el coste de impresión

@@ -35,7 +35,8 @@
  }
  function camera(){
   if(canShowCamera()&&cameraToggle.checked){
-   const source=stillUrl||"./api/printer/camera/live";
+   const source=stillUrl||(globalThis.__AD4_UI_DEMO__===true?
+    globalThis.AD4DemoBackend.cameraImage:"./api/printer/camera/live");
    if(cameraImage.getAttribute("src")!==source)cameraImage.src=source;
    cameraImage.hidden=false;text("ad4-live-camera-state",stillUrl?"Snapshot":"");
   }else{

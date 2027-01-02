@@ -34,6 +34,7 @@ def patch(path, old, new):
     target.write_text(text.replace(old,new,1),encoding="utf-8")
 
 def build():
+    ui_demo = os.environ.get("AD4_UI_DEMO") == "1"
     if not (UP/"src/index.mjs").is_file():
         raise RuntimeError("Missing MosaicSlicer git submodule")
     if DEST.is_symlink(): raise RuntimeError("Refusing frontend symlink")
@@ -56,6 +57,9 @@ def build():
                  DEST/"public/three-slicer-viewer-LICENSE.txt")
     shutil.copy2(OV/"public/ad4-manager.js",DEST/"public/ad4-manager.js")
     shutil.copy2(OV/"public/ad4-stl-worker.js", DEST/"public/ad4-stl-worker.js")
+    if ui_demo:
+        shutil.copy2(OV/"public/ad4-ui-demo.js", DEST/"public/ad4-ui-demo.js")
+        shutil.copy2(OV/"public/ad4-ui-demo.css", DEST/"public/ad4-ui-demo.css")
     for name in ("ad4-requests.js", "ad4-schedule.js", "ad4-manager-tools.js", "ad4-manager-tools.css", "ad4-live-job.js", "ad4-live-job.css"):
         shutil.copy2(OV/"public"/name, DEST/"public"/name)
     shutil.copy2(OV/"public/ad4.css",DEST/"public/ad4.css")
@@ -71,6 +75,8 @@ def build():
     from fetch_demo_benchy import download_demo
     download_demo(DEST/"public")
     shutil.copy2(OV/"src/gui/ad4-presets.mjs",DEST/"src/gui/ad4-presets.mjs")
+    shutil.copy2(ROOT/"server/ad4_limits.json", DEST/"src/gui/ad4_limits.json")
+    patch("src/gui/ad4-presets.mjs", "../../../../server/ad4_limits.json", "./ad4_limits.json")
     shutil.copy2(OV/"src/settings/ad4-profile.mjs",DEST/"src/settings/ad4-profile.mjs")
     shutil.copy2(OV/"src/gui/ad4-editor.mjs",DEST/"src/gui/ad4-editor.mjs")
     shutil.copy2(OV/"src/gui/ad4-settings.mjs",DEST/"src/gui/ad4-settings.mjs")
@@ -492,16 +498,10 @@ globalThis.AD4GCodePreview = {
     # both the scene bookkeeping and stale imported filename at the source.
     patch("src/gui/viewer/model_viewer.mjs",
           "    scene.remove(models[focused].mesh);\n    delete interactions.scene_objects[focused];\n    focused = null;",
-          "    scene.remove(models[focused].mesh);\n    delete interactions.scene_objects[focused];\n"
-          "    delete models[focused];\n    focused = null;\n"
-          "    document.dispatchEvent(new CustomEvent('ad4:models-changed', {detail:{count:Object.keys(models).length}}));")
-    patch("src/gui/viewer/model_viewer.mjs",
-          "    scene.remove(models[focused].mesh);\n    delete interactions.scene_objects[focused];",
-          "    scene.remove(models[focused].mesh);\n"
-          "    models[focused].mesh.geometry.dispose();\n"
-          "    models[focused].mesh.material.dispose();\n"
-          "    renderer.invalidate();\n"
-          "    delete interactions.scene_objects[focused];")
+          """    remove_model(focused);
+    focused = null;
+    clear_slice_state();
+    notify_models_changed();""")
     patch("src/gui/file.mjs",
           "export let stl_file_name = null;",
           "export let stl_file_name = null;\n"
@@ -522,7 +522,13 @@ globalThis.AD4GCodePreview = {
           '        {detail:{code:"MODEL_LOAD_FAILED",message:"Could not load “"+reader.file_name+"”: "+error.message}})));\n')
     patch("src/gui/viewer/model_viewer.mjs",
           'export function load_model(raw_data, model_type) {',
-          'export async function load_model(raw_data, model_type, file_name = "") {')
+          '''export async function load_model(raw_data, model_type, file_name = "") {
+  const mesh = await parse_model(raw_data, model_type);
+  if (mesh) return register_model(mesh, raw_data, file_name);
+}
+
+// Restoring a job must not touch the live plate until verification finishes.
+export async function parse_model(raw_data, model_type) {''')
     patch("src/gui/viewer/model_viewer.mjs",
           'import * as THREE from "three";',
           'import * as THREE from "three";\n'
@@ -537,8 +543,10 @@ globalThis.AD4GCodePreview = {
           '    name: mesh.name\n  };')
     patch("src/gui/viewer/model_viewer.mjs",
           '  focus_stl(mesh.uuid);\n\n  let sceneobj',
-          "  focus_stl(mesh.uuid);\n"
-          "  document.dispatchEvent(new CustomEvent('ad4:models-changed', {detail:{count:Object.keys(models).length}}));\n\n"
+          "  if (notify) {\n"
+          "    focus_stl(mesh.uuid);\n"
+          "    notify_models_changed();\n"
+          "  }\n\n"
           "  let sceneobj")
     # Hidden models remain part of the exported slicing geometry even if
     # a future STLExporter starts honoring the source mesh's visible flag.
@@ -549,19 +557,25 @@ globalThis.AD4GCodePreview = {
     # Validation only prevents Slice and STL export, never further editing.
     patch("src/gui/viewer/model_viewer.mjs",
           "  scene.add(mesh);\n\n  mesh.name =",
+          "  return mesh;\n}\n\n"
+          "function register_model(mesh, raw_data, file_name, notify = true) {\n"
           "  ad4Plate.acceptNewModel(mesh, file_name);\n"
           "  scene.add(mesh);\n\n  mesh.name =")
     patch("src/gui/viewer/model_viewer.mjs",
           "export function export_stl() {\n",
           "export function export_stl() {\n"
-          "  if (!ad4Plate.isValid()) throw new Error('Cannot slice overlapping or out-of-bounds models');\n")
-    # Clones share large STL buffer geometry; deleting one must not dispose
-    # geometry still referenced by the others.
-    patch("src/gui/viewer/model_viewer.mjs",
-          "    models[focused].mesh.geometry.dispose();",
-          "    if (!Object.values(models).some(m => m.mesh !== models[focused].mesh &&\n"
-          "        m.mesh.geometry === models[focused].mesh.geometry))\n"
-          "      models[focused].mesh.geometry.dispose();")
+          """  if (!ad4Plate.isValid()) throw new Error('Cannot slice overlapping or out-of-bounds models');
+  return serialize_stl(models);
+}
+
+export function export_saved_stl(records) {
+  const result = ad4Plate.check(records.map(record => record.mesh));
+  if (!result.valid) throw new Error(result.reason);
+  return serialize_stl(records);
+}
+
+function serialize_stl(models) {
+""")
     # Mosaic's native Move inputs assign HTML input.value (a STRING) to
     # Three.Vector3 coordinates. Coerce to numbers, especially important when
     # an intentionally out-of-bounds STL is edited back into the bed.
@@ -699,6 +713,22 @@ export const ad4_plate_status = () => ad4Plate.status();
 export const ad4_begin_transform = () => ad4Plate.beginTransform();
 export const ad4_commit_transform = () => ad4Plate.commitTransform();
 
+function notify_models_changed() {
+  document.dispatchEvent(new CustomEvent('ad4:models-changed', {detail:{count:Object.keys(models).length}}));
+}
+
+function remove_model(focused) {
+  scene.remove(models[focused].mesh);
+  // Clones share their source geometry.
+  if (!Object.values(models).some(m => m.mesh !== models[focused].mesh &&
+      m.mesh.geometry === models[focused].mesh.geometry))
+    models[focused].mesh.geometry.dispose();
+  models[focused].mesh.material.dispose();
+  renderer.invalidate();
+  delete interactions.scene_objects[focused];
+  delete models[focused];
+}
+
 // Public model-list operations, bound to Mosaic's own selected mesh.
 export function ad4_select_model(uuid) {
   if (!Object.prototype.hasOwnProperty.call(models, uuid)) return false;
@@ -725,8 +755,25 @@ export function ad4_delete_model(uuid) {
     model_controls.enabled = false;
   }
   delete_model(); // existing source-patched deletion also prunes the registry.
-  clear_slice_state();
   return true;
+}
+
+// Keep original meshes and their GPU resources until the entire job is active.
+export function replace_models(records, activate) {
+  const previous = Object.keys(models);
+  const selection = focused;
+  try {
+    for (const {mesh, data, name} of records) register_model(mesh, data, name, false);
+    focus_stl(records.at(-1).mesh.uuid);
+    activate();
+  } catch (error) {
+    unfocus_stl();
+    for (const {mesh} of records) if (models[mesh.uuid]) remove_model(mesh.uuid);
+    if (selection) focus_stl(selection);
+    throw error;
+  }
+  for (const uuid of previous) remove_model(uuid);
+  notify_models_changed();
 }
 """)
     # Network failures/cancellations must restore the Slice button instead of
@@ -906,10 +953,22 @@ export function ad4_delete_model(uuid) {
 <script type="module" src="ad4-schedule.js"></script><script type="module" src="ad4-manager.js"></script><script type="module" src="ad4-manager-tools.js"></script><script type="module" src="ad4-live-job.js"></script>\n<script type="module" src="ad4-studio.js"></script>\n<script src="ad4-slide-ruler.js"></script><script type="module" src="ad4-v3.js"></script>\n<script type="module" src="ad4-printer-dashboard.js"></script>
 """
     source = source.replace("</body>",dialog+"</body>")
+    if ui_demo:
+        marker = '<script src="ad4-requests.js"></script>'
+        if source.count(marker) != 1:
+            raise RuntimeError("Cannot install browser-only UI simulator")
+        source = source.replace(
+            marker,
+            '<link rel="stylesheet" href="ad4-ui-demo.css"><script src="ad4-ui-demo.js"></script>' + marker,
+            1,
+        )
     html.write_text(cache_bust_relative_assets(source, revision))
     built=html.read_text()
+    if ui_demo and ("ad4-ui-demo.js" not in built or "ad4-ui-demo.css" not in built):
+        raise RuntimeError("Browser-only UI simulator was not injected")
     for required in ("ad4-settings.css", "ad4-studio.css", "ad4-studio.js", "ad4-v3.js", "ad4-v3.css", "ad4-slide-ruler.js", "ad4-manager.js", "ad4-printer-dashboard.js", "ad4-schedule.js"):
         if required not in built:
             raise RuntimeError("Required AD4 overlay missing: "+required)
-    print("AD4 Studio generated with native preset controls; slicing remains server-only")
+    print("AD4 Studio UI demo generated; printer and slicing APIs are browser-simulated" if ui_demo
+          else "AD4 Studio generated with native preset controls; slicing remains server-only")
 if __name__=="__main__":build()

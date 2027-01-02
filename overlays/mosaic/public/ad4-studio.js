@@ -6,6 +6,7 @@
   "use strict";
   const byId = id => document.getElementById(id);
   const staticPreview = window.__AD4_STATIC_PREVIEW__ === true;
+  const uiDemo = window.__AD4_UI_DEMO__ === true;
   document.body.dataset.ad4Static = String(staticPreview);
   const sidebar = byId("sidebar");
   const sidebarContainer = byId("sidebar-container");
@@ -162,7 +163,7 @@
     }
   }
   const demoButton = button("ad4-dock-demo", "◈ 3DBenchy", "ad4-dock-light", loadDemoModel);
-  demoButton.hidden = !staticPreview;
+  demoButton.hidden = !staticPreview && !uiDemo;
   const previewButton = button("ad4-dock-preview", "◫ Preview", "ad4-dock-light",
     () => byId("preview-tab-button")?.click());
   const sliceButton = button("ad4-dock-slice", "Slice model", "ad4-dock-primary",
@@ -183,11 +184,12 @@
   const detailNode = byId("ad4-dock-detail");
   let engineAvailable = false;
   let engineNotice = staticPreview ? "Public preview · slicing and printer controls require local server" :
-    "Checking server slicer…";
+    uiDemo ? "Simulated slicer · no CuraEngine or backend" : "Checking server slicer…";
   let lastHasModel = false;
 
-  const demo = node("div", "ad4-demo-band", "", "DEMO · No server slicing");
-  if (staticPreview) viewer.append(demo);
+  const demo = node("div", "ad4-demo-band", "", uiDemo ?
+    "UI DEMO · Simulated printer and slicing" : "DEMO · No server slicing");
+  if (staticPreview || uiDemo) viewer.append(demo);
 
   // On Pages the actual bundled editor is usable for model viewing, not slicing.
   // Only the Linux origin can perform the native CuraEngine and AD4 operations.
@@ -221,9 +223,10 @@
     try {
       const response = await fetch("./api/slice/engine", {cache:"no-store"});
       const state = await response.json();
-      engineAvailable = response.ok && state.available === true && state.location === "server";
-      engineNotice = engineAvailable ? "CuraEngine ready · server" :
-        (state.error || "Server engine unavailable");
+      engineAvailable = response.ok && state.available === true &&
+        (state.location === "server" || (uiDemo && state.location === "demo"));
+      engineNotice = uiDemo ? "Simulated slicing · no CuraEngine" :
+        engineAvailable ? "CuraEngine ready · server" : (state.error || "Server engine unavailable");
     } catch {
       engineAvailable = false;
       engineNotice = "Cannot reach server CuraEngine";
@@ -246,7 +249,7 @@
     const exported = hasModel && hasGcode && byId("slice-export-container")?.dataset.active === "true";
     document.body.classList.toggle("ad4-has-model", hasModel);
     const name = modelName ? String(modelName).split(/[\\/]/).pop() : "";
-    if (progress) stateNode.textContent = "CuraEngine slicing on server…";
+    if (progress) stateNode.textContent = uiDemo ? "Simulated slicing…" : "CuraEngine slicing on server…";
     else if (exported) stateNode.textContent = "G-code ready · " + name;
     else if (hasModel) stateNode.textContent = "Ready to slice · " + name;
     else stateNode.textContent = "No model loaded";

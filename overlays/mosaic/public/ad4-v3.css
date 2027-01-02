@@ -715,7 +715,7 @@ body:is([data-ad4-screen=print],[data-ad4-screen=filament]) #sidebar .section .s
 }
 #sidebar #ad4-settings-footer{
  position:static!important;bottom:auto!important;z-index:auto!important;
- display:flex!important;justify-content:flex-end!important;gap:8px!important;
+ display:flex!important;flex-wrap:wrap;justify-content:flex-end!important;gap:8px!important;
  padding:12px 0 18px!important;margin:0!important;background:transparent!important;
  border:0!important;box-shadow:none!important
 }
@@ -724,7 +724,7 @@ body:is([data-ad4-screen=print],[data-ad4-screen=filament]) #sidebar .section .s
  border:0!important;border-radius:6px!important;box-shadow:none!important;
  background:transparent!important;color:#adbdb2!important;font-size:12px!important;font-weight:600!important
 }
-#sidebar #ad4-settings-save{color:var(--ad4-clean-green)!important}
+#sidebar #ad4-settings-footer .ad4-profile-actions button:first-child{color:var(--ad4-clean-green)!important}
 #sidebar #ad4-settings-footer button:focus-visible{outline:2px solid var(--ad4-clean-green)!important;outline-offset:0}
 #ad4-v3-printer-page .ad4-printer-card,#ad4-manager .ad4-section,
 #ad4-v3-app .ad4-v3-app-card{border:0!important;box-shadow:none!important}

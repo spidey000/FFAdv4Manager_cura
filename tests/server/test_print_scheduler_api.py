@@ -45,7 +45,7 @@ class TestSchedulerHTTP(TestCase):
         with urlopen(req, timeout=4) as response:
             return json.load(response)
 
-    def post_upload(self, route, payload=b'G1 X1\n'):
+    def post_upload(self, route, payload=b'M104 S205\nM140 S55\nG1 X1\n'):
         base = 'http://127.0.0.1:' + str(self.port)
         req = Request(base + route, data=payload, method='POST',
                       headers={'Origin': base, 'Content-Type': 'text/plain'})
@@ -72,9 +72,12 @@ class TestSchedulerHTTP(TestCase):
                     return 'Uploaded and listed: 0:/user/00_01_part.gx\n'
                 raise AssertionError(args)
 
+            route = '/api/printer/jobs?start=false&name=part.gcode&schedule_at=' + quote(due)
             with patch.object(bridge, 'command', side_effect=fake_cli):
-                result = self.post_upload(
-                    '/api/printer/jobs?start=false&name=part.gcode&schedule_at=' + quote(due))
+                with self.assertRaises(HTTPError) as ctx:
+                    self.post_upload(route, b'M104 S205\nG1 X1\n')
+                self.assertEqual(ctx.exception.code, 422)
+                result = self.post_upload(route)
             self.assertFalse(result['started'])
             self.assertEqual(result['scheduled']['remote_path'], '0:/user/00_01_part.gx')
             self.assertEqual(result['scheduled']['due_at'], due)

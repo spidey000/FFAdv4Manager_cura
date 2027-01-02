@@ -174,6 +174,6 @@ export function installPlateOperations({
     if (/^(movement|rotation|scale)-[xyz]-value$/.test(id) && !transaction)
       validateSelected();
   });
-  return {setFocusedGetter,status,isValid,arrange,acceptNewModel,cloneSelected,
+  return {setFocusedGetter,status,isValid,check,arrange,acceptNewModel,cloneSelected,
           beginTransform,commitTransform,validateSelected};
 }

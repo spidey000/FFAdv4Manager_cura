@@ -101,6 +101,10 @@ def test_conflicting_bed_values_do_not_silently_change_the_job():
     ("support_infill_angles", [0, float("nan")]), ("infill_angles", [[None]]),
     ("infill_angles", [[{"x": 1}]]), ("infill_angles", [[["0"]]]),
     ("speed_print", 66), ("speed_travel", 101), ("acceleration_print", 1201),
+    ("speed_travel_layer_0", 160), ("speed_wall_x", 80), ("speed_infill", 66),
+    ("bridge_skin_speed_2", 66), ("raft_base_speed", 66), ("acceleration_travel_layer_0", 1201),
+    ("layer_height", .4), ("layer_height_0", .4),
+    ("print_sequence", "one_at_a_time"), ("user_defined_print_order_enabled", True),
 ])
 def test_bad_material_or_calculated_numbers_are_rejected(key, value):
     with pytest.raises(SlicingError):

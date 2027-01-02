@@ -1,56 +1,89 @@
-"""Server-side fail-closed temperature check for single-printer Artillery PLA Basic.
-
-Applies to both slicing and direct API uploads. This is a *guard*, not a
-guarantee of correct hardware temperature or material selection.
-"""
+"""Fail-closed Artillery PLA Basic limits for web uploads and GX downloads."""
+from io import BytesIO, TextIOWrapper
 import re
 import struct
 from pathlib import Path
+
+from ffadv4manager.core.gcode_to_gx import convert_gcode_to_gx
+from ffadv4manager.core.gx_converter.metadata import (
+    BED_KEYS, HEATER_COMMAND, HEATER_TARGET, NOZZLE_KEYS,
+)
 from ffadv4manager.core.job_file import executable_gcode
 
 NOZZLE_MAX = 220
 BED_MAX = 65
-COMMAND = re.compile(r"^(?:N\d+\s*)?(M104|M109|M140|M190)(?=[A-Z\s]|$)", re.I)
-PARAM = re.compile(r"[SR]\s*([-+]?(?:\d+(?:\.\d*)?|\.\d+))", re.I)
-METADATA = re.compile(
-    r"^\s*;\s*(nozzle_temperature|first_layer_temperature|"
-    r"bed_temperature|first_layer_bed_temperature)\s*[:=]\s*"
-    r"([-+]?(?:\d+(?:\.\d*)?|\.\d+))\s*$", re.I)
+
+
+def _temperature(raw, limit, index):
+    try:
+        value = float(raw)
+    except ValueError:
+        raise ValueError(f"Artillery PLA: line {index} invalid temperature") from None
+    if not 0 <= value <= limit:
+        raise ValueError(f"Artillery PLA: line {index} temperature outside 0–{limit} °C")
+    return value
 
 
 def require_safe_artillery_heating(payload, filename):
-    """Raise ValueError before calling the printer CLI for unsafe input."""
-    suffix = Path(filename).suffix.lower()
-    code_payload = executable_gcode(payload, filename)
-    if suffix == ".gx":
-        # FlashForge GX metadata: 8 signed 16-bit slots starting at byte 42.
-        # Reject truncated/unrecognized GX payloads; do not trust the extension.
-        if not payload.startswith(b"xgcode 1.0\n\0") or len(payload) < 58:
-            raise ValueError("Invalid or truncated GX temperature header")
-        values = struct.unpack_from("<8h", payload, 42)
-        nozzle, bed = values[5], values[4]
-        if not 0 < nozzle <= NOZZLE_MAX or not 0 < bed <= BED_MAX:
-            raise ValueError(
-                f"GX temperatures exceed Artillery PLA limits or are missing "
-                f"(nozzle {nozzle} / {NOZZLE_MAX}, bed {bed} / {BED_MAX} °C)")
-
-    # G-code uploads are text, including Cura's metadata and actual commands.
-    if suffix not in (".gx", ".gcode", ".gco", ".g"):
-        raise ValueError("Unsupported upload format")
-    for index, line in enumerate(code_payload.decode("utf-8", errors="replace").splitlines(), 1):
-        meta = METADATA.fullmatch(line)
-        if meta:
-            key, raw = meta.groups()
-            limit = BED_MAX if "bed" in key.lower() else NOZZLE_MAX
-            if float(raw) > limit:
-                raise ValueError(f"Artillery PLA: line {index} metadata exceeds {limit} °C")
-        code = re.sub(r"\([^)]*\)", "", line.split(";", 1)[0]).strip()
-        match = COMMAND.match(code)
-        if not match:
+    """Check every target, not just the value that ends up in the GX header."""
+    body = executable_gcode(payload, filename)
+    gx = Path(filename).suffix.lower() == '.gx'
+    comments = {}
+    peaks = {}
+    lines = TextIOWrapper(BytesIO(body), encoding='latin-1' if gx else 'utf-8', errors='replace')
+    for index, line in enumerate(lines, 1):
+        line = line.lstrip()
+        if not line or line[0] not in ';MmNn(':
             continue
-        limit = BED_MAX if match.group(1).upper() in ("M140", "M190") else NOZZLE_MAX
-        for param in PARAM.finditer(code):
-            if float(param.group(1)) > limit:
-                raise ValueError(
-                    f"Artillery PLA: line {index} {match.group(1).upper()} requests "
-                    f"{param.group(1)} °C, maximum {limit} °C")
+        if line.startswith(';'):
+            key, separator, raw = line[1:].partition('=' if '=' in line else ':')
+            if not separator:
+                continue
+            key = key.strip().lower()
+            if key not in BED_KEYS and key not in NOZZLE_KEYS:
+                continue
+            heater = 'bed' if key in BED_KEYS else 'nozzle'
+            limit = BED_MAX if heater == 'bed' else NOZZLE_MAX
+            for position, field in enumerate(raw.split(',')):
+                value = _temperature(field, limit, index)
+                if position == 0:
+                    comments[heater] = value
+            continue
+        code = re.sub(r'\([^)]*\)', '', line.split(';', 1)[0]).strip()
+        code = re.sub(r'^N\d+\s*', '', code, flags=re.I)
+        command = HEATER_COMMAND.match(code)
+        if not command:
+            continue
+        heater = 'bed' if command[1].upper() in ('M140', 'M190') else 'nozzle'
+        limit = BED_MAX if heater == 'bed' else NOZZLE_MAX
+        targets = HEATER_TARGET.findall(code)
+        if not targets or re.search(r'[SR]', HEATER_TARGET.sub('', code), re.I):
+            raise ValueError(f'Artillery PLA: line {index} missing heater target')
+        for raw in targets:
+            peaks[heater] = max(peaks.get(heater, 0), _temperature(raw, limit, index))
+
+    if not gx:
+        return
+    bed, nozzle, left = struct.unpack_from('<3h', payload, 50)
+    if not 0 < nozzle <= NOZZLE_MAX or not 0 <= bed <= BED_MAX or left != 0:
+        raise ValueError(f'GX temperatures outside single-nozzle Artillery PLA limits: {nozzle}/{left}, bed {bed} °C')
+    for heater, header in (('bed', bed), ('nozzle', nozzle)):
+        target = peaks.get(heater, comments.get(heater))
+        # Zero is also the converter's missing-value sentinel. Only an explicit
+        # zero target can distinguish an unheated bed from an unknown one.
+        if header == 0 and target != 0:
+            raise ValueError('Artillery PLA: GX bed temperature is missing or not explicitly off')
+        if target is not None and round(target) != header:
+            raise ValueError(f'Artillery PLA: GX {heater} temperature disagrees with G-code')
+
+
+def prepare_safe_gx(payload: bytes, source: Path) -> tuple[Path, bytes]:
+    """Return the exact checked GX in a caller-owned private directory."""
+    require_safe_artillery_heating(payload, source.name)
+    source.write_bytes(payload)
+    if source.suffix.lower() == '.gx':
+        return source, payload
+    output = convert_gcode_to_gx(source, source.with_suffix('.gx'))
+    result = output.read_bytes()
+    require_safe_artillery_heating(result, output.name)
+    return output, result

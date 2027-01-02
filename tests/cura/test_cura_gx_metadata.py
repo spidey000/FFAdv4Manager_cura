@@ -27,12 +27,12 @@ def test_cura_heater_commands_fill_missing_gx_temperatures():
     assert result.nozzle_right == 210
 
 
-def test_heater_metadata_handles_tool_wait_targets_and_comment_priority():
+def test_heater_metadata_prefers_tool_wait_targets_over_stale_comments():
     result = extract_metadata([
         ";nozzle_temperature=200\n", "N10 M104T0S210 ; warmup\n",
         "T1\n", "M109R215\n", "M190 R60 (M104 S999)\n",
     ])
-    assert result.nozzle_right == 200
+    assert result.nozzle_right == 210
     assert result.nozzle_left == 215
     assert result.bed_temp == 60
 

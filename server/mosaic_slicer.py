@@ -95,14 +95,9 @@ PLA = {
     "material_diameter": 1.75,
 }
 LIMITS = {
-    "material_print_temperature": (180, 220),
-    "material_print_temperature_layer_0": (180, 220),
-    "material_bed_temperature": (0, 65),
-    "material_bed_temperature_layer_0": (0, 65),
-    "speed_print": (1, 65),
-    "speed_travel": (1, 100),
-    "acceleration_print": (1, 1200),
-    "acceleration_travel": (1, 1200),
+    key: group["range"]
+    for group in json.loads(Path(__file__).with_name("ad4_limits.json").read_text(encoding="utf-8"))
+    for key in group["keys"]
 }
 
 
@@ -186,12 +181,12 @@ def check_settings(settings: object) -> dict:
             _check_value(value)
             if key in LIMITS:
                 low, high = LIMITS[key]
-                try:
-                    numerical = float(value)
-                except (TypeError, ValueError, OverflowError) as exc:
-                    raise SlicingError("Unsafe setting: " + key) from exc
-                if isinstance(value, bool) or not low <= numerical <= high:
-                    raise SlicingError("Unsafe setting: " + key)
+                if type(value) not in (int, float) or not low <= value <= high:
+                    raise SlicingError(f"Unsafe setting: {key} must be between {low} and {high}")
+            # The entire plate is exported as one STL, never as ordered objects.
+            if ((key == "print_sequence" and value != "all_at_once") or
+                    (key == "user_defined_print_order_enabled" and value is not False)):
+                raise SlicingError("The AD4 supports only all-at-once printing")
             result[key] = value
         checked[group] = result
 
@@ -205,9 +200,6 @@ def check_settings(settings: object) -> dict:
     for key in ("material_print_temperature", "material_print_temperature_layer_0",
                 "material_bed_temperature", "material_bed_temperature_layer_0"):
         value = extruder.get(key, global_values.get(key, PLA[key]))
-        low, high = LIMITS[key]
-        if type(value) not in (int, float) or not low <= value <= high:
-            raise SlicingError("Unsafe material value: " + key)
         if key in global_values and global_values[key] != value:
             raise SlicingError("Conflicting temperatures for AD4: " + key)
         global_values[key] = extruder[key] = value

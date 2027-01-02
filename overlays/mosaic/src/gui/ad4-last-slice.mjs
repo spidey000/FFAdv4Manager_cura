@@ -1,3 +1,6 @@
+import {requireValidSettings} from "./ad4-editor.mjs";
+import {validateResolvedSettings} from "./ad4-presets.mjs";
+
 // Browser-local completed slices. Separate metadata avoids loading G-code
 // and model blobs just to render the library on a phone.
 const DATABASE = "ad4-last-slice";
@@ -142,13 +145,31 @@ async function sha256(data) {
   return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
+function plateState(viewer) {
+  return JSON.stringify(Object.values(viewer.models).map(({mesh}) =>
+    [mesh.uuid, mesh.position.toArray(), mesh.rotation.toArray(), mesh.scale.toArray()]));
+}
+
+function refreshProfile(gui) {
+  gui.update_gui();
+  document.dispatchEvent(new Event("ad4:profiles-restored"));
+}
+
 // A model + profile must reproduce the exact bytes sliced by CuraEngine.
 // A legacy G-code-only record remains available for read-only inspection.
 export async function restoreLastSlice(app, id, {replace = false} = {}) {
+  const {gui} = app;
+  const {model_viewer: viewer, slicer} = gui;
+  const engine = slicer.cura_engine;
+  const settings = app.settings.active_containers;
+  if (engine.active || (!replace && (Object.keys(viewer.models).length || slicer.exported_gcode))) return false;
+
+  const revision = engine.revision;
+  const plate = plateState(viewer);
+  const prefs = JSON.stringify(settings.export_prefs());
   const saved = await readLastSlice(id);
   const context = saved?.context;
-  if (!context || app.gui.slicer.cura_engine.active ||
-      (Object.keys(app.gui.model_viewer.models).length && !replace) ||
+  if (!context || engine.revision !== revision ||
       context.prefs?.printer_id !== "flashforge_adventurer4" ||
       !Array.isArray(context.models) || !context.models.length || context.models.length > 32 ||
       !/^[0-9a-f]{64}$/.test(context.stlHash || "") ||
@@ -160,45 +181,57 @@ export async function restoreLastSlice(app, id, {replace = false} = {}) {
         part.position.length !== 3 || part.rotation.length !== 4 || part.scale.length !== 3 ||
         ![...part.position, ...part.rotation.slice(0, 3), ...part.scale].every(Number.isFinite)) return false;
   }
-  const settings = app.settings.active_containers;
-  const original = settings.export_prefs();
+  const records = [];
+  let original;
   try {
-    if (replace) {
-      for (const id of Object.keys(app.gui.model_viewer.models)) app.gui.model_viewer.ad4_delete_model(id);
-      app.gui.actions.clear_slice_state();
+    validateResolvedSettings(context.settings.global);
+    validateResolvedSettings(context.settings["extruder.0"]);
+    // All awaits operate on detached meshes, never on a partially restored plate.
+    for (const part of context.models) {
+      const mesh = await viewer.parse_model(part.data, part.type);
+      if (engine.revision !== revision) return false;
+      mesh.position.fromArray(part.position);
+      mesh.rotation.set(...part.rotation);
+      mesh.scale.fromArray(part.scale);
+      mesh.updateMatrixWorld(true);
+      records.push({mesh, data: part.data, name: part.name});
     }
+    const hash = await sha256(viewer.export_saved_stl(records));
+    if (hash !== context.stlHash || engine.revision !== revision) return false;
+    const gcode = await saved.data.text();
+    if (!gcode || engine.revision !== revision || plateState(viewer) !== plate ||
+        settings !== app.settings.active_containers) return false;
+    const current = settings.export_prefs();
+    if (JSON.stringify(current) !== prefs) return false;
+
+    // Commit synchronously. Validate the actual active profile (including
+    // editor bounds), not just the preferences stored alongside the G-code.
+    original = structuredClone(current);
     settings.import_prefs(context.prefs);
     settings.update_settings();
-    if (JSON.stringify(settings.export_settings()) !== JSON.stringify(context.settings)) {
-      throw Error("Stored Cura settings no longer match the current profile");
+    refreshProfile(gui);
+    requireValidSettings();
+    if (engine.revision !== revision || plateState(viewer) !== plate ||
+        JSON.stringify(settings.export_settings()) !== JSON.stringify(context.settings)) {
+      throw Error("Stored model or Cura settings no longer match");
     }
-    for (const part of context.models) {
-      const model = await app.gui.model_viewer.load_model(part.data, part.type, part.name);
-      if (!model) throw Error("Stored model cannot be loaded");
-      model.position.fromArray(part.position);
-      model.rotation.set(...part.rotation);
-      model.scale.fromArray(part.scale);
-      model.updateMatrixWorld(true);
-    }
-    if (await sha256(app.gui.model_viewer.export_stl()) !== context.stlHash) {
-      throw Error("Stored model geometry differs from the original slice");
-    }
-    app.gui.file.restore_model_name(context.modelName || "Restored.stl");
-    app.gui.update_gui();
-    document.dispatchEvent(new Event("ad4:profiles-restored"));
-    app.gui.slicer.restore_completed_slice(await saved.data.text());
-    document.getElementById("gcode-time-estimate").textContent = saved.info.seconds == null
-      ? "Not reported by CuraEngine" : formatTime(saved.info.seconds);
-    document.getElementById("material-estimate").textContent = saved.info.filamentMm == null
-      ? "Not reported" : (saved.info.filamentMm / 1000).toFixed(2) + "m";
-    app.gui.actions.set_active_state(app.gui.actions.slice_export_div);
-    return true;
+
+    viewer.replace_models(records, () => {
+      document.getElementById("gcode-time-estimate").textContent = saved.info.seconds == null
+        ? "Not reported by CuraEngine" : formatTime(saved.info.seconds);
+      document.getElementById("material-estimate").textContent = saved.info.filamentMm == null
+        ? "Not reported" : (saved.info.filamentMm / 1000).toFixed(2) + "m";
+      gui.actions.set_active_state(gui.actions.slice_export_div);
+      slicer.restore_completed_slice(gcode);
+      gui.file.restore_model_name(context.modelName || "Restored.stl");
+    });
+    return slicer.exported_gcode === gcode;
   } catch (error) {
-    // Never mark stale geometry/profile printable. Keep the saved G-code for
-    // read-only use, and restore the previous settings if we changed them.
-    for (const id of Object.keys(app.gui.model_viewer.models)) app.gui.model_viewer.ad4_delete_model(id);
-    settings.import_prefs(original);
-    settings.update_settings();
+    if (original) {
+      settings.import_prefs(original);
+      settings.update_settings();
+      refreshProfile(gui);
+    }
     console.warn("Saved slice could not be activated:", error);
     return false;
   }

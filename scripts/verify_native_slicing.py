@@ -201,7 +201,7 @@ def verify(output, *, all_settings=False):
                     status=503, content_type='application/json', body='{"error":"Hardware disabled during native verification"}'))
                 page.route('**/api/printer/tools/gx-name', lambda route: route.continue_())
                 page.route('**/api/printer/tools/convert?*', lambda route: route.continue_())
-                page.goto(base, wait_until='networkidle')
+                page.goto(base, wait_until='domcontentloaded')
                 page.wait_for_function('globalThis.app?.gui?.file?.load_file && globalThis.app?.settings?.active_containers', timeout=30000)
                 configure_gx_tags(page)
                 expect(page.locator('#ad4-saved-count')).to_have_text('0', timeout=15000)

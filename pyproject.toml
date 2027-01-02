@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ffadv4manager"
-version = "0.6.1"
+version = "0.6.2"
 description = "Command-line and library tooling for FlashForge Adventurer 3/4 network control"
 readme = "README.md"
 requires-python = ">=3.9"
@@ -28,6 +28,9 @@ ffadv4manager-cura = "server.cura_bridge:main"
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["ffadv4manager*", "server*"]
+
+[tool.setuptools.package-data]
+server = ["ad4_limits.json"]
 
 [tool.ruff]
 line-length = 100

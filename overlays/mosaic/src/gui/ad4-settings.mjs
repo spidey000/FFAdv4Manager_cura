@@ -6,7 +6,7 @@ import {models} from "./viewer/model_viewer.mjs";
 import {cura_engine} from "./slicer.mjs";
 import {installSettingHelp,openSettingHelp,helpIcon} from "./ad4-setting-help.mjs";
 import {captureProfile,replaceProfile,selection,inheritedRule,settingOrigin,supportsFormula} from "../settings/ad4-profile.mjs";
-import {installEditor,requireValidSettings} from "./ad4-editor.mjs";
+import {installEditor,profileScope,requireValidSettings} from "./ad4-editor.mjs";
 import {KEY,LEGACY_KEY,GROUPS,LEVELS,settingLevel,allowed,readLibrary,savePreset,configureCatalog,normalize,importLibrary} from "./ad4-presets.mjs";
 
 const $=id=>document.getElementById(id);
@@ -110,7 +110,7 @@ function choose(type,name){
 function dialogHelp(id,trigger){
  const setting=meta(id);
  if(!setting)return;
- const origin=allowed("process").has(id)||allowed("material").has(id)?settingOrigin(active_containers,id):"Fixed";
+ const origin=profileScope(id)?settingOrigin(active_containers,id):"Fixed";
  const {expression}=inheritedRule(active_containers,id);
  const rules=[origin+" · "+String(value(id))+" "+(setting.unit||"")];
  if(expression)rules.push("Inherited formula: "+expression);
@@ -131,7 +131,11 @@ function decorateRows(){
     const wrap=element("span",{class:"ad4-setting-label-wrap"});
     name.before(wrap);
     const label=element("span",{class:"ad4-source-label"});
-    label.append(name,element("small",{class:"ad4-source",id:"ad4-source-"+id}));
+    const scope=profileScope(id);
+    const detail=element("small",{class:"ad4-setting-detail",id:"ad4-detail-"+id});
+    if(scope)detail.append(scope==="material"?"Material · ":"Process · ");
+    detail.append(element("span",{class:"ad4-source",id:"ad4-source-"+id}));
+    label.append(name,detail);
     wrap.append(label);
     const helpButton=element("button",{
       type:"button",class:"ad4-setting-help-trigger",
@@ -158,7 +162,7 @@ function decorateRows(){
    const validation=element("small",{class:"ad4-validation",id:"ad4-check-"+id});
    validation.hidden=true;bar.after(validation);
     for(const input of bar.querySelectorAll("input,select,textarea")){
-      input.setAttribute("aria-describedby","ad4-source-"+id+" ad4-check-"+id);
+      input.setAttribute("aria-describedby","ad4-detail-"+id+" ad4-check-"+id);
       if(!input.getAttribute("aria-label")&&!input.getAttribute("aria-labelledby"))
         input.setAttribute("aria-label",(name.textContent||id).trim());
       if(input.matches('input[type="number"]')){
@@ -279,11 +283,11 @@ export function install_ad4_features(){
  const kind=element("select",{id:"ad4-preset-type","aria-label":"Preset type"});
  for(const type of ["process","material"])kind.append(element("option",{value:type},type==="process"?"Process preset":"Material preset"));
  saveRow.append(kind,element("input",{id:"ad4-preset-name",placeholder:"New preset name",maxlength:"49","aria-label":"New preset name"}),
-   element("button",{id:"ad4-save-preset",type:"button"},"Save new"));
+   element("button",{id:"ad4-save-preset",type:"button"}));
  custom.append(saveRow);
  const tools=element("div",{class:"ad4-preset-row"});
- tools.append(element("button",{id:"ad4-update-preset",type:"button"},"Update selected"),
-   element("button",{id:"ad4-delete-preset",type:"button",class:"ad4-danger-action"},"Delete selected"));
+ tools.append(element("button",{id:"ad4-update-preset",type:"button"}),
+   element("button",{id:"ad4-delete-preset",type:"button",class:"ad4-danger-action"}));
  custom.append(tools);panel.append(custom);
  // All spans categories. Expert unlocks the complete catalog.
  root.append(panel,element("nav",{id:"ad4-categories","aria-label":"Cura setting categories"}),
@@ -293,22 +297,25 @@ export function install_ad4_features(){
   element("p",{id:"ad4-preset-note",role:"status"}));
  const sidebar=$("sidebar");sidebar.insertBefore(root,$("profile-selector-div"));
  const sticky=element("footer",{id:"ad4-settings-footer"});
- const saveButton=element("button",{type:"button",id:"ad4-settings-save"},"Save profile");
- const resetButton=element("button",{type:"button",id:"ad4-settings-reset"},"Reset defaults");
- sticky.append(saveButton,resetButton);sidebar.append(sticky);
- saveButton.addEventListener("click",()=>{
-  const type=document.body.dataset.ad4Screen==="filament"?"material":"process";
-  const name=prompt("Name this "+type+" profile:");
-  if(!name)return;
-  $("ad4-preset-type").value=type;
-  $("ad4-preset-name").value=name.trim();
-  $("ad4-save-preset").click();
- });
- resetButton.addEventListener("click",()=>{
-  const type=document.body.dataset.ad4Screen==="filament"?"material":"process";
-  if(!confirm("Restore the default "+type+" values?"))return;
-  choose(type,"");syncCustomActions();
- });
+ for(const type of ["process","material"]){
+  const prefix=type==="process"?"ad4-settings-":"ad4-material-";
+  const row=element("div",{class:"ad4-profile-actions"});
+  const saveButton=element("button",{type:"button",id:prefix+"save"},"Save "+type);
+  const resetButton=element("button",{type:"button",id:prefix+"reset"},"Reset "+type);
+  row.append(saveButton,resetButton);sticky.append(row);
+  saveButton.addEventListener("click",()=>{
+   const name=prompt("Name this "+type+" profile:")?.trim();
+   if(!name)return;
+   kind.value=type;
+   syncCustomActions();
+   save(type,name);
+  });
+  resetButton.addEventListener("click",()=>{
+   if(!confirm("Restore all default "+type+" values?"))return;
+   choose(type,"");syncCustomActions();
+  });
+ }
+ sidebar.append(sticky);
  
  const legacy=$("profile-selector-div");
  if(legacy){legacy.hidden=true;legacy.setAttribute("aria-hidden","true")}
@@ -360,6 +367,9 @@ export function install_ad4_features(){
  function selectedPreset(){const type=kind.value;return {type,name:$("ad4-"+type+"-preset").value}}
  function syncCustomActions(){
   const {type,name}=selectedPreset(),isCustom=library[type].some(p=>p.name===name);
+  $("ad4-save-preset").textContent="Save new "+type;
+  $("ad4-update-preset").textContent="Update selected "+type;
+  $("ad4-delete-preset").textContent="Delete selected "+type;
   $("ad4-update-preset").disabled=!isCustom;
   $("ad4-delete-preset").disabled=!isCustom;
  }
@@ -369,7 +379,7 @@ export function install_ad4_features(){
    persist(savePreset(library,type,name,capture(type),replace));drawPresets();
    if(!choose(type,name))return;
    $("ad4-preset-name").value="";
-   syncCustomActions();notice("Saved "+name+" in this browser.");
+   syncCustomActions();notice("Saved "+type+" profile "+name+" in this browser.");
   }catch(e){notice(e.message)}
  }
  $("ad4-save-preset").addEventListener("click",()=>save(kind.value,$("ad4-preset-name").value.trim()));

@@ -1,0 +1,14 @@
+{
+  "framework": null,
+  "installCommand": "true",
+  "buildCommand": "bash scripts/build-vercel-ui-demo.sh",
+  "outputDirectory": "frontend/dist",
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        {"key": "X-Robots-Tag", "value": "noindex, nofollow"}
+      ]
+    }
+  ]
+}

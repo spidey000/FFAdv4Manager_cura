@@ -3,6 +3,7 @@
  * Only the connected Adventurer 4 definition may authorize editable preset keys.
  */
 import {FORMULA,supportsFormula} from "../settings/ad4-profile.mjs";
+import limits from "../../../../server/ad4_limits.json" with {type:"json"};
 export const LEGACY_KEY="ffadv4-mosaic-custom-presets-v1";
 export const KEY="ffadv4-mosaic-custom-presets-v2";
 export const GROUPS={
@@ -44,11 +45,22 @@ const advanced = new Set([
 export function settingLevel(id) {
   return basic.has(id) ? "Basic" : advanced.has(id) ? "Advanced" : "Expert";
 }
-export const LIMITS={
-  material_print_temperature:[180,220],material_print_temperature_layer_0:[180,220],
-  material_bed_temperature:[0,65],material_bed_temperature_layer_0:[0,65],
-  speed_print:[1,65],speed_travel:[1,100],acceleration_print:[1,1200],acceleration_travel:[1,1200]
-};
+export const LIMITS = Object.fromEntries(limits.flatMap(({keys, range}) => keys.map(key => [key, range])));
+const sequence = {print_sequence:"all_at_once", user_defined_print_order_enabled:false};
+
+function checkLimit(key, value) {
+  const range = LIMITS[key];
+  if (range && (!Number.isFinite(value) || value < range[0] || value > range[1]))
+    throw Error(`${key} must be between ${range[0]} and ${range[1]}`);
+}
+
+export function validateResolvedSettings(values) {
+  for (const [key, value] of Object.entries(values)) {
+    checkLimit(key, value);
+    if (Object.hasOwn(sequence, key) && sequence[key] !== value)
+      throw Error("The AD4 supports only all-at-once printing.");
+  }
+}
 const legacyMaterial=new Set(["material_print_temperature","material_print_temperature_layer_0",
   "material_bed_temperature","material_bed_temperature_layer_0","material_flow"]);
 const legacyProcess=new Set(["layer_height","layer_height_0","line_width","wall_line_count","top_layers",
@@ -62,7 +74,7 @@ let catalogReady=false;
 // nested settings and machine-specific overrides, not handwritten UI IDs.
 export function configureCatalog(printerDefinition, resolvedSettings={}){
   const nextProcess=new Set(),nextMaterial=new Set(),nextDescriptions=new Map();
-  const fixed=new Set(["material_diameter","extruder_nr"]);
+  const fixed=new Set(["material_diameter","extruder_nr", ...Object.keys(sequence)]);
   function visit(items,category=""){
     for(const [id,setting] of Object.entries(items||{})){
       if(!setting||typeof setting!=="object")continue;
@@ -123,8 +135,7 @@ export function validate(key,value){
   if((type==="extruder"&&value!==0)||(type==="optional_extruder"&&![0,-1].includes(value)))
     throw Error("Only AD4 extruder 0 is available: "+key);
   if(type==="int"&&!Number.isSafeInteger(value))throw Error("Expected integer: "+key);
-  const range=LIMITS[key];
-  if(range&&(value<range[0]||value>range[1]))throw Error("Unsafe value: "+key);
+  checkLimit(key, value);
   // Constant bounds can be checked during import. The live editor also
   // evaluates expression-based limits against the complete resulting profile.
   for(const name of ["minimum_value","maximum_value"]){

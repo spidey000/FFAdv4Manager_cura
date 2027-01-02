@@ -10,6 +10,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from http.server import ThreadingHTTPServer
 
+from ffadv4manager.core.gcode_to_gx import GCODE_OFFSET
 from server import ad4_bridge as bridge
 
 
@@ -177,8 +178,9 @@ class BridgeChecks(unittest.TestCase):
             self.assertEqual(bridge.cli_argv('status')[-3:], ['--host', new, 'status'])
 
 
-    def test_slicer_upload_keeps_model_name_and_reports_real_gx_name(self):
+    def test_slicer_upload_and_download_use_same_checked_gx(self):
         calls = []
+        code = b';nozzle_temperature=200\nM104 S210\nM140 S0\nG1 X10\nM104 S205\n'
 
         def fake_cli(*args, **kwargs):
             self.assertEqual(args[0], 'upload')
@@ -190,17 +192,37 @@ class BridgeChecks(unittest.TestCase):
         headers = {'Origin': 'http://127.0.0.1:' + str(self.port),
                    'Content-Type': 'text/plain; charset=utf-8'}
         with patch.object(bridge, 'command', side_effect=fake_cli):
-            request = Request(url, data=b'G28\nG1 X10\n', headers=headers, method='POST')
+            request = Request(url, data=code, headers=headers, method='POST')
             with urlopen(request, timeout=4) as response:
                 result = json.load(response)
-        self.assertEqual(calls, [('Benchy.gcode', b'G28\nG1 X10\n')])
+            headers['Content-Type'] = 'application/octet-stream'
+            url = headers['Origin'] + '/api/printer/tools/convert?name=Benchy.gcode'
+            with urlopen(Request(url, data=code, headers=headers), timeout=4) as response:
+                gx = response.read()
+        self.assertEqual(calls, [('Benchy.gx', gx)])
+        self.assertEqual(struct.unpack_from('<2h', gx, 50), (0, 210))
+        self.assertEqual(gx[GCODE_OFFSET:], code)
         self.assertEqual(result['remote_name'], '01_02_1.23m_Benchy.gx')
         self.assertEqual(result['remote_path'], '0:/user/01_02_1.23m_Benchy.gx')
         self.assertFalse(result['started'])
 
+    def test_unsafe_final_gx_never_reaches_upload_or_download(self):
+        base = 'http://127.0.0.1:' + str(self.port)
+        headers = {'Origin': base, 'Content-Type': 'application/octet-stream'}
+        # The converter drops invalid UTF-8 bytes, exposing an unsafe command.
+        code = b'M104 S205\nM140 S55\nM1\xff04 S240\n'
+        with patch.object(bridge, 'command') as command:
+            for action in ('upload', 'tools/convert'):
+                req = Request(base + '/api/printer/' + action + '?name=part.gcode', data=code, headers=headers)
+                with self.assertRaises(HTTPError) as ctx:
+                    urlopen(req, timeout=4)
+                self.assertEqual(ctx.exception.code, 422)
+                self.assertIn('Artillery PLA', json.load(ctx.exception)['error'])
+            command.assert_not_called()
+
     def test_confirmed_upload_with_missing_profile_reports_preview_error_without_archiving(self):
         base = 'http://127.0.0.1:' + str(self.port)
-        req = Request(base + '/api/printer/upload?name=part.gcode', data=b';TIME:61\nG1 X5\n',
+        req = Request(base + '/api/printer/upload?name=part.gcode', data=b';TIME:61\nM104 S205\nM140 S55\nG1 X5\n',
                       headers={'Origin': base, 'Content-Type': 'application/octet-stream'})
         with TemporaryDirectory() as directory:
             data_dir = Path(directory)
@@ -225,7 +247,7 @@ class BridgeChecks(unittest.TestCase):
                 error = bridge.PrinterCommandError('missing response', {'stage': stage})
                 with patch.object(bridge, 'command', side_effect=error) as command:
                     req = Request(base + '/api/printer/jobs?name=part.gcode&start=true',
-                                  data=b'M104 S205\nG1 X1\n', method='POST',
+                                  data=b'M104 S205\nM140 S55\nG1 X1\n', method='POST',
                                   headers={'Origin': base, 'Content-Type': 'text/plain'})
                     with self.assertRaises(HTTPError) as ctx:
                         urlopen(req, timeout=4)
@@ -237,7 +259,7 @@ class BridgeChecks(unittest.TestCase):
 
     def test_gx_filename_preview_and_upload_use_same_tags_without_hardware(self):
         base = 'http://127.0.0.1:' + str(self.port)
-        code = b';TIME:61\n;Filament used: 0.5m\n; nozzle_diameter = 0.4\nG1 X5\n'
+        code = b';TIME:61\n;Filament used: 0.5m\n; nozzle_diameter = 0.4\nM104 S205\nM140 S55\nG1 X5\n'
         tags = 'model,nozzle,time'
         expected = 'part_nozzle-0.4mm_00_01.gx'
         with patch.object(bridge, 'command') as command:
@@ -253,7 +275,7 @@ class BridgeChecks(unittest.TestCase):
                           headers={'Origin': base, 'Content-Type': 'text/plain'})
             with urlopen(req, timeout=4) as response:
                 self.assertEqual(json.load(response)['remote_name'], expected)
-            self.assertEqual(command.call_args.args[2:], ('--gx-tags', tags))
+            self.assertIn('--remote-name=' + expected, command.call_args.args)
             for invalid in ('', 'time,time'):
                 req = Request(base + '/api/printer/jobs?name=part.gcode&gx_tags=' + invalid, data=code,
                               headers={'Origin': base, 'Content-Type': 'text/plain'})

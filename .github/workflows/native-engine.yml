@@ -13,6 +13,9 @@ on:
       - 'server/gcode_safety.py'
       - 'server/job_tracking.py'
       - 'server/mosaic_slicer.py'
+      - 'server/ad4_limits.json'
+      - 'scripts/verify_cura_dependencies.py'
+      - 'scripts/verify_cura_catalog.py'
       - 'vendor/mosaic-slicer'
   pull_request:
     paths:
@@ -26,6 +29,9 @@ on:
       - 'server/gcode_safety.py'
       - 'server/job_tracking.py'
       - 'server/mosaic_slicer.py'
+      - 'server/ad4_limits.json'
+      - 'scripts/verify_cura_dependencies.py'
+      - 'scripts/verify_cura_catalog.py'
       - 'vendor/mosaic-slicer'
   workflow_dispatch:
 permissions:

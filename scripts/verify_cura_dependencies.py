@@ -8,7 +8,10 @@ import re
 from statistics import median
 import struct
 
-from server.mosaic_slicer import SlicingError, check_settings, parse_frame, slice_model
+from scripts.verify_cura_catalog import checked_export, verify_catalog
+from server.mosaic_slicer import SlicingError, parse_frame, slice_model
+
+MODIFIERS = {"anti_overhang_mesh", "support_mesh", "infill_mesh", "cutting_mesh"}
 
 
 def overhang():
@@ -105,7 +108,7 @@ def verify_layer_navigation(browser, base, output):
 
     page = browser.new_page(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
     page.route("**/api/printer/**", lambda route: route.fulfill(status=503, json={}))
-    page.goto(base)
+    page.goto(base, wait_until="domcontentloaded")
     page.wait_for_function("document.body.dataset.ad4EditorState === 'ready'")
     page.locator("#stl-file").set_input_files({
         "name": "overhang.stl", "mimeType": "model/stl", "buffer": overhang(),
@@ -126,6 +129,7 @@ def verify_layer_navigation(browser, base, output):
     expect(hud).to_have_attribute("data-state", "failed")
     expect(body).to_have_attribute("data-ad4-screen", "preview")
     hud.get_by_role("button", name="Dismiss").click()
+    expect(hud).to_be_hidden()
 
     # Hold a simulated job at 100% without a result, then acknowledge Cancel.
     cancelled = False
@@ -135,6 +139,7 @@ def verify_layer_navigation(browser, base, output):
         cancelled = True
         route.fulfill(json={"cancelled": True})
 
+    page.unroute("**/api/slice/jobs")
     page.route("**/api/slice/jobs", lambda r: r.fulfill(status=202, json={"job_id": "pending"}), times=1)
     page.route("**/api/slice/progress?job_id=pending", lambda r: r.fulfill(
         json={"state": "cancelled" if cancelled else "running", "stage": "Finishing", "percent": 100}))
@@ -184,7 +189,7 @@ def verify_dependencies(browser, base, output, *, all_settings=False):
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.route("**/api/printer/**", lambda route: route.fulfill(status=503, json={}))
-    page.goto(base)
+    page.goto(base, wait_until="domcontentloaded")
     page.wait_for_function("document.body.dataset.ad4EditorState === 'ready'")
     page.evaluate(CONTROLS)
     report = {}
@@ -215,9 +220,7 @@ def verify_dependencies(browser, base, output, *, all_settings=False):
 
     def native(name, state, pitch=None, *, via_api=False, feature="SUPPORT", layer=10):
         settings = state["exported"]
-        data = check_settings({**settings, "/tmp/input/model.stl": {"extruder_nr": "0"}})
-        for group, values in settings.items():
-            assert data[group] == values, (name, group)
+        data = checked_export(settings)
         if via_api:
             with page.expect_response(lambda response: response.url.endswith("/api/slice/jobs")) as receipt:
                 page.evaluate("""bytes => app.gui.slicer.slice(
@@ -225,8 +228,8 @@ def verify_dependencies(browser, base, output, *, all_settings=False):
             assert receipt.value.status == 202
             sent, normalized = parse_frame(receipt.value.request.post_data_buffer)
             assert sent == model
-            for group, values in settings.items():
-                assert normalized[group] == values, (name, group)
+            for group in settings:
+                assert normalized[group] == data[group], (name, group)
             gcode = page.evaluate("app.gui.slicer.exported_gcode")
         else:
             result = slice_model(model, data)
@@ -327,6 +330,19 @@ def verify_dependencies(browser, base, output, *, all_settings=False):
     assert ";TYPE:FILL" not in native("fill-0", empty, 0, feature="FILL")
 
     preset()
+    for key in ("print_sequence", "user_defined_print_order_enabled"):
+        expect(page.locator(f'#sections [name="{key}"]')).to_be_disabled()
+    for key, value, child, limit in (
+        ("speed_print", 5, "speed_travel_layer_0", 100),
+        ("speed_wall", 40, "speed_wall_x", 65),
+        ("acceleration_layer_0", 1000, "acceleration_travel_layer_0", 1200),
+    ):
+        edit(acceleration_enabled=True)
+        edit(**{key: value})
+        expect(page.locator("#ad4-check-" + child)).to_contain_text(f"Maximum {limit}")
+        reset(key)
+        reset("acceleration_enabled")
+    assert snapshot() == initial
     edit(speed_print=60, speed_travel=90, material_bed_temperature=58, material_bed_temperature_layer_0=60,
          cool_fan_full_at_height=1.1, adhesion_type="brim", brim_width=12)
     thermal = snapshot(speed_infill=60, speed_wall=30, speed_support=36, speed_travel_layer_0=15,
@@ -418,7 +434,9 @@ def verify_dependencies(browser, base, output, *, all_settings=False):
     assert initial == snapshot()
 
     # Profiles are typed data. No executable expressions or hardware overrides.
-    for bad in ({"machine_width": 250}, {"support_infill_rate": "=1+2"}, {"support_pattern": "unknown"},
+    for bad in ({"layer_height": .4}, {"layer_height_0": .4}, {"speed_wall_x": 80},
+                {"print_sequence": "one_at_a_time"}, {"user_defined_print_order_enabled": True},
+                {"machine_width": 250}, {"support_infill_rate": "=1+2"}, {"support_pattern": "unknown"},
                 {"support_infill_angles": [1.5]}, {"support_extruder_nr": 1}, {"material_diameter": 1.8}):
         rejected = page.evaluate("""values=>{
           try { AD4Profiles.import({version:2,process:[{name:"Bad",values}],material:[]}); }
@@ -438,7 +456,7 @@ def verify_dependencies(browser, base, output, *, all_settings=False):
         **initial["exported"]["global"], "support_enable": True, "support_infill_rate": 30,
     }}], "material": []}
     page.evaluate("x=>localStorage.setItem('ffadv4-mosaic-custom-presets-v1', JSON.stringify(x))", old)
-    page.reload()
+    page.reload(wait_until="domcontentloaded")
     page.wait_for_function("document.body.dataset.ad4EditorState === 'ready'")
     page.evaluate(CONTROLS)
     assert library() == profiles
@@ -499,20 +517,36 @@ def verify_dependencies(browser, base, output, *, all_settings=False):
     expect(page.locator("#ad4-preset-note")).to_contain_text("Previous values restored")
     snapshot(layer_height=.3, top_layers=3, infill_sparse_thickness=.3, speed_print=40)
     preset()
-    for flag in ["support_mesh", "anti_overhang_mesh", "infill_mesh", "cutting_mesh"]:
+    for flag in sorted(MODIFIERS):
         preset()
         edit(**{flag: True})
-        settings = snapshot()["exported"]
-        data = check_settings({**settings, "/tmp/input/model.stl": {"extruder_nr": "0"}})
+        data = checked_export(snapshot()["exported"])
         try:
             slice_model(model, data)
         except SlicingError as exc:
             assert "no printable layers" in str(exc), (flag, exc)
         else:
             raise AssertionError(f"Modifier-only model was accepted: {flag}")
+    page.get_by_role("button", name="Print", exact=True).click()
+    page.evaluate("testSettings.edit({speed_print:48,cool_fan_speed:70})")
+    page.once("dialog", lambda dialog: dialog.accept("Button process"))
+    page.locator("#ad4-settings-save").click()
+    page.once("dialog", lambda dialog: dialog.accept("Button material"))
+    page.locator("#ad4-material-save").click()
+    saved = library()
+    assert saved["process"][-1]["values"]["speed_print"] == 48
+    assert "cool_fan_speed" not in saved["process"][-1]["values"]
+    assert saved["material"][-1]["values"]["cool_fan_speed"] == 70
+    assert "speed_print" not in saved["material"][-1]["values"]
+    page.screenshot(path=str(output / "scoped-profile-buttons.png"), full_page=True)
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.locator("#ad4-settings-reset").click()
+    snapshot(speed_print=40, cool_fan_speed=70)
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.locator("#ad4-material-reset").click()
+    snapshot(speed_print=40, cool_fan_speed=100)
     if all_settings:
-        from scripts.verify_cura_catalog import verify_catalog
-        verify_catalog(page, output, model)
+        verify_catalog(page, output)
     assert not errors, errors
     (output / "dependencies.json").write_text(json.dumps(report, indent=2))
     print("Cura dependency checks:", report, flush=True)

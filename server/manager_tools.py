@@ -192,15 +192,13 @@ def post(handler, action, url, bridge):
             raise ValueError('Incomplete file')
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / name
-            source.write_bytes(payload)
             if action == 'inspect':
+                source.write_bytes(payload)
                 return handler.json(200, json.loads(bridge.command('inspect', str(source), selected=False)))
-            bridge.require_safe_artillery_heating(payload, name)
-            output = Path(directory) / 'converted.gx'
-            bridge.command('convert', str(source), '--output', str(output), selected=False)
+            output, gx = bridge.prepare_safe_gx(payload, source)
             download_name = (gx_remote_filename(output, name, tags=tags)
                              if tags is not None else Path(name).with_suffix('.gx').name)
-            return reply_bytes(handler, output.read_bytes(), 'application/octet-stream', download_name)
+            return reply_bytes(handler, gx, 'application/octet-stream', download_name)
     body = handler.data()
     if not isinstance(body, dict):
         raise ValueError('JSON object required')

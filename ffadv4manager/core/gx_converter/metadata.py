@@ -11,6 +11,11 @@ from dataclasses import dataclass
 
 from .printers.registry import PrinterProfile
 
+BED_KEYS = ("first_layer_bed_temperature", "bed_temperature", "platform_temperature")
+NOZZLE_KEYS = ("nozzle_temperature", "first_layer_temperature", "temperature", "right_extruder_temperature")
+HEATER_COMMAND = re.compile(r"^(M104|M109|M140|M190)(?=[A-Z\s]|$)", re.I)
+HEATER_TARGET = re.compile(r"[SR]\s*([-+]?(?:\d+(?:\.\d*)?|\.\d+))(?=[TRSB\s*]|$)", re.I)
+
 
 @dataclass
 class PrintMetadata:
@@ -60,8 +65,8 @@ def _parse_print_time(value: str) -> int:
 
 def extract_metadata(lines: list[str], profile: PrinterProfile | None = None) -> PrintMetadata:
     meta = PrintMetadata()
-    command_bed = 0
-    command_nozzles = [0, 0]
+    command_bed = None
+    command_nozzles = [None, None]
     active_tool = 0
     speed_priority = -1
     time_keys = {
@@ -76,24 +81,25 @@ def extract_metadata(lines: list[str], profile: PrinterProfile | None = None) ->
     for line in lines:
         stripped = line.strip()
         if not stripped.startswith(";"):
-            # Cura normally emits heater commands without temperature comments.
-            # Read those for missing GX display metadata; preserve every command.
+            # Display peak commanded temperatures, including explicit heater-off.
             code = re.sub(r"\([^)]*\)", "", stripped.split(";", 1)[0]).strip()
             code = re.sub(r"^N\d+\s*", "", code, flags=re.I)
             tool = re.fullmatch(r"T([01])", code, flags=re.I)
             if tool:
                 active_tool = int(tool[1])
-            command = re.match(r"^(M104|M109|M140|M190)(?=[A-Z\s]|$)", code, re.I)
+            command = HEATER_COMMAND.match(code)
             if command:
-                targets = re.findall(r"[SR]\s*([-+]?(?:\d+(?:\.\d*)?|\.\d+))", code, re.I)
-                target = max((round(float(value)) for value in targets if 0 < float(value) <= 32767), default=0)
+                targets = map(float, HEATER_TARGET.findall(code))
+                target = max((round(value) for value in targets if 0 <= value <= 32767), default=None)
+                if target is None:
+                    continue
                 if command[1].upper() in ("M140", "M190"):
-                    command_bed = max(command_bed, target)
+                    command_bed = max(command_bed or 0, target)
                 else:
                     selected = re.search(r"T\s*(\d+)", code, re.I)
                     index = int(selected[1]) if selected else active_tool
                     if index in (0, 1):
-                        command_nozzles[index] = max(command_nozzles[index], target)
+                        command_nozzles[index] = max(command_nozzles[index] or 0, target)
             continue
         comment = stripped[1:].strip()
         if "=" in comment:
@@ -136,11 +142,11 @@ def extract_metadata(lines: list[str], profile: PrinterProfile | None = None) ->
             if vals and 0 <= vals[0] <= 32767:
                 meta.print_speed = vals[0]
                 speed_priority = speed_keys[key]
-        elif key in ("first_layer_bed_temperature", "bed_temperature", "platform_temperature"):
+        elif key in BED_KEYS:
             vals = _parse_int_list(value)
             if vals and vals[0] <= 32767:
                 meta.bed_temp = vals[0]
-        elif key in ("nozzle_temperature", "first_layer_temperature", "temperature", "right_extruder_temperature"):
+        elif key in NOZZLE_KEYS:
             vals = _parse_int_list(value)
             if vals and vals[0] <= 32767:
                 meta.nozzle_right = vals[0]
@@ -150,9 +156,12 @@ def extract_metadata(lines: list[str], profile: PrinterProfile | None = None) ->
             vals = _parse_int_list(value)
             if vals and vals[0] <= 32767:
                 meta.perimeter_shells = vals[0]
-    meta.bed_temp = meta.bed_temp or command_bed
-    meta.nozzle_right = meta.nozzle_right or command_nozzles[0]
-    meta.nozzle_left = meta.nozzle_left or command_nozzles[1]
+    if command_bed is not None:
+        meta.bed_temp = command_bed
+    if command_nozzles[0] is not None:
+        meta.nozzle_right = command_nozzles[0]
+    if command_nozzles[1] is not None:
+        meta.nozzle_left = command_nozzles[1]
     if profile:
         meta.multi_extruder_type = profile.multi_extruder_type
         if not profile.dual:

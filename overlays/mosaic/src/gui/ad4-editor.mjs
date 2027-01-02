@@ -1,7 +1,30 @@
 import {allowed, LIMITS, validate} from "./ad4-presets.mjs";
 import {FORMULA, owner, resetSetting, settingOrigin, supportsFormula} from "../settings/ad4-profile.mjs";
 
-const editable = id => allowed("process").has(id) || allowed("material").has(id);
+export function profileScope(id) {
+  if (allowed("process").has(id)) return "process";
+  if (allowed("material").has(id)) return "material";
+  return null;
+}
+
+// Inspect Cura's nested wall, skin and support speeds, not just direct children.
+// Initial layer speed has its own branch and can opt into the print formula.
+export function printSpeedWarning(group) {
+  const stack = group.containers.extruders[0];
+  const speeds = group.definitions.printer.settings.speed.children;
+  const fixed = [];
+  function visit(id, setting) {
+    const origin = settingOrigin(group, id);
+    if ((origin === "Manual" || origin === "Profile") && stack.is_setting_enabled(id)) {
+      fixed.push(`${setting.label} (${origin})`);
+    }
+    for (const child in setting.children) visit(child, setting.children[child]);
+  }
+  const children = speeds.speed_print.children;
+  for (const id in children) visit(id, children[id]);
+  visit("speed_layer_0", speeds.speed_layer_0);
+  return fixed.length ? `Not following Print Speed: ${fixed.join(", ")}. Review in Expert.` : "";
+}
 const display = x => String(Number(x.toPrecision(8)));
 // These density controls drive spacing, which is the value the engine reads.
 // Explain an explicit override instead of silently ignoring the density.
@@ -77,7 +100,7 @@ export function installEditor(group, sections, refresh, invalidate) {
       const reset = bar.querySelector(".ad4-setting-reset");
       if (!input || !reset) continue;
       const descriptor = stack.resolve_setting_definition(id);
-      const fixed = !editable(id);
+      const fixed = !profileScope(id);
       input.disabled = fixed;
       const {user, custom} = owner(group, id);
       const manual = Object.hasOwn(user.values, id), preset = Object.hasOwn(custom.values, id);
@@ -98,6 +121,10 @@ export function installEditor(group, sections, refresh, invalidate) {
       if (!fixed && enabled) {
         try {
           bounds = checkBounds(stack, descriptor, stack.resolve_setting(id), origin === "Auto");
+          if (id === "speed_print") {
+            const warning = printSpeedWarning(group);
+            if (warning) bounds.warning = bounds.warning ? bounds.warning + " " + warning : warning;
+          }
           const child = spacing.get(id);
           if (child && settingOrigin(group, child) !== "Auto") {
             const label = stack.resolve_setting_definition(child).label;
@@ -160,7 +187,7 @@ export function installEditor(group, sections, refresh, invalidate) {
 
   function edit(event) {
     const input = event.target, id = input.name;
-    if (!editable(id) || input.disabled) return;
+    if (!profileScope(id) || input.disabled) return;
     if (!pending.size) invalidate();
     input.setAttribute("data-ad4-draft", "");
     pending.set(id, {input});
@@ -189,7 +216,7 @@ export function installEditor(group, sections, refresh, invalidate) {
       if (keys.has(input.name)) input.removeAttribute("data-ad4-draft");
   }
   function reset(id) {
-    if (!editable(id)) return;
+    if (!profileScope(id)) return;
     const invalid = drafts.has(id) || pending.has(id);
     discard(new Set([id]));
     invalidate();
@@ -206,7 +233,7 @@ export function installEditor(group, sections, refresh, invalidate) {
     }
   }
   function followFormula(id) {
-    if (!editable(id) || !supportsFormula(id)) return;
+    if (!profileScope(id) || !supportsFormula(id)) return;
     invalidate();
     pending.set(id, {input: sections.querySelector('[name="' + id + '"]'), formula: true});
     flush();

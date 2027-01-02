@@ -5,13 +5,14 @@
 "use strict";
 const $ = id => document.getElementById(id);
 const staticPreview = window.__AD4_STATIC_PREVIEW__ === true;
+const uiDemo = window.__AD4_UI_DEMO__ === true;
 const root = document.body;
 
 /* The UI version is deliberately independent of the Python backend version.
  * The build system replaces REVISION_UI with the exact frontend checkout hash.
  * Neither a GitHub Pages preview nor a failed API request may invent a backend version.
  */
-const VERSION_UI = "0.7.1";
+const VERSION_UI = "0.7.2";
 const REVISION_UI = "__AD4_FRONTEND_REV__";
 const validRevision = value => /^[0-9a-f]{7,40}$/i.test(value || "");
 const versionStamp = document.createElement("div");
@@ -23,8 +24,9 @@ uiStamp.textContent = "UI v" + VERSION_UI + (validRevision(REVISION_UI) ? " · "
 uiStamp.title = "Frontend build " + (validRevision(REVISION_UI) ? REVISION_UI : "revision unavailable");
 const apiStamp = document.createElement("span");
 apiStamp.id = "ad4-version-api";
-apiStamp.textContent = staticPreview ? "API —" : "API …";
-apiStamp.title = staticPreview ? "No backend on GitHub Pages" : "Checking backend version";
+apiStamp.textContent = staticPreview ? "API —" : uiDemo ? "API · simulated" : "API …";
+apiStamp.title = staticPreview ? "No backend on GitHub Pages" :
+  uiDemo ? "Hardcoded browser-only simulator; no backend is deployed" : "Checking backend version";
 versionStamp.append(uiStamp, apiStamp);
 document.getElementById("viewer")?.append(versionStamp);
 let versionChecking=false,versionCheckedAt=0;
@@ -53,7 +55,7 @@ async function refreshBackendVersion() {
     clearTimeout(timeout);versionChecking=false;
   }
 }
-if (!staticPreview) {
+if (!staticPreview && !uiDemo) {
   refreshBackendVersion();
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) refreshBackendVersion();
@@ -68,7 +70,7 @@ sliceHud.id = "ad4-slice-progress-hud";
 sliceHud.hidden = true;
 sliceHud.setAttribute("role", "status");
 sliceHud.setAttribute("aria-live", "polite");
-sliceHud.innerHTML = '<div class="ad4-slice-hud-title"><strong>CuraEngine · Slicing</strong><strong id="ad4-slice-hud-percent">—</strong></div>'+
+sliceHud.innerHTML = '<div class="ad4-slice-hud-title"><strong>'+(uiDemo?"UI simulator · Slicing":"CuraEngine · Slicing")+'</strong><strong id="ad4-slice-hud-percent">—</strong></div>'+
   '<progress id="ad4-slice-hud-bar" max="100"></progress>'+
   '<div class="ad4-slice-hud-foot"><span id="ad4-slice-hud-stage">Preparing…</span>'+
   '<span id="ad4-slice-hud-elapsed"></span><button type="button" id="ad4-slice-hud-cancel">Cancel</button></div>';
@@ -2308,7 +2310,8 @@ function renderTools(){
  let tools=[];
  // Saved jobs are listed only in App, not duplicated in the Slice menu.
  if(current==="preview"){
-  tools=[openModel,removeModel,staticPreview?demoModel:runSlice];
+  tools=staticPreview?[openModel,removeModel,demoModel]:
+   uiDemo?[openModel,removeModel,demoModel,runSlice]:[openModel,removeModel,runSlice];
  }else if(current==="sliced"){
   if(globalThis.AD4StoredPreview)tools=[previewLayers,storedDetails,storedPrint];
   else if(savedPreviewOpen)tools=[previewLayers,openLibrary];
