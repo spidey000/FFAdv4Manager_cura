@@ -1,0 +1,49 @@
+name: Publish AD4 Studio demo to Vercel
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: ad4-vercel-production
+  cancel-in-progress: true
+
+jobs:
+  publish:
+    if: github.event.deleted == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out the demo publisher
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: ui-demo-mock
+          persist-credentials: false
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Install deployment and browser tools
+        run: |
+          npm install --global vercel@68.9.0
+          python3 -m venv .venv
+          .venv/bin/python -m pip install pytest playwright==1.56.0
+          if ! command -v google-chrome && ! command -v chromium; then
+            .venv/bin/python -m playwright install chromium
+          fi
+      - name: Authenticate to the demo project with GitHub OIDC
+        uses: vercel/authenticate-cli-action@1d60c0e74a487523ecfe0345df7d8045e187d70a # v1.0.0
+        with:
+          team: ${{ vars.VERCEL_ORG_ID }}
+      - name: Build, test and publish the pushed UI
+        env:
+          VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+        run: |
+          source .venv/bin/activate
+          bash publish/prepare.sh production
+          vercel deploy --prebuilt --prod --archive=tgz --yes \
+            --meta "mainSha=$GITHUB_SHA" --meta "githubCommitSha=$GITHUB_SHA" --meta githubCommitRef=main
