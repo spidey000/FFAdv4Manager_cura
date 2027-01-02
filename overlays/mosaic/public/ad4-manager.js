@@ -780,19 +780,29 @@ document.addEventListener("ad4:schedule-state",()=>{
  setHardwareAvailability(hardwareConnected);
  renderFiles();
 });
-// One status reader when the manager is closed. The manager's own poller owns
-// status while open; never compete with it, preflight, or a mutation. No camera,
-// M114 or other printer command is issued by the global status strip.
+// Reuse the live status + Z reader for an active archived job. No second
+// poller, camera, toolpath transfer or automatic file download in the header.
+function bannerNeedsLayer(state){
+ return printerIsAvailable(state)&&!state.stale&&state.has_print_source&&
+  isPrinting(state.machine_status)&&!/^PAUSED/i.test(state.machine_status);
+}
 let bannerPoll=null;
 function scheduleBannerPoll(delay){
  clearTimeout(bannerPoll);
  if(document.hidden||globalThis.__AD4_STATIC_PREVIEW__===true)return;
  bannerPoll=setTimeout(async()=>{
-  if(!dialog.open&&!busy&&!refreshPromise&&!globalThis.AD4PreflightOpen)await api("/status").catch(()=>{});
+  const track=bannerNeedsLayer(lastPrinterState);
+  let stabilizing=false;
+  if(!dialog.open&&!busy&&!refreshPromise&&!globalThis.AD4PreflightOpen){
+   const result=await api(track?"/current-job":"/status").catch(()=>null);
+   stabilizing=track&&result?.layer_total>0&&result.layer_current==null;
+  }
   const state=lastPrinterState;
-  scheduleBannerPoll(dialog.open?20000:
-   printerIsAvailable(state)&&isPrinting(state.machine_status)?12000:
-   printerIsAvailable(state)?45000:60000);
+  if(dialog.open)scheduleBannerPoll(20000);
+  else if(state?.refreshing)scheduleBannerPoll(1600);
+  else if(bannerNeedsLayer(state)&&(!track||stabilizing))scheduleBannerPoll(3000);
+  else if(printerIsAvailable(state))scheduleBannerPoll(isPrinting(state.machine_status)?12000:45000);
+  else scheduleBannerPoll(60000);
  },delay);
 }
 scheduleBannerPoll(1500);

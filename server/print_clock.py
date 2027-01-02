@@ -5,6 +5,7 @@ import json
 import os
 
 from ffadv4manager.core.discovery import DEFAULT_PORT
+from server.observability import legacy_print_start
 from server.trace_logging import event
 
 
@@ -45,13 +46,12 @@ def _update(data_dir, scope, change):
             if not isinstance(clocks, dict):
                 clocks = {}
             previous = clocks.get(scope)
-            current = change(previous)
+            # An empty record marks an endpoint already checked or retired.
+            # Deleting it would let the same historical start reappear.
+            current = change(previous) or {}
             if current == previous:
                 return current
-            if current is None:
-                del clocks[scope]
-            else:
-                clocks[scope] = current
+            clocks[scope] = current
             temporary = path.with_suffix('.tmp')
             temporary.write_text(json.dumps(clocks), encoding='utf-8')
             os.replace(temporary, path)
@@ -72,10 +72,31 @@ def clear(data_dir, scope):
     _update(data_dir, scope, lambda previous: None)
 
 
+def _recover(data_dir, scope, filename, observed, progress):
+    # Pre-clock logs have no endpoint. Require exactly one matching host:port
+    # bucket, plus the corresponding upload event in the retained log window.
+    try:
+        uploads = json.loads((data_dir / 'uploaded-files.json').read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(uploads, dict):
+        return None
+    owners = [key for key, files in uploads.items() if isinstance(files, dict) and filename in files]
+    if owners != [scope]:
+        return None
+    fields = uploads[scope][filename]
+    if not isinstance(fields, dict) or not isinstance(fields.get('uploaded_at'), str):
+        return None
+    start_at = legacy_print_start(data_dir, filename, fields['uploaded_at'], observed, progress)
+    if start_at:
+        return {'file': filename, 'started_at': start_at}
+    return None
+
+
 def elapsed(data_dir, scope, state, *, now=None):
     machine = str(state.get('machine_status')).upper()
-    if (state.get('stale') or not state.get('status_available') or
-            machine not in KNOWN_STATES or not (data_dir / 'print-clocks.json').is_file()):
+    if (state.get('stale') or not state.get('status_available') or machine not in KNOWN_STATES
+            or machine in FINISHED and not (data_dir / 'print-clocks.json').is_file()):
         return state
     name = state.get('current_file')
     if machine in ACTIVE and (not isinstance(name, str) or not name):
@@ -86,6 +107,8 @@ def elapsed(data_dir, scope, state, *, now=None):
     progress = int(progress) if isinstance(progress, (int, float)) and 0 <= progress <= 100 else None
 
     def observe(record):
+        if record is None and machine in ACTIVE:
+            record = _recover(data_dir, scope, name.rsplit('/', 1)[-1], observed, progress)
         if not isinstance(record, dict) or not record.get('file') or not record.get('started_at'):
             return None
         # A cached pre-start READY response cannot retire a newer start.

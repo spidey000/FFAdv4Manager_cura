@@ -11,7 +11,7 @@ const root = document.body;
  * The build system replaces REVISION_UI with the exact frontend checkout hash.
  * Neither a GitHub Pages preview nor a failed API request may invent a backend version.
  */
-const VERSION_UI = "0.7.0";
+const VERSION_UI = "0.7.1";
 const REVISION_UI = "__AD4_FRONTEND_REV__";
 const validRevision = value => /^[0-9a-f]{7,40}$/i.test(value || "");
 const versionStamp = document.createElement("div");
@@ -196,7 +196,8 @@ function updatePrinterStrip(state){
   const remaining=printerSeconds(state.remaining_seconds,state.remaining_seconds_estimate);
   const elapsedText=elapsed?compactPrintTime(elapsed.seconds):"—";
   const remainingText=remaining?(remaining.estimated?"≈":"")+compactPrintTime(remaining.seconds):"—";
-  const label=elapsed||remaining?elapsedText+" rem "+remainingText:"";
+  const label=remaining?elapsedText+" rem "+remainingText:elapsed?elapsedText:"";
+  times.hidden=!label;
   if(times.textContent!==label)times.textContent=label;
   const explanation="Elapsed "+elapsedText+"; remaining "+remainingText+
    ". Elapsed since start acknowledgement; ≈ from Z height and G-code timing; — unavailable.";

@@ -212,7 +212,7 @@ def display_status(force=False):
     except (OSError, ConfigError, ValueError, KeyError):
         return state
     state = print_clock.elapsed(DATA_DIR, print_clock.endpoint(values), state)
-    return current_job.with_remaining(state, scope)
+    return current_job.banner_status(sys.modules[__name__], state, scope)
 
 
 def cached_read(name, reader, ttl=30, force=False, *, argv=None):

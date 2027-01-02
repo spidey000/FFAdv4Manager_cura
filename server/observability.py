@@ -46,6 +46,57 @@ def _time(value):
         return None
 
 
+def legacy_print_start(data_dir, filename, uploaded_at, observed_at, progress):
+    """Match an old acknowledgement to a scoped upload, newest events first."""
+    uploaded = _time(uploaded_at)
+    observed = _time(observed_at)
+    if not uploaded or not observed or uploaded > observed:
+        return None
+    earliest = uploaded - timedelta(seconds=5)
+    started = None
+    for row in _records(data_dir):
+        name = row.get('event')
+        if name not in ('printer.schedule.started', 'printer.print.start_acknowledged',
+                        'printer.upload.confirmed', 'printer.status.observed',
+                        'printer.transaction.completed'):
+            continue
+        stamp = _time(row['timestamp'])
+        if not stamp or stamp > observed:
+            continue
+        if stamp < earliest:
+            break
+        remote = row.get('remote_path') or row.get('filename') or ''
+        if started:
+            # The old upload event preceded writing uploaded-files.json by
+            # a few milliseconds. Never attribute a same-name reupload.
+            if name == 'printer.upload.confirmed' and remote.rsplit('/', 1)[-1] == filename:
+                if abs((stamp - uploaded).total_seconds()) <= 5:
+                    return started.astimezone(timezone.utc).isoformat()
+                return None
+            continue
+        if name in ('printer.schedule.started', 'printer.print.start_acknowledged'):
+            if (row.get('print_started_at') or row.get('started') is False
+                    or remote.rsplit('/', 1)[-1] != filename or stamp < uploaded):
+                return None
+            started = stamp
+        elif name == 'printer.transaction.completed':
+            if row.get('action') == 'cancel' or row.get('operation') == 'selection':
+                return None
+        elif name == 'printer.status.observed' and row.get('status_available'):
+            machine = row.get('machine_status')
+            if machine in ('READY', 'IDLE', 'BUILDING_COMPLETED', 'COMPLETED', 'CANCELLED'):
+                return None
+            current = row.get('current_file')
+            if current and current.rsplit('/', 1)[-1] != filename:
+                return None
+            value = row.get('progress_percent')
+            if current and isinstance(value, (int, float)) and 0 <= value <= 100:
+                if progress is not None and int(value) > progress:
+                    return None
+                progress = int(value)
+    return None
+
+
 def severity(record):
     event = record.get('event', '')
     status = record.get('status')

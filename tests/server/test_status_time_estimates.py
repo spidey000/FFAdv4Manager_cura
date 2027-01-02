@@ -51,6 +51,60 @@ def assert_no_estimates(state):
     assert 'remaining_seconds_estimate' not in state
 
 
+@pytest.fixture
+def history(tmp_path):
+    logs = tmp_path / 'logs'
+    logs.mkdir()
+    start = datetime(2027, 1, 2, 6, 0, 3, tzinfo=timezone.utc)
+    upload = start - timedelta(hours=11)
+    remote = '0:/user/part.gx'
+    metadata = {metadata_scope(): {'part.gx': {'uploaded_at': upload.isoformat()}}}
+    bridge.FILE_METADATA_PATH.write_text(json.dumps(metadata))
+    (logs / 'operations.jsonl.1').write_text(json.dumps({
+        'event': 'printer.upload.confirmed', 'remote_path': remote,
+        'timestamp': (upload - timedelta(milliseconds=32)).isoformat()}))
+
+    def record(event, seconds=0, **fields):
+        with (logs / 'operations.jsonl').open('a') as stream:
+            stamp = (start + timedelta(seconds=seconds)).isoformat()
+            print(json.dumps({'event': event, 'timestamp': stamp, **fields}), file=stream)
+
+    return start, remote, record
+
+
+@pytest.mark.parametrize('event', ['printer.schedule.started', 'printer.print.start_acknowledged'])
+def test_clock_recovers_legacy_start_once_across_rotated_logs(history, tmp_path, event):
+    start, remote, record = history
+    record(event, remote_path=remote, started=True)
+    record('printer.status.observed', 30, **status(progress_percent=5))
+    sample = status(current_file='part.gx', progress_percent=15)
+    now = start + timedelta(minutes=110)
+    assert estimate(sample, now)['elapsed_seconds'] == 6600
+    (tmp_path / 'logs/operations.jsonl.1').unlink()
+    assert estimate(sample, now + timedelta(minutes=1))['elapsed_seconds'] == 6660
+    assert_no_estimates(estimate(status(machine_status='READY'), now + timedelta(minutes=2)))
+    assert_no_estimates(estimate(sample, now + timedelta(minutes=3)))
+
+
+@pytest.mark.parametrize('barrier', ['different_printer', 'idle', 'cancel', 'restart', 'different_file', 'cleared'])
+def test_history_does_not_revive_ambiguous_or_retired_jobs(history, tmp_path, barrier):
+    start, remote, record = history
+    record('printer.schedule.started', remote_path=remote, started=True)
+    if barrier == 'different_printer':
+        bridge.save_upload_metadata('part.gx', {}, scope=print_clock.endpoint({'host': '192.168.1.55'}))
+    elif barrier == 'idle':
+        record('printer.status.observed', 5, **status(machine_status='READY'))
+    elif barrier == 'cancel':
+        record('printer.transaction.completed', 5, action='cancel')
+    elif barrier == 'restart':
+        record('printer.status.observed', 5, **status(progress_percent=60))
+    elif barrier == 'different_file':
+        record('printer.print.start_acknowledged', 5, filename='other.gx')
+    else:
+        print_clock.clear(tmp_path, metadata_scope())
+    assert_no_estimates(estimate(status(), start + timedelta(minutes=110)))
+
+
 @pytest.mark.parametrize('percent', [0, 13, 15, 100, None])
 def test_elapsed_is_wall_time_not_sd_progress(percent):
     start = datetime(2027, 1, 2, 6, 0, 3, tzinfo=timezone.utc)

@@ -150,6 +150,16 @@ def _run(status):
     return status.get('current_file'), status.get('print_started_at'), status.get('sd_total')
 
 
+def _source(bridge, scope, name):
+    return _index(bridge).get(scope + ':' + name.rsplit('/', 1)[-1]) if name else None
+
+
+def banner_status(bridge, status, scope):
+    if _active(status):
+        status = {**status, 'has_print_source': bool(_source(bridge, scope, status.get('current_file')))}
+    return with_remaining(status, scope)
+
+
 def with_remaining(status, scope):
     """Reuse a recent Z observation without another M114 or loading the toolpath."""
     with LOCK:
@@ -193,7 +203,9 @@ def snapshot(bridge, *, fresh=False, include_position=True):
     name = status.get('current_file') or ''
     machine = str(status.get('machine_status', '')).upper()
     with LOCK:
-        source = _index(bridge).get(scope + ':' + name.rsplit('/', 1)[-1]) if active and name else None
+        source = _source(bridge, scope, name) if active else None
+        if active:
+            status = {**status, 'has_print_source': bool(source)}
         if not source:
             TRACKERS.pop(scope, None)
         else:

@@ -20,7 +20,7 @@ CODE = b'G90\nM83\nG1 Z.3\nG1 X20 E1\nG1 Y20 E1\nG1 X0 E1\nG1 Y0 E1\nG1 Z.5\nG1 
 def run():
     source = {'kind': 'server_upload', 'sha256': 'a' * 64, 'remote_verified': False, 'name': 'part.gcode'}
     state = {'status': {'machine_status': 'BUILDING_FROM_SD', 'current_file': '/data/part.gx', 'progress_percent': 42,
-                        'elapsed_seconds': 6600, 'remaining_seconds_estimate': 6000},
+                        'has_print_source': True, 'elapsed_seconds': 6600, 'remaining_seconds_estimate': 6000},
              'position': {'X': 10, 'Y': 0, 'Z': .5}, 'active': True, 'source': source, 'job_token': 'fixture',
              'layer_current': 2, 'layer_total': 3, 'layer_estimated': True, 'geometry_available': True, 'download_supported': True}
     geometry = {**parse_toolpath(CODE, 'part.gcode'), 'job_token': 'fixture', 'source': source}
@@ -48,7 +48,10 @@ def run():
             return route.fulfill(status=200, content_type='application/json', body=json.dumps({'source': source}))
         if path.startswith('/current-job/toolpath'): data = geometry
         elif path == '/current-job': data = state
-        elif path == '/status': data = state['status']
+        elif path == '/status':
+            data = dict(state['status'])
+            if '/current-job' not in requests:
+                data.pop('remaining_seconds_estimate', None)
         elif path.startswith('/files?'): data = [{'path':'/data/part.gx','name':'part.gx','viewable':True,'source_downloaded':False,
                                                     'uploaded_at':'2026-12-13T10:00:00+00:00','estimated_seconds':500}]
         elif path == '/files': data = ['/data/part.gx']
@@ -76,6 +79,13 @@ def run():
                 page.goto('http://127.0.0.1:' + str(server.server_port), wait_until='domcontentloaded')
                 page.wait_for_function('globalThis.AD4LiveRenderer && document.body.dataset.ad4EditorState==="ready" && document.querySelector("#ad4-v3-top [data-route=printer]")', timeout=45000)
                 original = page.evaluate('globalThis.app.gui.slicer.exported_gcode')
+                if width == 320:
+                    # Cold start: the user has not opened Printer or enabled a camera.
+                    strip = page.locator('#ad4-strip-times')
+                    expect(strip).to_have_text('1h50m rem ≈1h40m', timeout=15000)
+                    assert '/current-job' in requests
+                    assert not any(path.startswith(('/camera', '/current-job/')) for path in requests)
+                    page.screenshot(path='/tmp/ad4-cold-print-banner.png')
                 page.locator('#ad4-v3-top [data-route="printer"]').click()
                 assert page.locator("#ad4-printer-shell").get_attribute("open") is None
                 page.wait_for_function('document.querySelector("#ad4-printer-progress-text").textContent === "42%"',timeout=15000)

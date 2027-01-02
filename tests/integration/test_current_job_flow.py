@@ -71,6 +71,7 @@ else: raise RuntimeError(args)
         assert selected['profile'] == 'same-connection'
         live = request('/api/printer/current-job')
         for sample in (live['status'], request('/api/printer/status')):
+            assert sample['has_print_source'] is True
             assert 0 <= sample['elapsed_seconds'] < 10
             assert 'elapsed_seconds_estimate' not in sample
             assert 'remaining_seconds_estimate' not in sample

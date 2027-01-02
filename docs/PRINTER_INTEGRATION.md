@@ -172,7 +172,7 @@ cached observations; explicit Refresh bypasses browser and file-list caches.
 
 | Data | When requested |
 | --- | --- |
-| Header printer status | Every 30 seconds while visible and Printer is closed |
+| Header printer status | While visible and Printer is closed: every 45 seconds when idle, 12 seconds when printing. For a print with a retained source it uses live status and Z instead of status alone (3 seconds while acquiring the layer). No camera or file download. |
 | Printer status | Every 10 seconds while open; 30 seconds when unavailable |
 | Initial background sample | A short follow-up while `refreshing` is true |
 | Live status/position | Every 3 seconds while Toolpath is enabled on the visible Printer overview; slower when idle or failing |
@@ -256,7 +256,10 @@ to a uniform height, not the previous job's source.
 **Elapsed** measures wall time since the printer acknowledged a scheduled,
 uploaded or stored-file start from AD4 Studio. It includes warm-up and pauses.
 The start survives a server restart and is scoped to the printer and file.
-An unknown start displays `—`, not a duration inferred from SD progress.
+For a print already running during an upgrade, AD4 Studio can recover the
+acknowledgement from retained logs if the filename and upload time identify
+one printer and no intervening stop or restart is recorded. An unknown start
+is never inferred from SD progress. The header hides unavailable timing pairs.
 **Remaining** is an estimate based on stable Z observations and the G-code
 timeline. Cura's `TIME_ELAPSED` markers describe completed layers, so the
 estimate includes the current layer. It is not a second-by-second countdown.

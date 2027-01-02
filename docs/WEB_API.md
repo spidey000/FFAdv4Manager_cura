@@ -47,7 +47,7 @@ El desplegable **App → Server activity** usa dos rutas autenticadas de solo le
 | Método | Ruta | Función |
 | --- | --- | --- |
 | GET | `/api/printer/session` | Estado y selección de conexión actuales |
-| GET | `/api/printer/status` | Estado observado y temperaturas (`status --json`) |
+| GET | `/api/printer/status` | Estado y temperaturas. Durante la impresión, `has_print_source` indica si hay código local para el seguimiento por Z; `print_started_at` y `elapsed_seconds` aparecen si se conoce el inicio. |
 | POST | `/api/printer/discover` | Detecta y verifica Adventurer 4 por TCP en la LAN del servidor, sin cambiar la selección |
 | GET | `/api/printer/files` | Listado de archivos; `?details=1` agrega metadatos disponibles |
 | GET | `/api/printer/profiles` | Perfiles de conexión |
