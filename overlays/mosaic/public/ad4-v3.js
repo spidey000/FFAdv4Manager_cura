@@ -11,7 +11,7 @@ const root = document.body;
  * The build system replaces REVISION_UI with the exact frontend checkout hash.
  * Neither a GitHub Pages preview nor a failed API request may invent a backend version.
  */
-const VERSION_UI = "0.7.1";
+const VERSION_UI = "0.7.2";
 const REVISION_UI = "__AD4_FRONTEND_REV__";
 const validRevision = value => /^[0-9a-f]{7,40}$/i.test(value || "");
 const versionStamp = document.createElement("div");
@@ -1400,8 +1400,8 @@ const app=make("section","ad4-v3-app");app.id="ad4-v3-app";
 app.innerHTML='<h2>App settings</h2><p>AD4 Studio · FlashForge Adventurer 4</p>'+
 '<details class="ad4-v3-app-card ad4-app-disclosure" id="ad4-saved-library">'+
 '<summary><strong>'+svg("file")+' Saved jobs</strong><span id="ad4-saved-count" role="status">—</span></summary>'+
-'<div class="ad4-saved-content"><small>On this device · up to 7 days · up to 20 jobs / 250 MB</small>'+
-'<label class="ad4-saved-search">Find a job<input id="ad4-saved-search" type="search" placeholder="Model or G-code name" autocomplete="off"></label>'+
+'<div class="ad4-saved-content"><small>On this device · 7 days max · 20 jobs or 250 MB</small>'+
+'<label class="ad4-saved-search">'+svg("search")+'<input aria-label="Find a job" id="ad4-saved-search" type="search" placeholder="Search by model or G-code name" autocomplete="off"></label>'+
 '<div id="ad4-saved-list" class="ad4-saved-list" aria-live="polite"></div></div></details>'+
 '<section class="ad4-v3-app-card" id="ad4-job-files" aria-labelledby="ad4-job-files-title">'+
 '<strong id="ad4-job-files-title">'+svg("save")+' GX job files</strong>'+
@@ -2125,6 +2125,13 @@ function setSavedId(id){try{if(id)localStorage.setItem(SAVED_SELECTION,id);else 
 function savedButton(label,action){
  const button=make("button",null,label);button.type="button";button.addEventListener("click",action);return button;
 }
+const savedDate=new Intl.DateTimeFormat("en-GB",{day:"numeric",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
+function savedAction(icon,label,action,shortLabel=label){
+ const button=savedButton(shortLabel,action);
+ button.setAttribute("aria-label",label);button.title=label;
+ button.insertAdjacentHTML("afterbegin",svg(icon));
+ return button;
+}
 function renderSavedLibrary(){
  const list=$("ad4-saved-list"),count=$("ad4-saved-count");if(!list)return;
  list.replaceChildren();count.textContent=String(savedEntries.length);
@@ -2133,19 +2140,21 @@ function renderSavedLibrary(){
  if(!visible.length){list.append(make("p","ad4-saved-empty",savedEntries.length?"No saved jobs match.":"No saved jobs on this device yet. Completed slices appear here."));return}
  for(const entry of visible){
   const card=make("article","ad4-saved-job"),title=make("strong",null,entry.name);
-  const meta=make("small",null,new Date(entry.createdAt).toLocaleString()+" · "+
+  const meta=make("small",null,savedDate.format(new Date(entry.createdAt))+" · "+
    (Number.isFinite(entry.bytes)?(entry.bytes/1048576).toFixed(1)+" MB · ":"")+
    (entry.hasModel?"Model + G-code":"G-code only"));
   const buttons=make("div","ad4-saved-actions");
-  const restore=savedButton("Restore",()=>restoreSaved(entry.id));
+  const restore=savedAction("back","Restore",()=>restoreSaved(entry.id));
   restore.disabled=!entry.hasModel;
   if(!entry.hasModel)restore.title="Only the G-code was saved; model and settings unavailable";
   buttons.append(restore,
-   savedButton("View layers",()=>showRecovered(entry.id)),
-   savedButton("Download G-code",()=>downloadRecovered(entry.id)),
-   savedButton("Delete",()=>forgetRecoveredSlice(entry.id)));
+   savedAction("layers","View layers",()=>showRecovered(entry.id),"Layers"),
+   savedAction("download","Download G-code",()=>downloadRecovered(entry.id),"G-code"),
+   savedAction("trash","Delete",()=>forgetRecoveredSlice(entry.id)));
+  card.setAttribute("aria-label",entry.name);
   card.append(title,meta,buttons);list.append(card);
  }
+ globalThis.AD4Icons?.hydrate(list);
 }
 $("ad4-saved-search")?.addEventListener("input",renderSavedLibrary);
 function offerSavedModel(entry){

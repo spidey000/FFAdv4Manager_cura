@@ -259,18 +259,26 @@ body[data-ad4-screen=app] #viewer{opacity:0;pointer-events:none}
 #ad4-presets-toggle[aria-expanded=true]::after{transform:rotate(225deg)}
 #ad4-saved-count{border-radius:8px;background:#224532;color:#a8e7bf;padding:6px 9px;font-weight:700}
 .ad4-saved-content{display:grid;gap:12px;padding:8px 0 10px}
-.ad4-saved-search{display:grid;gap:6px;color:#c3d6c9;font-size:12px}
-.ad4-saved-search input{width:100%;min-width:0;box-sizing:border-box;min-height:44px;padding:10px 12px;
- background:#111e19;border:1px solid #405a4b;border-radius:10px;color:#f2f7f3;font:inherit;font-size:16px}
-.ad4-saved-list{display:grid;gap:9px;min-width:0}
-.ad4-saved-job{min-width:0;display:grid;gap:6px;padding:12px;background:#15221b;border:1px solid #34493b;border-radius:11px}
-.ad4-saved-job strong{overflow-wrap:anywhere;line-height:1.35}
-.ad4-saved-job small{font-size:11px}
-.ad4-saved-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
-#ad4-v3-app .ad4-saved-actions button{min-width:0;min-height:44px;padding:8px 6px;white-space:normal;line-height:1.25}
-#ad4-v3-app .ad4-saved-actions button:first-child{background:#356e4d;border-color:#70a47a;color:#fff}
-#ad4-v3-app .ad4-saved-actions button:disabled{background:#26382d;border-color:#425447;color:#a6bbaa;opacity:.65;cursor:not-allowed}
-#ad4-v3-app .ad4-saved-actions button:last-child{border-color:#745849;color:#f6ccbd}
+.ad4-saved-search{display:flex;align-items:center;gap:8px;padding:0 12px;color:#a8bbb3;
+ background:#101a17;border:1px solid #3e5349;border-radius:11px}
+.ad4-saved-search:focus-within{border-color:#b9ccc4}
+.ad4-saved-search svg{width:17px!important;height:17px!important}
+.ad4-saved-search input{flex:1;min-width:0;min-height:44px;background:transparent;color:#edf6f1;
+ border:0;padding:0;font:inherit;font-size:13px}
+.ad4-saved-search input::placeholder{color:#98aca3}
+.ad4-saved-list{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;min-width:0}
+.ad4-saved-job{min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:5px;padding:12px 12px 7px;background:#131d1a;border:1px solid #31423b;border-radius:12px}
+.ad4-saved-job strong{overflow-wrap:anywhere;line-height:1.35;font-size:13px}
+.ad4-saved-job small{font-size:11px;font-variant-numeric:tabular-nums;color:#afc2b9}
+.ad4-saved-actions{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:4px -6px 0;padding-top:5px;border-top:1px solid #2c3b35}
+#ad4-v3-app .ad4-saved-actions button{min-width:0;min-height:48px;display:flex;flex-direction:column;align-items:center;
+ justify-content:center;gap:4px;background:transparent;border:0;color:#d4e2db;font-weight:600;font-size:11px;padding:2px}
+#ad4-v3-app .ad4-saved-actions button:enabled:active{background:#2b3c31}
+.ad4-saved-actions .ad4-lucide .ad4-icon-svg{width:18px;height:18px}
+#ad4-v3-app .ad4-saved-actions button:first-child{color:var(--v3-green)}
+#ad4-v3-app .ad4-saved-actions button:disabled{color:#9baaa3;opacity:.55;cursor:not-allowed}
+#ad4-v3-app .ad4-saved-actions button:last-child{color:#f2a59c}
+@media(min-width:730px){.ad4-saved-list{grid-template-columns:repeat(2,minmax(0,1fr))}.ad4-saved-actions{align-self:end}}
 .ad4-saved-empty{color:#bacdc0;margin:0;line-height:1.5}
 .ad4-cost-form{display:grid;gap:12px;padding:8px 0 10px}
 .ad4-cost-form p{margin:0;color:var(--v3-muted);line-height:1.45}
@@ -2111,8 +2119,8 @@ body[data-ad4-screen=printer] #ad4-v3-printer-page{
  gap:11px!important
 }
 #ad4-v3-printer-page #ad4-manager #ad4-live-job>.ad4-printer-current{
- display:grid!important;gap:12px!important;
- padding:0 0 14px!important;
+ display:grid!important;gap:8px!important;
+ padding:0 0 10px!important;
  border-bottom:1px solid var(--v3-border)!important
 }
 #ad4-v3-printer-page .ad4-printer-section-title h3{
@@ -2145,7 +2153,7 @@ body[data-ad4-screen=printer] #ad4-v3-printer-page{
  content:"";width:8px;height:8px;border-radius:50%;background:var(--v3-green)
 }
 #ad4-v3-printer-page #ad4-printer-job-name{
- font-size:16px!important;font-weight:675!important;line-height:1.45
+ font-size:14px!important;font-weight:600!important;line-height:1.35;overflow-wrap:anywhere;color:#d3dfdc
 }
 #ad4-v3-printer-page .ad4-printer-progress-inline{
  display:flex;align-items:center;gap:12px;min-width:0
@@ -2159,25 +2167,25 @@ body[data-ad4-screen=printer] #ad4-v3-printer-page{
  box-shadow:0 0 9px color-mix(in srgb,var(--v3-green) 18%,transparent)
 }
 #ad4-v3-printer-page #ad4-printer-progress-text{
- flex:0 0 auto;min-width:32px;font-size:16px;color:var(--v3-ink);
+ flex:0 0 auto;min-width:32px;font-size:19px;color:var(--v3-green);
  text-align:right;font-variant-numeric:tabular-nums
 }
 #ad4-v3-printer-page #ad4-live-job .ad4-printer-job-metrics{
  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0!important
 }
-#ad4-v3-printer-page .ad4-printer-print-time{
- display:flex;gap:12px;align-items:center;min-width:0;
- padding:3px 12px
+#ad4-v3-printer-page .ad4-printer-job-metrics>.ad4-printer-print-time{
+ display:flex;gap:7px;align-items:center;min-width:0;
+ padding:3px 0 3px 10px
 }
 #ad4-v3-printer-page .ad4-printer-print-time:first-child{padding-left:0}
 #ad4-v3-printer-page .ad4-printer-print-time+.ad4-printer-print-time{
  border-left:1px solid var(--v3-border)
 }
 #ad4-v3-printer-page .ad4-printer-print-time>.ad4-printer-icon{
- flex:0 0 28px;color:var(--v3-muted)
+ flex:0 0 18px;display:flex;color:var(--v3-muted)
 }
 #ad4-v3-printer-page .ad4-printer-print-time>.ad4-printer-icon svg{
- width:25px;height:25px
+ width:18px;height:18px
 }
 #ad4-v3-printer-page .ad4-printer-print-time>div{display:grid;gap:4px;min-width:0}
 #ad4-v3-printer-page .ad4-printer-print-time strong{
@@ -2193,7 +2201,7 @@ body[data-ad4-screen=printer] #ad4-v3-printer-page{
 }
 #ad4-v3-printer-page #ad4-manager #ad4-live-job .ad4-live-visual-head{
  display:flex;align-items:center;justify-content:space-between;
- gap:6px;min-height:44px;padding:0 1px 7px
+ gap:6px;min-height:44px;padding:0 1px 3px
 }
 #ad4-v3-printer-page #ad4-manager #ad4-live-job button.ad4-live-expand{
  display:flex!important;align-items:center!important;justify-content:flex-start!important;
@@ -2241,12 +2249,22 @@ body[data-ad4-screen=printer] #ad4-v3-printer-page{
  color:var(--v3-muted);font-size:11px!important
 }
 #ad4-v3-printer-page #ad4-manager #ad4-live-job .ad4-monitor-controls{
- display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:8px!important;
- margin:0!important
+ display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:6px!important;margin:0!important
 }
 #ad4-v3-printer-page #ad4-manager #ad4-live-job .ad4-monitor-controls button{
- min-width:0!important;padding:7px 6px!important;
- font-size:11px!important;line-height:1.25
+ min-width:0!important;padding:7px 3px!important;display:flex!important;flex-direction:column;align-items:center;
+ justify-content:center;gap:5px!important;border-radius:11px!important;
+ font-size:clamp(10px,2.7vw,12px)!important;line-height:1.25;white-space:normal!important
+}
+#ad4-v3-printer-page #ad4-live-job .ad4-monitor-controls button span{display:flex}
+#ad4-v3-printer-page #ad4-live-job .ad4-monitor-controls svg{width:18px;height:18px}
+@media(max-width:480px){
+ #ad4-v3-printer-page .ad4-printer-print-time>div>span{font-size:10px!important}
+ #ad4-v3-printer-page .ad4-printer-print-time strong{font-size:14px!important}
+ #ad4-v3-printer-page .ad4-printer-job-metrics>.ad4-printer-print-time{position:relative;display:grid;gap:0}
+ #ad4-v3-printer-page .ad4-printer-print-time>.ad4-printer-icon{position:absolute;top:2px}
+ #ad4-v3-printer-page .ad4-printer-print-time>.ad4-printer-icon svg{width:14px;height:14px}
+ #ad4-v3-printer-page .ad4-printer-print-time>div>span{padding-left:19px;line-height:14px}
 }
 #ad4-v3-printer-page #ad4-manager [data-printer-feature=controls] h3{
  display:flex;align-items:center;gap:10px;font-size:16px!important
@@ -2304,7 +2322,7 @@ body[data-ad4-screen=printer] #ad4-v3-printer-page{
  #ad4-v3-printer-page #ad4-manager #ad4-live-job .ad4-live-visual{padding:6px}
  #ad4-v3-printer-page #ad4-manager #ad4-live-job .ad4-live-canvas,
  #ad4-v3-printer-page #ad4-manager #ad4-live-job .ad4-live-camera-wrap{
-  height:clamp(155px,47vw,240px)!important
+  height:clamp(112px,33vw,220px)!important
  }
  #ad4-v3-printer-page #ad4-manager #ad4-live-job .ad4-live-canvas:empty,
  #ad4-v3-printer-page #ad4-manager #ad4-live-job:has(#ad4-live-camera[hidden]) .ad4-live-camera-wrap{

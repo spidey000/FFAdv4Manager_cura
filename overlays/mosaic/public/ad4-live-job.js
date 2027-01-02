@@ -15,12 +15,12 @@
   <div><span>X</span><strong id="ad4-live-x">—</strong></div>
   <div><span>Y</span><strong id="ad4-live-y">—</strong></div>
   <div><span>Z</span><strong id="ad4-live-z">—</strong></div>
-  <div><span>Estimated layer</span><strong id="ad4-live-layer">—</strong></div>
+  <div><span title="Estimated layer">Est. layer</span><strong id="ad4-live-layer">—</strong></div>
  </div>
  <p id="ad4-live-position" role="status" class="ad4-live-position-text">XYZ — · Estimated layer —</p>
  <div class="ad4-tools ad4-monitor-controls">
-  <button id="ad4-live-right" type="button">Right wall view</button>
-  <button id="ad4-live-fetch" type="button" disabled>Fetch printer file</button>
+  <button id="ad4-live-right" type="button" aria-label="Right wall view"><span data-ad4-icon="orient" aria-hidden="true"></span>Right wall view</button>
+  <button id="ad4-live-fetch" type="button" disabled aria-label="Fetch printer file"><span data-ad4-icon="download" aria-hidden="true"></span>Fetch printer file</button>
  </div>`;
  manager.querySelector(".ad4-grid").after(section);
  let nextReadAt=0;
