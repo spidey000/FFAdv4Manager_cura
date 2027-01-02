@@ -10,7 +10,8 @@
 [![GitHub Pages](https://github.com/spidey000/FFAdv4Manager_cura/actions/workflows/pages.yml/badge.svg)](https://spidey000.github.io/FFAdv4Manager_cura/)
 [![License: GPLv3 / AGPLv3](https://img.shields.io/badge/license-GPLv3%20%2B%20AGPLv3-informational)](#licencias-y-créditos)
 
-[**Probar la demo**](https://spidey000.github.io/FFAdv4Manager_cura/) ·
+[**Probar la impresora simulada**](https://ad4-ui-demo-preview.vercel.app/) ·
+[**Editor en GitHub Pages**](https://spidey000.github.io/FFAdv4Manager_cura/) ·
 [**Guía de uso**](docs/GUIA_DE_USO.md) ·
 [**Instalar**](#instalación-en-linux) ·
 [**Documentación técnica**](#documentación-y-desarrollo)
@@ -21,7 +22,9 @@
 
 AD4 Studio es una aplicación web para preparar y supervisar impresiones con una **FlashForge Adventurer 4**. Su objetivo es reunir en una sola interfaz la edición del modelo, los ajustes de Cura, la revisión de las capas y el control de la impresora. Puedes usarla desde un ordenador o un móvil; el laminado y la comunicación con la impresora los hace un servidor Linux, no el navegador.
 
-**¿Es tu primera vez?** Prueba la [demo pública](https://spidey000.github.io/FFAdv4Manager_cura/) sin instalar nada, o sigue la [guía de uso](docs/GUIA_DE_USO.md) si ya tienes acceso a una instalación. La demo permite cargar y editar modelos y explorar los ajustes, pero **no lamina, no se conecta a tu red y no imprime**. La instalación Linux puede laminar y exportar archivos aunque la impresora no esté conectada.
+**¿Es tu primera vez?** En la [demo de Vercel](https://ad4-ui-demo-preview.vercel.app/), abre **Simulator → Printing** para ver cómo avanzan el porcentaje y los tiempos. Es la misma interfaz que se instala en Linux, con respuestas simuladas en la pestaña. **No hay servidor de AD4, laminado real ni conexión a una impresora.** [Cómo publicarla desde el mismo código](docs/DEPLOY_VERCEL.md).
+
+La [demo de GitHub Pages](https://spidey000.github.io/FFAdv4Manager_cura/) permite explorar el editor con los controles de impresión desactivados. Si tienes una instalación Linux, sigue la [guía de uso](docs/GUIA_DE_USO.md): puedes laminar y exportar archivos aunque la impresora no esté conectada.
 
 ## Así se ve
 
@@ -157,6 +160,7 @@ Para acceso remoto o para actualizar un servicio ya instalado, consulta la [guí
 | [API web](docs/WEB_API.md) | Endpoints locales y requisitos de autorización |
 | [Acceso a `/data` y descarga remota](docs/descubrimientos/AD4_ACCESO_DATA_Y_DESCARGA_REMOTA.md) | Investigación de seguridad y PoC de descarga de archivos de la Adventurer 4 v2.2.4 |
 | [Formato GX](docs/AD4_GX_METADATA.md) | Metadatos, miniaturas y validación |
+| [Demo pública en Vercel](docs/DEPLOY_VERCEL.md) | Publicar la UI local sin backend y probar cambios en Preview |
 | [Despliegue protegido](docs/DEPLOY_CLOUDFLARE.md) | Acceso remoto y seguridad |
 | [Auditoría de UI](docs/AD4_UI_REGRESSION_TESTS.md) y [avisos del visor](docs/VIEWER_ERROR_CODES.md) | Pruebas y diagnóstico de problemas de importación, laminado y previsualización |
 | [Backlog de interfaz](docs/AD4_STUDIO_UI_BACKLOG.md) | Referencia histórica de diseño; no describe qué está disponible hoy |

@@ -1,6 +1,7 @@
 .venv/
 .local/
 frontend/
+.vercel/
 __pycache__/
 .pytest_cache/
 *.pyc
