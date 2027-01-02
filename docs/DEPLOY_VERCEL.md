@@ -1,75 +1,52 @@
-# Publicar la UI de AD4 Studio en Vercel sin backend
+# Publicar la UI de main en Vercel sin backend
 
-[Abre la demo pública](https://ad4-ui-demo-preview.vercel.app/) y pulsa **Simulator → Printing**. El reloj inicial es 60×: una impresión ficticia de 45 minutos tarda unos 45 segundos. Puedes pausar, reanudar y cancelar sin conectar una impresora. Las temperaturas, la cámara, los archivos y el laminado son simulados. **No uses el G-code de la demo para imprimir.**
+La [demo pública](https://ad4-ui-demo-preview.vercel.app/) usa el entorno **Production del proyecto de prueba `ad4-ui-demo-preview`**, no el de la impresora. Se puede visitar sin cuenta de Vercel. Las URL de Preview y de despliegues individuales pueden requerir autenticación. No desactives la protección de otros proyectos.
 
-## Una interfaz, dos modos
+## Una única UI
 
-Edita la UI una sola vez en [overlays/mosaic/](../overlays/mosaic/). Para comparar Linux con Vercel usa **el mismo commit**, no solo el mismo número de versión. Ambos modos usan el mismo MosaicSlicer fijado por Git, [scripts/prepare_mosaic.py](../scripts/prepare_mosaic.py) y `npm run build:prod`. El directorio `frontend/` se genera de nuevo en cada compilación: no lo edites ni lo subas a Git.
+Mantén el código de la aplicación en [main](https://github.com/spidey000/FFAdv4Manager_cura/tree/main). Usa **otro directorio** para esta rama: no cambies la rama de tu instalación local. No copies `frontend/`, no mezcles `main` en `ui-demo-mock` y no subas `dist/` ni `.vercel/`.
 
-- **Instalación local:** [scripts/install.sh](../scripts/install.sh) sin `AD4_UI_DEMO` prepara la UI para el servidor real. Sigue la [instalación en Linux](../README.md#instalación-en-linux).
-- **Vercel:** [vercel.json](../vercel.json) ejecuta [scripts/build-vercel-ui-demo.sh](../scripts/build-vercel-ui-demo.sh) con `AD4_UI_DEMO=1` durante la preparación. Se añaden el aviso, el panel y el [simulador del navegador](../overlays/mosaic/public/ad4-ui-demo.js) antes de las peticiones de la UI. Solo se publica la salida estática de `frontend/dist/`. No instales el servidor, CuraEngine, funciones, proxies ni credenciales de impresora en Vercel.
+Cada compilación ejecuta `publish/build.sh`: descarga el último `main` remoto en un directorio temporal, inicializa sus dependencias en las revisiones fijadas por esa rama y ejecuta su `scripts/prepare_mosaic.py` y el build de producción de la UI. `publish/simulator.py` conecta la simulación solo en el frontend generado: carga las respuestas locales antes del cliente HTTP, habilita el ejemplo 3DBenchy y usa imágenes simuladas. Si cambia un punto de integración, el proceso falla en vez de publicar una UI sin aislar. El directorio temporal se borra al salir.
 
-## Preparar una copia de trabajo
+La sincronización ocurre al **compilar**. Un push a `main` por sí solo no cambia el sitio. Para publicar lo último, repite el paso de publicación; no reutilices una compilación anterior. El SHA completo aparece en la consola y en `.main-revision`; el identificador corto se muestra en la UI.
 
-Usa un directorio distinto del que sirve la instalación real: **compilar la demo reemplaza `frontend/`**. Necesitas Git, Bash, Python 3.10+ con `venv`, Node.js 20+, npm, `jq`, [Vercel CLI](https://vercel.com/docs/cli) y acceso al proyecto de la demo. Para probarla como visitante no necesitas cuenta.
+## Preparación inicial
+
+Necesitas Git, Bash, Node.js con npm, Python 3 con `venv`, `jq`, `diff`, la CLI `vercel` y acceso a Internet. Para desplegar necesitas permiso en el proyecto de prueba. No necesitas una impresora, CuraEngine, credenciales de impresora ni el servidor de AD4.
 
 ```bash
-git clone --branch ui-demo-mock https://github.com/spidey000/FFAdv4Manager_cura.git ad4-vercel
-cd ad4-vercel
+git clone --single-branch --branch ui-demo-mock https://github.com/spidey000/FFAdv4Manager_cura.git ad4-publicacion
+cd ad4-publicacion
 python3 -m venv .venv
-.venv/bin/python -m pip install pytest playwright
-.venv/bin/python -m playwright install chromium
+source .venv/bin/activate
+python3 -m pip install pytest playwright
+python3 -m playwright install chromium
 vercel login
-vercel link --project ad4-ui-demo-preview
+vercel link --project ad4-ui-demo-preview --scope jodin0099s-projects
 ```
 
-Si la copia ya está vinculada, omite `vercel link`. Comprueba en `vercel project inspect ad4-ui-demo-preview` el equipo y el proyecto. No conectes el repositorio a despliegues automáticos. `.vercel/` contiene ajustes y puede contener secretos: déjala fuera de Git.
+Enlaza únicamente el directorio de publicación al proyecto existente. No hace falta conectar el repositorio a la integración Git de Vercel. En sesiones posteriores, entra en `ad4-publicacion`, ejecuta `git pull --ff-only` para actualizar el proceso de publicación y activa `.venv`.
 
-## Elegir el destino
+## Publicación
 
-- **`preview`** para probar cambios sin cambiar la URL estable. Es la opción habitual después del primer despliegue.
-- **`production`** para publicar o actualizar la demo pública en `ad4-ui-demo-preview.vercel.app`. Es Production **del proyecto de demostración**, no del servicio Linux. Vercel exige que el [primer despliegue de un proyecto](https://vercel.com/docs/deployments/environments#first-deployment) sea de producción. Si aparece `first_deployment_production` y solo quieres una Preview, detente.
-
-Desde la raíz, ejecuta el bloque en Bash. Cambia la primera línea a `destino=production` solo para actualizar la demo pública. Si cambias de destino, vuelve a compilar; no reutilices un paquete del otro entorno.
+Para **Production de la demo**, con la URL pública estable:
 
 ```bash
-destino=preview
-(
-  set -euo pipefail
-  case "$destino" in
-    preview) opciones=(--environment preview) ;;
-    production) opciones=(--prod) ;;
-    *) exit 2 ;;
-  esac
-  test "$(git branch --show-current)" = ui-demo-mock
-  test -z "$(git status --porcelain)"
-  test "$(jq -r .projectName .vercel/project.json)" = ad4-ui-demo-preview
-  revision=$(git rev-parse HEAD)
-  echo "UI: $revision · Vercel: $destino"
-  vercel pull --yes --environment "$destino"
-  vercel build --yes "${opciones[@]}"
-
-  out=.vercel/output
-  jq -e --arg target "$destino" '.target == $target and (.builds | length == 1) and .builds[0].use == "@vercel/static-build"' "$out/builds.json"
-  jq -e '(.daemons | length == 0) and (.crons | length == 0) and all(.routes[]; .dest == null or .dest == "/404.html")' "$out/config.json"
-  test ! -e "$out/functions"
-  test ! -e "$out/services"
-  test ! -e "$out/static/api"
-  test ! -e frontend/dist/api
-  grep -Fq "ad4-ui-demo.js?rev=${revision:0:8}" "$out/static/index.html"
-  for f in index.html ad4-ui-demo.js ad4-ui-demo.css js/app.mjs; do
-    test -s "$out/static/$f"
-    cmp "frontend/dist/$f" "$out/static/$f"
-  done
-  .venv/bin/python -m pytest -q tests/ui/test_ui_demo.py
-  vercel deploy --prebuilt --archive=tgz "${opciones[@]}" --yes
-)
+bash publish/prepare.sh production && \
+  vercel deploy --prebuilt --prod --archive=tgz --yes --meta "mainSha=$(cat .main-revision)"
 ```
 
-El bloque se detiene si falla algún control. La prueba usa solo archivos estáticos locales y bloquea los intentos de red a `/api/`. Para probar sin publicar, omite la línea `vercel deploy`. Para repetir el proceso con cambios nuevos, confirma los cambios en Git y vuelve a ejecutar el bloque con la revisión que quieres probar.
+Para una **Preview** sin cambiar la URL pública, cuando el proyecto ya tiene un despliegue de producción:
 
-## Verificar y compartir
+```bash
+bash publish/prepare.sh preview && \
+  vercel deploy --prebuilt --environment preview --archive=tgz --yes --meta "mainSha=$(cat .main-revision)"
+```
 
-1. Ejecuta `vercel inspect` seguido de la URL que devolvió `vercel deploy`. Comprueba **ad4-ui-demo-preview**, **Ready** y el destino elegido. La URL de inspección del panel no es la de la aplicación.
-2. Para Production, abre [el dominio estable](https://ad4-ui-demo-preview.vercel.app/) en una ventana privada sin iniciar sesión. La URL única del despliegue puede exigir autenticación aunque el dominio estable sea público. Para una Preview protegida, usa [Share → Anyone with the link](https://vercel.com/docs/deployment-protection/methods-to-bypass-deployment-protection/sharable-links) en ese despliegue, sin quitar la protección del proyecto.
-3. Comprueba **UI DEMO · SIMULATED AD4**, **API · simulated** y que la revisión de la UI coincida con los primeros ocho caracteres del commit. En **Simulator → Printing** debe subir el porcentaje y bajar el tiempo restante. En **Red** del navegador no debe aparecer tráfico a `/api/` al cargar, laminar, pausar, reanudar o cancelar. Si falta el aviso o hay tráfico real, no compartas el enlace.
+`prepare.sh` verifica la rama y el proyecto, compila con Vercel, comprueba que la salida es solo estática y ejecuta las pruebas en Chromium. También rechaza la compilación si `main` ha avanzado mientras preparaba la publicación. Si falla, **no ejecutes el comando de despliegue por separado**. Para comprobar solo la UI en local, sin credenciales de Vercel, ejecuta `bash publish/build.sh && python3 -m pytest -q publish/test_ui_demo.py`.
+
+## Comprobación en el navegador
+
+1. Comprueba con `vercel inspect URL_DEL_DESPLIEGUE` que el proyecto y el entorno son los previstos y que el estado es `Ready`. Para Production abre la [URL pública](https://ad4-ui-demo-preview.vercel.app/) en una ventana privada.
+2. Comprueba que se puede navegar inmediatamente, que el aviso desaparece a los 10 segundos y que **Simulator** queda centrado en el borde derecho. Ciérralo pulsando fuera o con Escape.
+3. Prueba **File → 3DBenchy** y el laminado. En **Simulator → Printing** deben avanzar el porcentaje y el tiempo a 60×. Las acciones se simulan en la pestaña; recargar reinicia el estado de la impresora. No deben salir solicitudes de red a `/api/`.

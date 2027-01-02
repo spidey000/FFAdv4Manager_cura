@@ -1,6 +1,6 @@
 .venv/
-.local/
-frontend/
+dist/
+.main-revision
 .vercel/
 __pycache__/
 .pytest_cache/
@@ -8,5 +8,3 @@ __pycache__/
 .env
 .env.*
 !*.example
-
-*.egg-info/

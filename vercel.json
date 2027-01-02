@@ -1,8 +1,8 @@
 {
   "framework": null,
   "installCommand": "true",
-  "buildCommand": "bash scripts/build-vercel-ui-demo.sh",
-  "outputDirectory": "frontend/dist",
+  "buildCommand": "bash publish/build.sh",
+  "outputDirectory": "dist",
   "headers": [
     {
       "source": "/(.*)",

@@ -1,0 +1,78 @@
+#ad4-ui-demo-banner,
+#ad4-ui-demo-panel {
+  position: fixed;
+  box-sizing: border-box;
+  border: 1px solid #d5a856;
+  border-radius: 12px;
+  box-shadow: 0 6px 24px #0005;
+  font: 12px/1.4 system-ui, sans-serif;
+}
+
+#ad4-ui-demo-banner {
+  z-index: 180;
+  top: calc(var(--v3-tabs, 99px) + 20px);
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  padding: 8px 12px;
+  background: #2b2215f5;
+  color: #e7dfd0;
+}
+#ad4-ui-demo-banner strong { flex: none; color: #ffd88a; letter-spacing: .04em; }
+
+#ad4-ui-demo-panel {
+  z-index: 181;
+  top: 50%;
+  right: max(0px, env(safe-area-inset-right));
+  transform: translateY(-50%);
+  max-height: max(7rem, calc(100dvh - 2 * (var(--v3-tabs, 99px) + 12px)));
+  overflow: auto;
+  border-radius: 12px 0 0 12px;
+  background: #141918f7;
+  color: #edf4f1;
+}
+#ad4-ui-demo-panel summary {
+  padding: 11px 12px;
+  cursor: pointer;
+  font-weight: 700;
+  color: #ffd88a;
+}
+#ad4-ui-demo-panel summary:focus-visible { outline: 2px solid #4fda9c; outline-offset: -3px; }
+#ad4-ui-demo-panel:not([open]) summary { writing-mode: vertical-rl; }
+#ad4-ui-demo-panel:not([open]) summary > span { display: none; }
+#ad4-ui-demo-panel[open] { width: min(290px, calc(100vw - 16px)); padding: 0 12px 12px; }
+#ad4-ui-demo-panel[open] summary { margin: 0 -12px; }
+#ad4-ui-demo-panel p { margin: 0 0 8px; color: #cbd6d1; }
+.ad4-demo-scenarios { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 5px; }
+.ad4-demo-scenarios button {
+  min-height: 36px;
+  padding: 5px;
+  border: 1px solid #52645c;
+  border-radius: 7px;
+  background: #24332d;
+  color: #eef8f3;
+  cursor: pointer;
+}
+.ad4-demo-scenarios button:hover,
+.ad4-demo-scenarios button:focus-visible { outline: 2px solid #4fda9c; outline-offset: 1px; }
+.ad4-demo-clock-label { display: block; margin: 10px 0 3px; color: #d4e0da; }
+#ad4-demo-speed { width: 100%; accent-color: #4fda9c; }
+#ad4-ui-demo-panel small { display: block; margin-top: 8px; color: #b9c5bf; }
+
+@media (max-width: 850px) {
+  #ad4-ui-demo-banner {
+    left: 86px;
+    right: 12px;
+    width: auto;
+    transform: none;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    font-size: 11px;
+  }
+}
