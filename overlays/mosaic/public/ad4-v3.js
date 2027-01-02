@@ -11,7 +11,7 @@ const root = document.body;
  * The build system replaces REVISION_UI with the exact frontend checkout hash.
  * Neither a GitHub Pages preview nor a failed API request may invent a backend version.
  */
-const VERSION_UI = "0.6.8";
+const VERSION_UI = "0.6.9";
 const REVISION_UI = "__AD4_FRONTEND_REV__";
 const validRevision = value => /^[0-9a-f]{7,40}$/i.test(value || "");
 const versionStamp = document.createElement("div");
@@ -196,7 +196,7 @@ function updatePrinterStrip(state){
   const remaining=printerSeconds(state.remaining_seconds,state.remaining_seconds_estimate);
   const elapsedText=elapsed?(elapsed.estimated?"≈":"")+compactPrintTime(elapsed.seconds):"—";
   const remainingText=remaining?(remaining.estimated?"≈":"")+compactPrintTime(remaining.seconds):"—";
-  const label=elapsedText+" rem "+remainingText;
+  const label=elapsed||remaining?elapsedText+" rem "+remainingText:"";
   if(times.textContent!==label)times.textContent=label;
   const explanation="Elapsed "+elapsedText+"; remaining "+remainingText+
    ". ≈ means estimated from file and reported SD progress; — means unavailable.";
@@ -1398,21 +1398,22 @@ const AD4_RATED_WATTS=320,PRINT_COST_KEY="ad4-print-costs";
 const app=make("section","ad4-v3-app");app.id="ad4-v3-app";
 app.innerHTML='<h2>App settings</h2><p>AD4 Studio · FlashForge Adventurer 4</p>'+
 '<details class="ad4-v3-app-card ad4-app-disclosure" id="ad4-saved-library">'+
-'<summary><strong>Saved jobs</strong><span id="ad4-saved-count" role="status">—</span></summary>'+
+'<summary><strong>'+svg("file")+' Saved jobs</strong><span id="ad4-saved-count" role="status">—</span></summary>'+
 '<div class="ad4-saved-content"><small>On this device · up to 7 days · up to 20 jobs / 250 MB</small>'+
 '<label class="ad4-saved-search">Find a job<input id="ad4-saved-search" type="search" placeholder="Model or G-code name" autocomplete="off"></label>'+
 '<div id="ad4-saved-list" class="ad4-saved-list" aria-live="polite"></div></div></details>'+
-'<div class="ad4-v3-app-card"><strong>Slicing engine</strong><span>CuraEngine · authenticated Linux server</span><small>The public demo cannot slice or control a printer.</small></div>'+
-'<section class="ad4-v3-app-card" id="ad4-job-files" aria-labelledby="ad4-job-files-title"><strong id="ad4-job-files-title">GX job files</strong>'+
-'<p>Build the filename by adding, removing or reordering tags. This is used for GX downloads and printer uploads.</p>'+
-'<ol id="ad4-gx-tags" aria-label="GX filename tag order"></ol>'+
-'<div class="ad4-gx-tag-tools"><label>Add tag<select id="ad4-gx-tag-choice"></select></label>'+
-'<button id="ad4-gx-tag-add" type="button">Add</button><button id="ad4-gx-tag-reset" type="button">Reset order</button></div>'+
+'<section class="ad4-v3-app-card" id="ad4-job-files" aria-labelledby="ad4-job-files-title">'+
+'<strong id="ad4-job-files-title">'+svg("save")+' GX job files</strong>'+
+'<p>Set the filename for downloads and printer uploads.</p>'+
 '<div class="ad4-gx-preview"><small id="ad4-gx-preview-source">Filename preview</small>'+
 '<output id="ad4-gx-preview" aria-labelledby="ad4-gx-preview-source"></output></div>'+
+'<div class="ad4-gx-order"><b>Tag order</b><button id="ad4-gx-tag-reset" type="button">'+svg("back")+' Reset order</button></div>'+
+'<ol id="ad4-gx-tags" aria-label="GX filename tag order"></ol>'+
+'<div class="ad4-gx-tag-tools"><select aria-label="Add tag" id="ad4-gx-tag-choice"></select>'+
+'<button id="ad4-gx-tag-add" type="button">'+svg("plus")+' Add</button></div>'+
 '<label>Installed nozzle<select id="ad4-installed-nozzle"><option value="">Not set</option><option value="0.3">0.3 mm</option><option value="0.4">0.4 mm</option><option value="0.6">0.6 mm</option></select></label>'+
-'<small>The installed nozzle is a manual comparison for uploads; it does not change the 0.4 mm slicer profile.</small></section>'+
-'<div class="ad4-v3-app-card"><strong>Custom presets</strong><span>Your browser-local process and material presets</span><div class="ad4-v3-app-actions"><button id="ad4-v3-export-profiles">'+svg("upload")+' Export presets</button><button id="ad4-v3-import-profiles">'+svg("file")+' Import presets</button></div><input id="ad4-v3-profile-file" type="file" accept=".json,application/json" hidden></div>'+
+'<small>Used for upload checks only. The slicer profile stays at 0.4 mm.</small></section>'+
+'<div class="ad4-v3-app-card"><strong>'+svg("sliders")+' Custom presets</strong><span>Process and material presets saved in this browser.</span><div class="ad4-v3-app-actions"><button id="ad4-v3-export-profiles">'+svg("upload")+' Export presets</button><button id="ad4-v3-import-profiles">'+svg("file")+' Import presets</button></div><input id="ad4-v3-profile-file" type="file" accept=".json,application/json" hidden></div>'+
 '<details class="ad4-v3-app-card ad4-app-disclosure" id="ad4-print-costs">'+
 '<summary><strong>Print costs</strong></summary>'+
 '<form id="ad4-print-cost-form" class="ad4-cost-form">'+
@@ -1451,8 +1452,10 @@ app.innerHTML='<h2>App settings</h2><p>AD4 Studio · FlashForge Adventurer 4</p>
 '<p id="ad4-obs-count"></p><div id="ad4-obs-events" class="ad4-obs-events"></div>'+
 '<div class="ad4-obs-pages"><button type="button" id="ad4-obs-prev">Previous</button><span id="ad4-obs-page"></span><button type="button" id="ad4-obs-next">Next</button></div>'+
 '</section></div></div></details>'+
+'<div class="ad4-v3-app-card"><strong>Slicing engine</strong><span>CuraEngine · '+(staticPreview?'Public demo</span><small>The public demo cannot slice or control a printer.</small>':'Authenticated Linux server</span>')+'</div>'+
 '<div class="ad4-v3-app-card"><strong>Project</strong><a href="https://github.com/spidey000/FFAdv4Manager_cura" target="_blank" rel="noopener noreferrer">FFAdv4Manager_cura on GitHub</a></div>';
 root.append(app);
+globalThis.AD4Icons?.hydrate(app);
 const notificationsList=$("ad4-notifications-list"),notificationsCount=$("ad4-notifications-count");
 const appTopButton=top.querySelector('button[data-route="app"]');
 let returnNotificationShown=false;
@@ -1555,6 +1558,7 @@ function renderGxTags(){
    const button=make("button",offset===-1?"ad4-gx-tag-up":"");
    button.type="button";button.innerHTML=svg(icon);
    button.setAttribute("aria-label",label+" "+tagLabels[tag]);
+   button.title=button.getAttribute("aria-label");
    button.disabled=offset===0?filenameTags.length===1:index+offset<0||index+offset>=filenameTags.length;
    button.addEventListener("click",()=>{
     const next=filenameTags.slice();
@@ -1585,7 +1589,7 @@ async function refreshGxName(){
  gxNameRequest?.abort();
  const request=new AbortController();gxNameRequest=request;
  const hasSlice=hasModel()&&sliceReady(),output=$("ad4-gx-preview");
- $("ad4-gx-preview-source").textContent=hasSlice?"Filename preview · current slice":"Filename preview · example: 20 mm cube";
+ $("ad4-gx-preview-source").textContent=hasSlice?"Filename preview · current slice":"Filename preview · 20 mm cube example";
  output.textContent="Calculating…";
  try{
   const result=await globalThis.AD4Printer.previewGxName(hasSlice,request.signal);
