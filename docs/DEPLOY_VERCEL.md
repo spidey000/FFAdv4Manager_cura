@@ -8,9 +8,17 @@ Mantén el código de la aplicación en [main](https://github.com/spidey000/FFAd
 
 Cada compilación ejecuta `publish/build.sh`: descarga el último `main` remoto en un directorio temporal, inicializa sus dependencias en las revisiones fijadas por esa rama y ejecuta su `scripts/prepare_mosaic.py` y el build de producción de la UI. `publish/simulator.py` conecta la simulación solo en el frontend generado: carga las respuestas locales antes del cliente HTTP, habilita el ejemplo 3DBenchy y usa imágenes simuladas. Si cambia un punto de integración, el proceso falla en vez de publicar una UI sin aislar. El directorio temporal se borra al salir.
 
-La sincronización ocurre al **compilar**. Un push a `main` por sí solo no cambia el sitio. Para publicar lo último, repite el paso de publicación; no reutilices una compilación anterior. El SHA completo aparece en la consola y en `.main-revision`; el identificador corto se muestra en la UI.
+## Publicación automática
 
-## Preparación inicial
+Cada `push` a `main`, incluidas las fusiones, activa [Publish AD4 Studio demo to Vercel](https://github.com/spidey000/FFAdv4Manager_cura/actions/workflows/vercel.yml). El [workflow de main](https://github.com/spidey000/FFAdv4Manager_cura/blob/main/.github/workflows/vercel.yml) descarga `ui-demo-mock`, ejecuta `bash publish/prepare.sh production` y despliega únicamente los archivos estáticos ya verificados. Los cambios en otras ramas y los pull requests no publican en Vercel.
+
+Si llegan varios `push` seguidos, el más reciente cancela la ejecución anterior. Antes de publicar, la revisión compilada debe coincidir tanto con el SHA del evento como con el último `main` remoto. Si fallan las comprobaciones, se conserva la publicación anterior. El SHA completo aparece en Actions, en `.main-revision` y en los metadatos `mainSha` del despliegue. La UI muestra su identificador corto.
+
+### Acceso de GitHub Actions
+
+El repositorio usa las variables de Actions `VERCEL_ORG_ID` y `VERCEL_PROJECT_ID`, tomadas del proyecto `ad4-ui-demo-preview`. No guardes un token permanente. La [política OIDC de Vercel](https://vercel.com/docs/cli/oidc) `ad4-ui-demo-main` emite una credencial temporal para ese proyecto y solo acepta eventos `push` de este repositorio en `refs/heads/main` con el workflow `.github/workflows/vercel.yml`. Autoriza los comandos `deploy` y `env pull (production)`. Si renombras el repositorio o el workflow, actualiza primero la política. No actives también la integración Git de Vercel: duplicaría los despliegues.
+
+## Preparación manual opcional
 
 Necesitas Git, Bash, Node.js con npm, Python 3 con `venv`, `jq`, `diff`, la CLI `vercel` y acceso a Internet. Para desplegar necesitas permiso en el proyecto de prueba. No necesitas una impresora, CuraEngine, credenciales de impresora ni el servidor de AD4.
 
@@ -27,7 +35,7 @@ vercel link --project ad4-ui-demo-preview --scope jodin0099s-projects
 
 Enlaza únicamente el directorio de publicación al proyecto existente. No hace falta conectar el repositorio a la integración Git de Vercel. En sesiones posteriores, entra en `ad4-publicacion`, ejecuta `git pull --ff-only` para actualizar el proceso de publicación y activa `.venv`.
 
-## Publicación
+## Publicación manual
 
 Para **Production de la demo**, con la URL pública estable:
 

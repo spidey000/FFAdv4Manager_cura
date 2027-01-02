@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# The public sources and build tools do not need deployment credentials.
+unset VERCEL_TOKEN VERCEL_OIDC_TOKEN ACTIONS_ID_TOKEN_REQUEST_TOKEN ACTIONS_ID_TOKEN_REQUEST_URL
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source_dir="$(mktemp -d)"
 trap 'rm -rf -- "$source_dir"' EXIT

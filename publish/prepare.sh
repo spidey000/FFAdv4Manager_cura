@@ -10,9 +10,20 @@ case "$target" in
 esac
 
 test "$(git branch --show-current)" = ui-demo-mock
-jq -e '.projectName == "ad4-ui-demo-preview"' .vercel/project.json > /dev/null
+if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+  : "${VERCEL_ORG_ID:?Missing Vercel team ID}" "${VERCEL_PROJECT_ID:?Missing Vercel project ID}"
+  test "$GITHUB_REF" = refs/heads/main
+else
+  jq -e '.projectName == "ad4-ui-demo-preview"' .vercel/project.json > /dev/null
+fi
 vercel pull --yes --environment "$target"
 vercel build --yes "${flags[@]}"
+
+revision="$(<.main-revision)"
+if [[ "${GITHUB_ACTIONS:-}" == true && "$revision" != "$GITHUB_SHA" ]]; then
+  echo "Refusing to publish $revision for a push of $GITHUB_SHA" >&2
+  exit 1
+fi
 
 out=.vercel/output
 jq -e --arg target "$target" '.target == $target and (.builds | length == 1) and
@@ -26,7 +37,7 @@ diff -qr dist "$out/static"
 python3 -m pytest -q publish/test_ui_demo.py
 
 latest="$(git ls-remote --exit-code origin refs/heads/main | cut -f1)"
-if [[ "$(<.main-revision)" != "$latest" ]]; then
+if [[ "$revision" != "$latest" ]]; then
   echo 'main changed during the build. Rebuild before deploying.' >&2
   exit 1
 fi
