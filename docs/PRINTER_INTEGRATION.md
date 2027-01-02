@@ -16,7 +16,7 @@ reported as cancelled until the server confirms it; errors remain dismissible.
 Completed G-code, source models and Cura settings are saved in the current
 browser profile and origin in IndexedDB for **up to** seven days.
 **App → Saved jobs** is collapsed by default, with the job count still visible.
-Opening it exposes search, Restore, read-only View layers, Download G-code, and
+Opening it exposes search, Restore, Download G-code, and
 Delete. The list reads metadata without loading large G-code files. Storage is
 limited to 20 jobs and 250 MB total; older jobs are evicted first, and the
 browser may evict them earlier. Unsliced model imports are not saved here.
@@ -30,7 +30,7 @@ the library requires confirmation.
 
 Restoring a job as printable requires the re-exported STL SHA-256 to match the
 original CuraEngine input and every resolved Cura setting to match the saved
-one. G-code-only entries and failed verifications remain view/download-only.
+one. G-code-only entries and failed verifications can still be downloaded.
 The static GitHub Pages demo does not use the library. Reloading does not
 reattach to a slice still running on the server. Deleting a library entry does
 not delete a model or G-code already open in the editor.

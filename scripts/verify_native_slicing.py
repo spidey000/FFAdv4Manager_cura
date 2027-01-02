@@ -54,8 +54,8 @@ def verify_saved_jobs_disclosure(page, output):
     page.get_by_role('button', name='Open saved jobs').click()
     expect(search).to_be_visible()
     expect(heading).to_be_focused()
-    library.get_by_role('button', name='View layers').click()
-    page.get_by_role('button', name='Saved jobs', exact=True).click()
+    expect(library.locator('.ad4-saved-actions button')).to_have_count(3)
+    expect(library.get_by_role('button', name='Restore')).to_be_enabled()
     expect(library.get_by_text('demo-cube-20mm.gcode')).to_be_visible()
 
 

@@ -11,7 +11,7 @@ const root = document.body;
  * The build system replaces REVISION_UI with the exact frontend checkout hash.
  * Neither a GitHub Pages preview nor a failed API request may invent a backend version.
  */
-const VERSION_UI = "0.7.2";
+const VERSION_UI = "0.7.3";
 const REVISION_UI = "__AD4_FRONTEND_REV__";
 const validRevision = value => /^[0-9a-f]{7,40}$/i.test(value || "");
 const versionStamp = document.createElement("div");
@@ -2119,7 +2119,7 @@ function openSavedLibrary(){
 }
 const openLibrary=actionButton("ad4-v3-open-library","Saved jobs",openSavedLibrary);
 const SAVED_SELECTION="ad4-active-saved-slice";
-let recoveredSlice=null,savedEntries=[],startupRecoveryChecked=false;
+let savedEntries=[],startupRecoveryChecked=false;
 function selectedSavedId(){try{return localStorage.getItem(SAVED_SELECTION)}catch{return null}}
 function setSavedId(id){try{if(id)localStorage.setItem(SAVED_SELECTION,id);else localStorage.removeItem(SAVED_SELECTION)}catch{}}
 function savedButton(label,action){
@@ -2148,7 +2148,6 @@ function renderSavedLibrary(){
   restore.disabled=!entry.hasModel;
   if(!entry.hasModel)restore.title="Only the G-code was saved; model and settings unavailable";
   buttons.append(restore,
-   savedAction("layers","View layers",()=>showRecovered(entry.id),"Layers"),
    savedAction("download","Download G-code",()=>downloadRecovered(entry.id),"G-code"),
    savedAction("trash","Delete",()=>forgetRecoveredSlice(entry.id)));
   card.setAttribute("aria-label",entry.name);
@@ -2184,7 +2183,6 @@ async function loadRecoveredSlice(){
   savedEntries=await gui.last_slice.listSavedSlices();
   const selectedId=selectedSavedId();
   const selected=savedEntries.find(entry=>entry.id===selectedId);
-  recoveredSlice=selected||savedEntries[0]||null;
   renderSavedLibrary();
   if(!startupRecoveryChecked){
    startupRecoveryChecked=true;
@@ -2201,30 +2199,18 @@ async function downloadRecovered(id){
  if(!recovered)return notify("Saved slice is no longer available");
  const url=URL.createObjectURL(recovered.data),a=document.createElement("a");a.href=url;a.download=recovered.info.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
-async function showRecovered(id){
- const recovered=await globalThis.app.gui.last_slice.readLastSlice(id);
- if(!recovered)return notify("Saved slice is no longer available");
- const text=await recovered.data.text();
- if(!savedEntries.some(entry=>entry.id===id))return;
- recoveredSlice=recovered.info;
- globalThis.AD4StoredPreview=null;
- globalThis.app.gui.saved_preview.set_saved_preview({...recovered.info,text});
- savedPreviewOpen=true;
- activate("sliced");
- notify("Saved layers · preview only. Printing disabled.");
-}
 async function restoreSaved(id){
  const entry=savedEntries.find(item=>item.id===id);if(!entry)return;
  const gui=globalThis.app.gui;
  if(gui.slicer.cura_engine.active)return notify("Wait for the current slice to finish first.");
- if(!entry.hasModel)return notify("This older job has G-code only. Use View layers or Download G-code.");
+ if(!entry.hasModel)return notify("This older job has G-code only. You can download the G-code.");
  const replace=modelCount()>0||Boolean(gui.slicer.exported_gcode);
  if(replace&&!confirm("Replace the current workspace with this saved model, settings and G-code? Unsaved edits will be lost."))return;
  if(!await gui.last_slice.restoreLastSlice(globalThis.app,id,{replace})){
-  notify("Model or Cura settings could not be verified. This job remains view-only.");
+  notify("Model or Cura settings could not be verified. You can still download the G-code.");
   await loadRecoveredSlice();return;
  }
- setSavedId(id);recoveredSlice=entry;
+ setSavedId(id);
  gui.saved_preview.set_saved_preview(null);savedPreviewOpen=false;globalThis.AD4StoredPreview=null;
  refreshState();activate("sliced");
  notify("Saved job restored. Model and Cura settings verified.");
@@ -2232,9 +2218,6 @@ async function restoreSaved(id){
 async function forgetRecoveredSlice(id){
  if(!savedEntries.some(entry=>entry.id===id))return;
  if(!confirm("Delete this saved job from this device? This cannot be undone."))return;
- if(savedPreviewOpen&&recoveredSlice?.id===id){
-  globalThis.app.gui.saved_preview.set_saved_preview(null);activate("app");
- }
  await globalThis.app.gui.last_slice.forgetLastSlice(id);
  if(selectedSavedId()===id)setSavedId(null);
  await loadRecoveredSlice();notify("Saved job deleted");

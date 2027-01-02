@@ -113,7 +113,7 @@ Al terminar de laminar, la aplicación intenta guardar en el navegador una copia
 
 - **Accept** intenta recuperar el modelo, sus ajustes y las capas. La app solo habilita el resultado original para las acciones normales si la geometría y los ajustes vuelven a coincidir con los que generaron el archivo.
 - **Discard** o esperar **10 segundos** deja vacío el editor de esa página y conserva el trabajo. El aviso vuelve a ofrecerlo al recargar si todavía hay un modelo guardado.
-- **App → Saved jobs** empieza plegado para que la lista no ocupe espacio. El contador sigue visible. Abre el desplegable para buscar un trabajo por nombre. **Restore** lo recupera en el editor, **View layers** permite revisarlo sin imprimir, **Download G-code** baja el archivo y **Delete** elimina la copia de la biblioteca. Sustituir un modelo que ya está abierto requiere confirmación.
+- **App → Saved jobs** empieza plegado para que la lista no ocupe espacio. El contador sigue visible. Abre el desplegable para buscar un trabajo por nombre. **Restore** lo recupera en el editor, **G-code** baja el archivo y **Delete** elimina la copia de la biblioteca. Sustituir un modelo que ya está abierto requiere confirmación.
 
 La biblioteca pertenece a ese navegador, perfil y sitio; no se sincroniza con otros dispositivos ni con la memoria de la impresora. Conserva hasta 20 trabajos, 250 MB en total y durante un máximo de siete días; el navegador puede liberarlos antes. Un modelo que solo has abierto, sin terminar un laminado, no se guarda por este flujo. Una entrada con solo G-code se puede ver o descargar, pero no restaura el modelo ni provoca el aviso por sí sola. Guarda el STL/3MF original y exporta el resultado si los necesitas conservar.
 
