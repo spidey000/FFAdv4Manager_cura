@@ -12,6 +12,7 @@ import time
 
 STARTED = time.monotonic()
 MAX_RECORDS = 100000
+CATEGORIES = {'printing', 'status', 'files', 'slicing', 'camera', 'system', 'http'}
 
 
 def _records(data_dir):
@@ -57,6 +58,33 @@ def severity(record):
     return 'info'
 
 
+def _category(record):
+    name = record.get('event', '')
+    if name.startswith('http.'):
+        return 'http'
+    if name.startswith('slice.'):
+        return 'slicing'
+    if name.startswith(('printer.schedule.', 'printer.print.', 'printer.clock.')):
+        return 'printing'
+    if name.startswith('printer.status.'):
+        return 'status'
+    if name.startswith('printer.upload.'):
+        return 'files'
+    command = record.get('command')
+    operation = command[0] if isinstance(command, list) and command else record.get('operation')
+    if operation == 'actions':
+        operation = record.get('action')
+    if operation in ('print', 'pause', 'resume', 'cancel', 'schedule', 'upload_and_schedule', 'upload_and_print'):
+        return 'printing'
+    if operation in ('status', 'position', 'info', 'temperature'):
+        return 'status'
+    if operation in ('files', 'upload', 'download', 'delete', 'open', 'thumbnail'):
+        return 'files'
+    if operation in ('camera', 'snapshot', 'timelapse', 'timelapses') or name.startswith(('camera.', 'timelapse.')):
+        return 'camera'
+    return 'system'
+
+
 def _params(query):
     def integer(name, default, maximum):
         raw = query.get(name, [str(default)])[0]
@@ -68,11 +96,15 @@ def _params(query):
     offset = integer('offset', 0, MAX_RECORDS)
     if limit < 1 or hours < 1:
         raise ValueError('Invalid time range or limit')
-    filters = {key: query.get(key, [''])[0].strip() for key in ('level', 'event', 'trace_id', 'q')}
+    filters = {key: query.get(key, [''])[0].strip() for key in ('level', 'category', 'event', 'trace_id', 'q')}
+    if filters['category'] and filters['category'] not in CATEGORIES:
+        raise ValueError('Invalid event category')
     if filters['level'] not in ('', 'info', 'warning', 'error'):
         raise ValueError('Invalid severity')
-    if any(len(value) > 120 for value in filters.values()):
+    event_types = set(query.get('event_type', ()))
+    if any(len(value) > 120 for value in filters.values()) or any(len(name) > 120 for name in event_types):
         raise ValueError('Filter is too long')
+    filters['event_types'] = event_types
     return hours, limit, offset, filters
 
 
@@ -80,22 +112,31 @@ def query_events(data_dir, query):
     hours, limit, offset, filters = _params(query)
     cutoff = datetime.now(timezone.utc) - timedelta(hours=hours)
     matches = []
+    available = set()
     count = 0
     for record in _records(data_dir):
         stamp = _time(record['timestamp'])
         if stamp is None or stamp < cutoff:
             continue
+        name = record.get('event', '')
+        category = _category(record)
+        if filters['category'] and filters['category'] != category:
+            continue
+        if name:
+            available.add(name)
+        if filters['event_types'] and name not in filters['event_types']:
+            continue
         level = severity(record)
         if (filters['level'] and filters['level'] != level
-                or filters['event'] and filters['event'].lower() not in str(record.get('event', '')).lower()
+                or filters['event'] and filters['event'].lower() not in name.lower()
                 or filters['trace_id'] and filters['trace_id'] != record.get('trace_id')
                 or filters['q'] and filters['q'].lower() not in json.dumps(record, ensure_ascii=False).lower()):
             continue
         if count >= offset and len(matches) < limit:
-            matches.append({**record, 'level': level})
+            matches.append({**record, 'level': level, 'category': category})
         count += 1
     return {'events': matches, 'total': count, 'offset': offset, 'limit': limit,
-            'hours': hours, 'scan_limit': MAX_RECORDS}
+            'event_types': sorted(available), 'hours': hours, 'scan_limit': MAX_RECORDS}
 
 
 def summary(data_dir, query):

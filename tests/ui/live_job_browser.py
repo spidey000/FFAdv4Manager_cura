@@ -19,7 +19,8 @@ CODE = b'G90\nM83\nG1 Z.3\nG1 X20 E1\nG1 Y20 E1\nG1 X0 E1\nG1 Y0 E1\nG1 Z.5\nG1 
 
 def run():
     source = {'kind': 'server_upload', 'sha256': 'a' * 64, 'remote_verified': False, 'name': 'part.gcode'}
-    state = {'status': {'machine_status': 'BUILDING_FROM_SD', 'current_file': '/data/part.gx', 'progress_percent': 42},
+    state = {'status': {'machine_status': 'BUILDING_FROM_SD', 'current_file': '/data/part.gx', 'progress_percent': 42,
+                        'elapsed_seconds': 6600, 'remaining_seconds_estimate': 6000},
              'position': {'X': 10, 'Y': 0, 'Z': .5}, 'active': True, 'source': source, 'job_token': 'fixture',
              'layer_current': 2, 'layer_total': 3, 'layer_estimated': True, 'geometry_available': True, 'download_supported': True}
     geometry = {**parse_toolpath(CODE, 'part.gcode'), 'job_token': 'fixture', 'source': source}
@@ -58,7 +59,8 @@ def run():
         elif path == '/tools/telemetry': data = {'monitoring': False, 'records': [], 'waiting': False, 'wait_result': None}
         else: data = []
         route.fulfill(status=200, content_type='application/json', body=json.dumps(data))
-    server = ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(SimpleHTTPRequestHandler, directory=str(ROOT / 'frontend/dist')))
+    dist = os.environ.get('AD4_TEST_DIST') or ROOT / 'frontend/dist'
+    server = ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(SimpleHTTPRequestHandler, directory=str(dist)))
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
@@ -78,6 +80,10 @@ def run():
                 assert page.locator("#ad4-printer-shell").get_attribute("open") is None
                 page.wait_for_function('document.querySelector("#ad4-printer-progress-text").textContent === "42%"',timeout=15000)
                 assert page.locator("#ad4-printer-job-name").inner_text()=="/data/part.gx"
+                expect(page.locator('#ad4-printer-elapsed')).to_have_text('1h 50m')
+                expect(page.locator('#ad4-printer-elapsed-label')).to_have_text('Elapsed')
+                expect(page.locator('#ad4-printer-remaining')).to_have_text('≈ 1h 40m')
+                expect(page.locator('#ad4-strip-times')).to_have_text('1h50m rem ≈1h40m')
                 assert page.locator("#ad4-printer-progress-track").get_attribute("aria-valuenow")=="42"
                 assert page.locator("#ad4-live-camera-toggle").locator("xpath=ancestor::*[contains(@class,'ad4-live-visual-head')]").count()==1
                 assert page.locator("#ad4-live-toolpath-toggle").locator("xpath=ancestor::*[contains(@class,'ad4-live-visual-head')]").count()==1

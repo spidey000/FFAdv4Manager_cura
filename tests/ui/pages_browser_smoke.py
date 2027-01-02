@@ -889,12 +889,12 @@ with sync_playwright() as p:
                     assert page.locator('#ad4-strip-times').inner_text()=="1h1m rem 1m"
                     assert "remaining 1m" in page.locator('#ad4-strip-times').get_attribute('aria-label')
                     page.evaluate('document.dispatchEvent(new CustomEvent("ad4:printer-state",{detail:{machine_status:"BUILDING_FROM_SD",progress_percent:42,elapsed_seconds_estimate:840,remaining_seconds_estimate:40800}}))')
-                    assert page.locator('#ad4-strip-times').inner_text()=="≈14m rem ≈11h20m"
+                    assert page.locator('#ad4-strip-times').inner_text()=="— rem ≈11h20m"
                     page.evaluate('document.dispatchEvent(new CustomEvent("ad4:printer-state",{detail:{machine_status:"BUILDING_FROM_SD",progress_percent:42,elapsed_seconds:840,remaining_seconds_estimate:40800}}))')
                     assert page.locator('#ad4-strip-times').inner_text()=="14m rem ≈11h20m"
-                    page.evaluate('document.dispatchEvent(new CustomEvent("ad4:printer-state",{detail:{machine_status:"BUILDING_FROM_SD",progress_percent:14,elapsed_seconds_estimate:6060,remaining_seconds_estimate:30780}}))')
+                    page.evaluate('document.dispatchEvent(new CustomEvent("ad4:printer-state",{detail:{machine_status:"BUILDING_FROM_SD",progress_percent:14,elapsed_seconds:6060,remaining_seconds_estimate:30780}}))')
                     assert page.locator('#ad4-strip-percent').inner_text()=="14%"
-                    assert page.locator('#ad4-strip-times').inner_text()=="≈1h41m rem ≈8h33m"
+                    assert page.locator('#ad4-strip-times').inner_text()=="1h41m rem ≈8h33m"
                     layout=page.evaluate('''() => {
                       const pct=document.getElementById('ad4-strip-percent').getBoundingClientRect();
                       const times=document.getElementById('ad4-strip-times');
@@ -933,7 +933,7 @@ with sync_playwright() as p:
                     assert "estimated" in page.locator('.ad4-slice-details').inner_text()
                     page.locator('.ad4-slice-details > button').click()
                     assert page.locator('#ad4-v3-print').is_disabled(), "Demo must not enable printing"
-                    page.evaluate('document.dispatchEvent(new CustomEvent("ad4:printer-state",{detail:{machine_status:"BUILDING_FROM_SD",progress_percent:14,elapsed_seconds_estimate:6060,remaining_seconds_estimate:30780}}))')
+                    page.evaluate('document.dispatchEvent(new CustomEvent("ad4:printer-state",{detail:{machine_status:"BUILDING_FROM_SD",progress_percent:14,elapsed_seconds:6060,remaining_seconds_estimate:30780}}))')
                     assert page.locator('#ad4-printer-strip').evaluate('(e)=>e.scrollHeight<=e.clientHeight+1'), "Banner wrapped on sliced screen"
                     assert not page.evaluate('document.documentElement.scrollWidth>innerWidth+1'), "Feedback bar caused overflow"
                     page.screenshot(path=f'/tmp/ad4-pages-feedback-{width}.png')

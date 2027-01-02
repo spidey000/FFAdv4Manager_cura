@@ -95,6 +95,14 @@ def test_due_job_starts_only_when_ready_and_listed(isolated, monkeypatch):
     notification = scheduler.state(bridge)['notifications'][0]
     assert notification['kind'] == 'scheduled_started'
     assert notification['read'] is False
+    scheduler.clear(bridge)
+    active = {'machine_status': 'BUILDING_FROM_SD', 'status_available': True,
+              'current_file': '/data/test.gx', 'progress_percent': 13}
+    scope = bridge.print_clock.endpoint(created['selection'])
+    stamp = datetime.fromisoformat(notification['created_at'])
+    sample = bridge.print_clock.elapsed(isolated, scope, active, now=stamp + timedelta(minutes=108))
+    assert sample['elapsed_seconds'] == 6480
+    assert sample['print_started_at'] == notification['created_at']
     assert calls[0][1][1:3] == ['--host', '192.168.1.42']
     assert calls[-1][0] == ('print', created['remote_path'])
 

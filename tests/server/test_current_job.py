@@ -159,7 +159,6 @@ def setup_job(monkeypatch, tmp_path):
     monkeypatch.setattr(bridge, 'SELECTED', {'host': '192.168.1.42', 'profile': None})
     monkeypatch.setenv('FFADV4MANAGER_CONFIG', str(tmp_path / 'config.ini'))
     monkeypatch.delenv('AD4_JOB_DOWNLOAD_ARGV', raising=False)
-    monkeypatch.setattr(jobs, 'TRACKERS', {})
     # Use an OrderedDict because production bounds tracker retention by recency.
     from collections import OrderedDict
     monkeypatch.setattr(jobs, 'TRACKERS', OrderedDict())
@@ -170,6 +169,91 @@ def setup_job(monkeypatch, tmp_path):
     return status
 
 
+@pytest.mark.parametrize(('markers', 'expected'), [
+    ((b'12.75', b'81'), [120, 107.25, 39]),
+    ((b'12.75', b''), [120, 107.25, 53.62]),
+    ((b'', b'90'), [120, 75, 30]),
+    ((b'bad', b'999'), [120, 80, 40]),
+    ((b'', b''), [120, 80, 40]),
+])
+def test_layer_time_uses_completed_layer_boundaries(markers, expected):
+    code = b';TIME:120\n' + GCODE
+    for target, seconds in zip((b'G1 Z1.3', b'G92 E0'), markers):
+        if seconds:
+            code = code.replace(target, b';TIME_ELAPSED:' + seconds + b'\n' + target)
+    layers = tracking.parse_toolpath(code, 'part.gcode')['layers']
+    assert [layer['remaining_seconds'] for layer in layers] == expected
+
+
+@pytest.fixture
+def job_clock(setup_job, monkeypatch):
+    now = [100.]
+    monkeypatch.setattr(tracking.time, 'monotonic', lambda: now[0])
+    monkeypatch.setattr(bridge, 'cached_status', lambda *args, **kwargs: dict(setup_job))
+    monkeypatch.setattr(bridge.print_clock, 'elapsed', lambda root, endpoint, status: status)
+    return now
+
+
+@pytest.mark.parametrize('change', [
+    {'print_started_at': '2027-01-02T03:00:00+00:00'},
+    {'current_file': '/data/other.gx'},
+    {'sd_total': 222},
+    {'progress_percent': 2},
+    {'machine_status': 'READY'},
+    {'stale': True},
+    {'status_available': False},
+])
+def test_remaining_requires_stable_z_and_same_fresh_run(setup_job, job_clock, monkeypatch, change):
+    setup_job.update(status_available=True, print_started_at='2027-01-02T02:00:00+00:00',
+                     progress_percent=90, sd_total=100)
+    read = Mock(return_value={'Z': .5})
+    monkeypatch.setattr(jobs, '_read', read)
+    scope, _ = jobs.connection(bridge)
+    code = b';TIME:120\n' + GCODE.replace(b'G1 Z1.3', b';TIME_ELAPSED:20\nG1 Z1.3')
+    jobs.remember(bridge, scope, '/data/test.gx', code, 'part.gcode')
+    assert 'remaining_seconds_estimate' not in jobs.snapshot(bridge)['status']
+    job_clock[0] += 3
+    live = jobs.snapshot(bridge)
+    assert live['layer_current'] == 2
+    assert live['status']['remaining_seconds_estimate'] == 100
+    assert 'remaining_seconds_estimate' not in jobs.with_remaining(setup_job, 'other-printer')
+    paused = {**setup_job, 'machine_status': 'PAUSED_FROM_SD', 'progress_percent': 91}
+    assert jobs.with_remaining(paused, scope)['remaining_seconds_estimate'] == 100
+    assert 'remaining_seconds_estimate' not in jobs.with_remaining({**setup_job, **change}, scope)
+    assert read.call_count == 2
+    assert 'remaining_seconds_estimate' not in jobs.snapshot(bridge)['status']
+
+
+def test_status_polls_do_not_extend_the_lifetime_of_a_z_sample(setup_job, job_clock):
+    scope, _ = jobs.connection(bridge)
+    jobs.remember(bridge, scope, '/data/test.gx', b';TIME:120\n' + GCODE, 'part.gcode')
+    jobs.snapshot(bridge)
+    job_clock[0] += 3
+    assert jobs.snapshot(bridge)['status']['remaining_seconds_estimate'] == 120
+    job_clock[0] += 20
+    assert jobs.snapshot(bridge, include_position=False)['status']['remaining_seconds_estimate'] == 120
+    job_clock[0] += 11
+    assert 'remaining_seconds_estimate' not in jobs.with_remaining(setup_job, scope)
+
+
+def test_gx_header_duration_requires_matching_sd_size(setup_job, job_clock):
+    from ffadv4manager.core.gx_converter.gx_writer import encode_gx
+    from ffadv4manager.core.gx_converter.metadata import PrintMetadata
+    from ffadv4manager.core.gx_converter.thumbnail import extract_thumbnail_bmp
+
+    payload = encode_gx(PrintMetadata(print_time=180), extract_thumbnail_bmp([]), GCODE.decode())
+    scope, _ = jobs.connection(bridge)
+    jobs.remember(bridge, scope, '/data/test.gx', payload, 'test.gx')
+    setup_job['sd_total'] = len(payload)
+    jobs.snapshot(bridge)
+    job_clock[0] += 3
+    assert jobs.snapshot(bridge)['status']['remaining_seconds_estimate'] == 180
+    setup_job['sd_total'] += 10
+    jobs.snapshot(bridge)
+    job_clock[0] += 3
+    assert 'remaining_seconds_estimate' not in jobs.snapshot(bridge)['status']
+
+
 def test_archived_copy_is_scoped_and_never_claims_remote_download(setup_job, monkeypatch):
     scope, _ = jobs.connection(bridge)
     jobs.remember(bridge, scope, '/data/test.gx', GCODE, 'original.gcode')
@@ -178,6 +262,7 @@ def test_archived_copy_is_scoped_and_never_claims_remote_download(setup_job, mon
     assert state['source']['kind'] == 'server_upload'
     assert state['source']['remote_verified'] is False
     assert state['layer_total'] == 3
+    assert 'remaining_seconds_estimate' not in state['status']
     monkeypatch.setattr(bridge, 'SELECTED', {'host': '192.168.1.43', 'profile': None})
     assert jobs.snapshot(bridge)['source'] is None
 
@@ -227,7 +312,7 @@ def test_retained_gx_uses_declared_offset_and_preserves_nozzle_and_latin1(setup_
     scope, values = jobs.connection(bridge)
     jobs.remember(bridge, scope, '/data/test.gx', bytes(payload), 'test.gx')
     bridge.save_upload_metadata('test.gx', bridge.inspect_upload_metadata(gx),
-                                scope=bridge._metadata_scope(values))
+                                scope=bridge.print_clock.endpoint(values))
     assert bridge.printer_file_details()[0]['nozzle_diameter'] == 0.4
     assert inspect_file(gx).metadata['process_preset'] == 'Café'
     assert gx_remote_filename(gx, 'test.gx', tags=('model', 'nozzle', 'preset')) == 'test_nozzle-0.4mm_Cafe.gx'
@@ -253,7 +338,7 @@ def test_file_details_with_multiple_stored_files_keeps_retained_index(setup_job,
     scope, values = jobs.connection(bridge)
     jobs.remember(bridge, scope, '/data/test.gx', GCODE, 'original.gcode')
     jobs.remember(bridge, scope, '/data/second.gx', GCODE, 'second.gcode')
-    bridge.FILE_METADATA_PATH.write_text(json.dumps({bridge._metadata_scope(values): {
+    bridge.FILE_METADATA_PATH.write_text(json.dumps({bridge.print_clock.endpoint(values): {
         'test.gx': {'estimated_seconds': 100}, 'unknown.gx': [],
     }}))
     files = bridge.printer_file_details()

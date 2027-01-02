@@ -140,6 +140,33 @@ def download_command():
     return argv
 
 
+def _active(status):
+    return (status.get('status_available') is not False and not status.get('stale') and
+            str(status.get('machine_status')).upper() in
+            ('PRINTING', 'BUILDING', 'BUILDING_FROM_SD', 'PAUSED', 'PAUSED_FROM_SD'))
+
+
+def _run(status):
+    return status.get('current_file'), status.get('print_started_at'), status.get('sd_total')
+
+
+def with_remaining(status, scope):
+    """Reuse a recent Z observation without another M114 or loading the toolpath."""
+    with LOCK:
+        if scope not in TRACKERS:
+            return status
+        run, tracker = TRACKERS[scope]
+        progress = status.get('progress_percent')
+        if not _active(status) or run != _run(status) or tracker.expired(progress):
+            TRACKERS.pop(scope)
+            return status
+        if progress is not None:
+            tracker.last_progress = progress
+        if tracker.remaining_seconds is None:
+            return status
+        return {**status, 'remaining_seconds_estimate': tracker.remaining_seconds}
+
+
 def snapshot(bridge, *, fresh=False, include_position=True):
     # Display reads never wait behind a transfer. Validation callers already
     # own the write lock; its RLock remains reentrant for those fresh reads.
@@ -153,10 +180,9 @@ def snapshot(bridge, *, fresh=False, include_position=True):
         if not fresh:
             # The live monitoring endpoint shares this status with the dashboard.
             # Decorate locally, without a second printer read.
-            status = bridge.with_estimated_print_times(status, scope=bridge._metadata_scope(values))
+            status = bridge.print_clock.elapsed(bridge.DATA_DIR, bridge.print_clock.endpoint(values), status)
+        active = _active(status)
         try:
-            active = (status.get('status_available') is not False and not status.get('stale') and
-                      status.get('machine_status') in ('PRINTING', 'BUILDING', 'BUILDING_FROM_SD', 'PAUSED', 'PAUSED_FROM_SD'))
             position = _read(bridge, argv, 'position', '--json') if include_position and active and not fresh and not status.get('refreshing') else {}
         except (RuntimeError, OSError, ValueError, subprocess.TimeoutExpired):
             position = {}
@@ -166,9 +192,18 @@ def snapshot(bridge, *, fresh=False, include_position=True):
                 if k.upper() in ('X', 'Y', 'Z') and isinstance(v, (int, float)) and math.isfinite(v)}
     name = status.get('current_file') or ''
     machine = str(status.get('machine_status', '')).upper()
-    active = (status.get('status_available') is not False and not status.get('stale') and
-              machine in ('PRINTING', 'BUILDING', 'BUILDING_FROM_SD', 'PAUSED', 'PAUSED_FROM_SD'))
-    source = _index(bridge).get(scope + ':' + name.rsplit('/', 1)[-1]) if name else None
+    with LOCK:
+        source = _index(bridge).get(scope + ':' + name.rsplit('/', 1)[-1]) if active and name else None
+        if not source:
+            TRACKERS.pop(scope, None)
+        else:
+            run = _run(status)
+            if scope not in TRACKERS or TRACKERS[scope][0] != run:
+                TRACKERS[scope] = (run, LayerTracker())
+            entry = TRACKERS[scope]
+            TRACKERS.move_to_end(scope)
+            while len(TRACKERS) > 8:
+                TRACKERS.popitem(last=False)
     result = {'status': status, 'position': position, 'active': active, 'source': source,
               'job_token': None, 'layer_current': None, 'layer_total': None,
               'layer_estimated': True, 'geometry_available': False, 'download_supported': False,
@@ -183,7 +218,6 @@ def snapshot(bridge, *, fresh=False, include_position=True):
         isinstance(host, str) and bridge.private_ip(host)
     )
     if not active:
-        result['source'] = None
         result['source_error'] = 'No fresh, confirmed active print is available for live monitoring.'
         return result
     if not source:
@@ -193,6 +227,9 @@ def snapshot(bridge, *, fresh=False, include_position=True):
     result['job_token'] = token
     try:
         toolpath = cached_toolpath(archive_root(bridge) / source['sha256'], source['sha256'], source['name'])
+        if (toolpath['gx_size_bytes'] is not None and status.get('sd_total') is not None
+                and toolpath['gx_size_bytes'] != status['sd_total']):
+            raise ValueError('Stored GX size does not match the current printer file')
         result['geometry_available'] = toolpath['preview_available']
         if not result['geometry_available']:
             result['source_error'] = (f"Toolpath has {toolpath['segment_count']:,} deposited segments; "
@@ -200,16 +237,18 @@ def snapshot(bridge, *, fresh=False, include_position=True):
                                       'No printed segments were skipped; layer estimates remain available.')
         result['layer_total'] = toolpath['layer_total']
         with LOCK:
-            if scope not in TRACKERS:
-                TRACKERS[scope] = LayerTracker()
-            tracker = TRACKERS[scope]
-            result['layer_current'] = tracker.update(token, toolpath['layers'], position, active=active,
-                                                     printing=machine not in ('PAUSED', 'PAUSED_FROM_SD'),
-                                                     progress=status.get('progress_percent'))
-            TRACKERS.move_to_end(scope)
-            while len(TRACKERS) > 8:
-                TRACKERS.popitem(last=False)
+            # A different run or replacement source can arrive during parsing.
+            if TRACKERS.get(scope) is entry:
+                _, tracker = entry
+                result['layer_current'] = tracker.update(token, toolpath['layers'], position,
+                                                         printing=machine not in ('PAUSED', 'PAUSED_FROM_SD'),
+                                                         progress=status.get('progress_percent'))
+                if tracker.remaining_seconds is not None:
+                    result['status'] = {**status, 'remaining_seconds_estimate': tracker.remaining_seconds}
     except (OSError, ValueError) as error:
+        with LOCK:
+            if TRACKERS.get(scope) is entry:
+                TRACKERS.pop(scope)
         result['source_error'] = str(error)
     return result
 

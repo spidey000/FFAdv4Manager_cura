@@ -253,6 +253,15 @@ use the exact uploaded G-code layer heights for automatic print sessions before
 starting M24; if the uploaded file cannot be parsed, it explicitly falls back
 to a uniform height, not the previous job's source.
 
+**Elapsed** measures wall time since the printer acknowledged a scheduled,
+uploaded or stored-file start from AD4 Studio. It includes warm-up and pauses.
+The start survives a server restart and is scoped to the printer and file.
+An unknown start displays `—`, not a duration inferred from SD progress.
+**Remaining** is an estimate based on stable Z observations and the G-code
+timeline. Cura's `TIME_ELAPSED` markers describe completed layers, so the
+estimate includes the current layer. It is not a second-by-second countdown.
+Without a recent layer or usable timing it displays `—`.
+
 The live view renders estimated completed layers opaque and the current and
 remaining layers in neutral grey at 28% opacity using the same deposited-bead geometry. Z-based
 layer estimates cannot establish progress within the current layer. If no stable

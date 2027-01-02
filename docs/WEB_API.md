@@ -29,6 +29,8 @@ Ejemplos de eventos: `slice.started/completed/failed`, `printer.upload.received/
 
 ### Consulta desde App
 
+En **App → Server activity → Event log**, selecciona **Category → Printing** y en **Events** añade `printer.schedule.started` (programada) o `printer.print.start_acknowledged` (inicio directo). La hora de la fila se muestra en la zona del navegador; `print_started_at` es la hora UTC del acuse, no de la primera extrusión. Puedes combinar tipos y quitar cada etiqueta con ×. Al cambiar de categoría se reinician los tipos. **Severity** filtra independientemente por gravedad.
+
 El desplegable **App → Server activity** usa dos rutas autenticadas de solo lectura. El navegador envía `X-Requested-With: XMLHttpRequest` para que Cloudflare Access pueda responder con `401` si caduca la sesión. También detecta redirecciones de autenticación sin seguirlas en segundo plano y muestra **Reload to sign in** en lugar de un fallo genérico de red:
 
 | Método | Ruta | Datos |
@@ -37,6 +39,8 @@ El desplegable **App → Server activity** usa dos rutas autenticadas de solo le
 | GET | `/api/observability/events?hours=24&level=error&event=slice&trace_id=...&q=...&offset=0&limit=100` | Eventos filtrados y paginados, con severidad calculada |
 
 `hours` se limita a 1–720, `limit` a 1–200 y `offset` a 0–100 000. La consulta lee solo los cinco ficheros rotativos del servidor y como máximo 100 000 líneas; no admite rutas arbitrarias. Las lecturas del propio panel no se registran para evitar realimentación. La exportación de la interfaz descarga la página filtrada que se está mostrando.
+
+`category` admite `printing`, `status`, `files`, `slicing`, `camera`, `system` y `http`. Las peticiones HTTP se separan de las operaciones que generan. `event_type` se puede repetir para seleccionar varios nombres exactos (O); `event` sigue aceptando una subcadena. `event_types` devuelve los nombres del intervalo y la categoría antes de paginar o aplicar los demás filtros.
 
 ## Estado y conectividad de impresora
 

@@ -27,6 +27,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
 from ffadv4manager.core.discovery import DEFAULT_PORT
+from server import print_clock
 
 if __package__:
     from . import observability, printer_discovery, print_scheduler
@@ -202,15 +203,16 @@ def display_status(force=False):
                     _sample_status(key, argv, None, reservation)
             threading.Thread(target=sample, daemon=True, name='AD4-status-sample').start()
         state = {**_status_view(key), 'selection': selection}
-    # Local metadata only: no additional TCP queries or hardware pollers.
-    if not state['status_available'] or not state.get('current_file'):
+    # Reuse the live viewer's stable layer without another printer request.
+    if not state['status_available']:
         return state
     from server import current_job
     try:
-        values = current_job.connection_values(sys.modules[__name__], selection)
+        scope, values = current_job.connection(sys.modules[__name__], selection=selection)
     except (OSError, ConfigError, ValueError, KeyError):
         return state
-    return with_estimated_print_times(state, scope=_metadata_scope(values))
+    state = print_clock.elapsed(DATA_DIR, print_clock.endpoint(values), state)
+    return current_job.with_remaining(state, scope)
 
 
 def cached_read(name, reader, ttl=30, force=False, *, argv=None):
@@ -362,20 +364,13 @@ def estimated_layer_height(payload):
     return 0.2
 
 
-def _metadata_scope(values):
-    host = values.get('host')
-    if not isinstance(host, str) or not host.strip() or '\x00' in host:
-        return None
-    port = values.get('port', DEFAULT_PORT)
-    if isinstance(port, bool) or not isinstance(port, (int, str)):
-        return None
+def _selected_endpoint():
+    from server import current_job
     try:
-        port = int(port)
-    except ValueError:
+        _, values = current_job.connection(sys.modules[__name__])
+    except (OSError, ConfigError, ValueError, KeyError):
         return None
-    if not 1 <= port <= 65535:
-        return None
-    return 'endpoint:' + json.dumps([host, port], separators=(',', ':'))
+    return print_clock.endpoint(values)
 
 
 def _read_file_metadata():
@@ -392,56 +387,6 @@ def _metadata_for_scope(scope):
     # Legacy host/profile buckets do not establish which port received the upload.
     scoped = _read_file_metadata().get(scope)
     return scoped if isinstance(scoped, dict) else {}
-
-
-def with_estimated_print_times(state, *, scope):
-    """Attach explicitly approximate times from stored upload metadata and SD bytes.
-
-    This is a local-only decoration of an already-observed printer status.
-    Unavailable, stale, inactive, inconsistent or unmatched jobs have no estimates.
-    """
-    if (scope is None or not isinstance(state, dict) or state.get('stale')
-            or state.get('status_available') is not True
-            or str(state.get('machine_status') or '').upper()
-            not in ('PRINTING', 'BUILDING', 'BUILDING_FROM_SD', 'PAUSED')):
-        return state
-    remote = state.get('current_file')
-    progress = state.get('progress_percent')
-    if (not isinstance(remote, str) or not remote.strip()
-            or not isinstance(progress, (int, float)) or isinstance(progress, bool)
-            or not math.isfinite(progress) or not 0 <= progress <= 100):
-        return state
-
-    # M27 reports byte position. Check the raw counters as well: the CLI
-    # deliberately clamps progress_percent, which can otherwise hide corruption.
-    current, total = state.get('sd_current'), state.get('sd_total')
-    if current is not None or total is not None:
-        if (not isinstance(current, (int, float)) or isinstance(current, bool)
-                or not isinstance(total, (int, float)) or isinstance(total, bool)
-                or not math.isfinite(current) or not math.isfinite(total)
-                or total <= 0 or not 0 <= current <= total
-                or abs(100 * current / total - progress) > 1):
-            return state
-
-    filename = remote.rsplit('/', 1)[-1]
-    if not filename:
-        return state
-    fields = _metadata_for_scope(scope).get(filename)
-    if not isinstance(fields, dict):
-        return state
-    duration = fields.get('estimated_seconds')
-    if (not isinstance(duration, (int, float)) or isinstance(duration, bool)
-            or not math.isfinite(duration) or not 1 < duration < 30 * 86400):
-        return state
-
-    # For GX files uploaded directly, compare their original byte length with
-    # M27's SD total; a reused filename with different bytes is not this job.
-    uploaded_size = fields.get('remote_size_bytes')
-    if uploaded_size is not None and total is not None and uploaded_size != total:
-        return state
-    elapsed = duration * progress / 100
-    return {**state, 'elapsed_seconds_estimate': round(elapsed, 2),
-            'remaining_seconds_estimate': round(duration - elapsed, 2)}
 
 
 def _print_seconds(value):
@@ -580,7 +525,7 @@ def printer_file_details(force=False):
     names = listed_files(force, argv=argv)
     if not isinstance(names, list):
         raise ValueError('Invalid printer file listing')
-    metadata = _metadata_for_scope(_metadata_scope(values))
+    metadata = _metadata_for_scope(print_clock.endpoint(values))
     source_index = current_job._index(bridge)
     result = []
     for name in names:
@@ -1109,7 +1054,7 @@ class Handler(SimpleHTTPRequestHandler):
                         argv = cli_argv()
                     try:
                         source_scope, values = current_job.connection(bridge, selection=selection)
-                        metadata_scope = _metadata_scope(values)
+                        metadata_scope = print_clock.endpoint(values)
                         if metadata_scope is None:
                             preview_error = 'No valid printer host and port for upload metadata'
                     except (OSError, ConfigError, ValueError, KeyError) as exc:
@@ -1121,6 +1066,8 @@ class Handler(SimpleHTTPRequestHandler):
                         selection.update(host=host, port=port)
                         argv.extend(('--host', host, '--port', str(port)))
                     output = command('upload', str(filename), *options, timeout=3600, _argv=argv)
+                    if start:
+                        acknowledged_at = datetime.now(timezone.utc)
                     if metadata_scope is not None:
                         metadata = inspect_upload_metadata(filename)
                 # The CLI chooses the printer filename using GX header metadata;
@@ -1130,6 +1077,11 @@ class Handler(SimpleHTTPRequestHandler):
                 if not match:
                     raise RuntimeError('The CLI did not report a confirmed remote upload')
                 remote_path = match.group(1).strip()
+                if start:
+                    stamp = print_clock.start(DATA_DIR, metadata_scope, remote_path, now=acknowledged_at)
+                    trace_event(DATA_DIR, 'printer.print.start_acknowledged', filename=name,
+                                remote_path=remote_path, print_started_at=stamp,
+                                verification='command_acknowledged_only')
                 trace_event(DATA_DIR, 'printer.upload.confirmed', filename=name,
                             remote_path=remote_path, started=start)
                 if metadata_scope is not None:
@@ -1162,9 +1114,6 @@ class Handler(SimpleHTTPRequestHandler):
                     except (OSError, ValueError, RuntimeError) as exc:
                         # The physical print already started; report capture failure honestly.
                         timelapse_error = str(exc)
-                if start:
-                    trace_event(DATA_DIR, 'printer.print.start_acknowledged', filename=name,
-                                remote_path=remote_path, verification='command_acknowledged_only')
                 trace_event(DATA_DIR, 'printer.transaction.completed', operation=operation,
                             filename=name, remote_path=remote_path, started=start,
                             scheduled=bool(scheduled), timelapse_error=timelapse_error,
@@ -1234,10 +1183,12 @@ class Handler(SimpleHTTPRequestHandler):
                     listed = json.loads(command('files', '--json'))
                     if not isinstance(filename, str) or filename not in listed:
                         raise ValueError('El archivo no está en el listado actual')
+                    scope = _selected_endpoint()
                     transaction_stage = 'print_start'
                     output = command('print', filename, timeout=50)
+                    stamp = print_clock.start(DATA_DIR, scope, filename)
                     trace_event(DATA_DIR, 'printer.print.start_acknowledged', filename=filename,
-                                verification='command_acknowledged_only')
+                                print_started_at=stamp, verification='command_acknowledged_only')
                     if auto_timelapse:
                         try:
                             start_print_timelapse(mode=capture_mode, fps=capture_fps,
@@ -1249,6 +1200,7 @@ class Handler(SimpleHTTPRequestHandler):
                 else:
                     raise ValueError('Acción no admitida')
                 if action == 'cancel':
+                    print_clock.clear(DATA_DIR, _selected_endpoint())
                     threading.Thread(target=TIMELAPSES.stop, args=('print_cancelled',),
                                      daemon=True, name='AD4-cancel-encode').start()
                 trace_event(DATA_DIR, 'printer.transaction.completed', operation=operation,

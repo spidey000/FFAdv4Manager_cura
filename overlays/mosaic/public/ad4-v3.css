@@ -2401,6 +2401,18 @@ body[data-ad4-screen=printer] #ad4-v3-printer-page{
 .ad4-obs-toolbar select,.ad4-obs-filters input,.ad4-obs-filters select{
  box-sizing:border-box;width:100%;min-width:0;min-height:44px;border:1px solid var(--v3-border);
  border-radius:10px;background:var(--v3-card2);color:var(--v3-ink);padding:8px 10px;font:inherit;font-size:13px}
+.ad4-obs-picker{grid-column:1/-1}
+.ad4-obs-category{text-transform:capitalize;color:var(--v3-ink)}
+#ad4-obs-tags{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px;min-width:0}
+#ad4-obs-tags:empty{display:none}
+#ad4-obs-tags .ad4-obs-tag{display:flex;align-items:center;gap:8px;max-width:100%;min-height:36px;
+ padding:5px 10px;overflow-wrap:anywhere;text-align:left;background:#224532;color:#b9f4ce;cursor:pointer}
+.ad4-obs-tag span{font-size:18px;line-height:1}
+.ad4-obs-tag:hover,.ad4-obs-tag:focus-visible{outline:2px solid var(--v3-green)}
+@media(max-width:600px){
+ .ad4-obs-filters{grid-template-columns:minmax(0,1fr)}
+ #ad4-obs-tags .ad4-obs-tag{min-height:44px}
+}
 .ad4-obs-events{display:grid;gap:7px;max-height:440px;overflow:auto;overscroll-behavior:contain;padding:4px}
 .ad4-obs-event{border-radius:10px;background:var(--v3-card2);min-width:0}
 .ad4-obs-event>summary{padding:9px 12px}

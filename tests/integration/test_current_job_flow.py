@@ -30,6 +30,10 @@ elif args[0] == 'status': print(json.dumps(state))
 elif args[0] == 'position': print(json.dumps({'X':10,'Y':0,'Z':.5}))
 elif args == ['profiles', 'list']: print(json.dumps(['same-connection']))
 elif args == ['files', '--json']: print(json.dumps(['/data/00_01_1m_part.gx']))
+elif args[0] == 'print':
+    assert args[1] == '/data/00_01_1m_part.gx'
+    path.write_text(json.dumps({'machine_status': 'BUILDING_FROM_SD', 'current_file': args[1]}))
+    print('M24 ok')
 elif args[0] == 'cancel':
     path.write_text(json.dumps({'machine_status':'READY'}))
     print('ok')
@@ -57,7 +61,9 @@ else: raise RuntimeError(args)
             return json.load(response)
     try:
         code = (b';TIME:10000\nM104 S205\nM140 S55\nG90\nM83\n'
-                b'G1 Z.3\nG1 X10 E1\nG1 Z.5\nG1 Y10 E1\nG1 Z.8\nG1 X0 E1\n')
+                b';LAYER:0\nG1 Z.3\nG1 X10 E1\n;TIME_ELAPSED:4000\n'
+                b';LAYER:1\nG1 Z.5\nG1 Y10 E1\n;TIME_ELAPSED:9000\n'
+                b';LAYER:2\nG1 Z.8\nG1 X0 E1\n;TIME_ELAPSED:10000\n')
         sent = request('/api/printer/upload?name=part.gcode&start=true', code, 'application/octet-stream')
         assert sent['started'] is True
         assert sent['preview_error'] is None
@@ -65,8 +71,9 @@ else: raise RuntimeError(args)
         assert selected['profile'] == 'same-connection'
         live = request('/api/printer/current-job')
         for sample in (live['status'], request('/api/printer/status')):
-            assert sample['elapsed_seconds_estimate'] == 4200
-            assert sample['remaining_seconds_estimate'] == 5800
+            assert 0 <= sample['elapsed_seconds'] < 10
+            assert 'elapsed_seconds_estimate' not in sample
+            assert 'remaining_seconds_estimate' not in sample
         files = request('/api/printer/files?details=1')
         assert files[0]['estimated_seconds'] == 10000
         assert live['source']['kind'] == 'server_upload'
@@ -75,11 +82,22 @@ else: raise RuntimeError(args)
         geometry = request('/api/printer/current-job/toolpath?token=' + live['job_token'])
         assert geometry['layers'][1]['z'] == .5
         time.sleep(2.6)  # Real-time stability debounce must expire across separate observations.
-        assert request('/api/printer/current-job')['layer_current'] == 2
+        tracked = request('/api/printer/current-job')
+        assert tracked['layer_current'] == 2
+        for sample in (tracked['status'], request('/api/printer/status')):
+            assert sample['remaining_seconds_estimate'] == 6000
+            assert sample['print_started_at'] == live['status']['print_started_at']
         assert request('/api/printer/actions', b'{"action":"cancel"}')['detail'] == 'ok\n'
         stopped = request('/api/printer/current-job')
         assert stopped['active'] is False
         assert stopped['layer_current'] is None
+        request('/api/printer/actions', b'{"action":"print","file":"/data/00_01_1m_part.gx"}')
+        restarted = request('/api/printer/current-job')['status']
+        assert restarted['print_started_at'] > live['status']['print_started_at']
+        assert 'remaining_seconds_estimate' not in restarted
+        events = request('/api/observability/events?category=printing&event_type=printer.print.start_acknowledged')
+        assert [row['print_started_at'] for row in events['events']] == [
+            restarted['print_started_at'], live['status']['print_started_at']]
     finally:
         server.shutdown()
         server.server_close()

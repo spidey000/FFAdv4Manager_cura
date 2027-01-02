@@ -394,11 +394,13 @@
    if(valid)track.setAttribute("aria-valuenow",String(percent));else track.removeAttribute("aria-valuenow");
    // Measured times win; estimates are visibly identified, never presented as telemetry.
    // Stale and incomplete responses must not leave plausible-looking times onscreen.
-   const elapsed=active&&!state.stale?printTime(state.elapsed_seconds,state.elapsed_seconds_estimate):{value:"—",estimated:false};
+   const elapsed=active&&!state.stale?seconds(state.elapsed_seconds):"—";
    const remaining=active&&!state.stale?printTime(state.remaining_seconds,state.remaining_seconds_estimate):{value:"—",estimated:false};
-   $("ad4-printer-elapsed").textContent=scheduled?globalThis.AD4Schedule.formatDue(scheduled.due_at):elapsed.value;
+   $("ad4-printer-elapsed").textContent=scheduled?globalThis.AD4Schedule.formatDue(scheduled.due_at):elapsed;
+   $("ad4-printer-elapsed").title=elapsed!=="—"&&state.print_started_at?
+    "Start acknowledged: "+new Date(state.print_started_at).toLocaleString():"";
    $("ad4-printer-remaining").textContent=scheduled?scheduleCountdown(scheduled.due_at):remaining.value;
-   $("ad4-printer-elapsed-label").textContent=scheduled?"Scheduled for":"Elapsed"+(elapsed.estimated?" · estimated":"");
+   $("ad4-printer-elapsed-label").textContent=scheduled?"Scheduled for":"Elapsed";
    $("ad4-printer-remaining-label").textContent=scheduled?"Starts in":"Remaining"+(remaining.estimated?" · estimated":"");
 
    $("ad4-printer-updated").textContent=(state?.stale?"Waiting for status · ":"Updated ")+new Date().toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"});

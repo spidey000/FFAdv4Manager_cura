@@ -14,6 +14,9 @@ import threading
 import time
 import uuid
 
+from server import print_clock
+from server.trace_logging import event
+
 LOCK = threading.RLock()
 _LOCK_LOCAL = threading.local()
 WORKER = None
@@ -325,13 +328,15 @@ def _finish(bridge, scheduled, *, success, detail):
             return None
         data['scheduled'] = None
         if success:
+            stamp = print_clock.start(bridge.DATA_DIR, print_clock.endpoint(scheduled['selection']),
+                                      scheduled['remote_path'], now=_now())
             data['notifications'] = [{
                 'id': uuid.uuid4().hex,
                 'kind': 'scheduled_started',
                 'severity': 'info',
                 'title': 'Scheduled print started',
                 'message': scheduled.get('name', 'Scheduled file') + ' started automatically.',
-                'created_at': _iso(_now()),
+                'created_at': stamp,
                 'read': False,
                 'schedule_id': scheduled.get('id'),
             }, *data['notifications']][:MAX_NOTIFICATIONS]
@@ -348,11 +353,9 @@ def _finish(bridge, scheduled, *, success, detail):
                 'detail': detail,
             }, *data['notifications']][:MAX_NOTIFICATIONS]
         _save(bridge, data)
-    if hasattr(bridge, 'trace_event'):
-        bridge.trace_event(bridge.DATA_DIR,
-                           'printer.schedule.started' if success else 'printer.schedule.failed',
-                           filename=scheduled.get('name'), remote_path=scheduled.get('remote_path'),
-                           started=success, detail=detail[:1000])
+    event(bridge.DATA_DIR, 'printer.schedule.started' if success else 'printer.schedule.failed',
+          filename=scheduled.get('name'), remote_path=scheduled.get('remote_path'),
+          started=success, print_started_at=stamp if success else None, detail=detail[:1000])
     return detail
 
 

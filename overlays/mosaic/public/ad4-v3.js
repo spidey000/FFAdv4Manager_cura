@@ -11,7 +11,7 @@ const root = document.body;
  * The build system replaces REVISION_UI with the exact frontend checkout hash.
  * Neither a GitHub Pages preview nor a failed API request may invent a backend version.
  */
-const VERSION_UI = "0.6.9";
+const VERSION_UI = "0.7.0";
 const REVISION_UI = "__AD4_FRONTEND_REV__";
 const validRevision = value => /^[0-9a-f]{7,40}$/i.test(value || "");
 const versionStamp = document.createElement("div");
@@ -192,14 +192,14 @@ function updatePrinterStrip(state){
  if(percentField.textContent!==value)percentField.textContent=value;
  const times=$("ad4-strip-times");times.hidden=!active;
  if(active){
-  const elapsed=printerSeconds(state.elapsed_seconds,state.elapsed_seconds_estimate);
+  const elapsed=printerSeconds(state.elapsed_seconds);
   const remaining=printerSeconds(state.remaining_seconds,state.remaining_seconds_estimate);
-  const elapsedText=elapsed?(elapsed.estimated?"≈":"")+compactPrintTime(elapsed.seconds):"—";
+  const elapsedText=elapsed?compactPrintTime(elapsed.seconds):"—";
   const remainingText=remaining?(remaining.estimated?"≈":"")+compactPrintTime(remaining.seconds):"—";
   const label=elapsed||remaining?elapsedText+" rem "+remainingText:"";
   if(times.textContent!==label)times.textContent=label;
   const explanation="Elapsed "+elapsedText+"; remaining "+remainingText+
-   ". ≈ means estimated from file and reported SD progress; — means unavailable.";
+   ". Elapsed since start acknowledgement; ≈ from Z height and G-code timing; — unavailable.";
   times.title=explanation;times.setAttribute("aria-label",explanation);
  }else if(times.textContent)times.textContent="";
  if(active&&$("ad4-strip-feedback").dataset.awaitingPrint==="true")clearPrinterFeedback();
@@ -1446,7 +1446,9 @@ app.innerHTML='<h2>App settings</h2><p>AD4 Studio · FlashForge Adventurer 4</p>
 '<button type="button" id="ad4-obs-export">Export page</button></div>'+
 '<p>Each row is one server log entry. Open a row for details. Related requests share a trace ID.</p>'+
 '<div class="ad4-obs-filters"><label>Severity<select id="ad4-obs-level"><option value="">All</option><option value="error">Errors</option><option value="warning">Warnings</option><option value="info">Info</option></select></label>'+
-'<label>Event<input id="ad4-obs-event" placeholder="slice, upload, command…" maxlength="120"></label>'+
+'<label>Category<select id="ad4-obs-category"><option value="">All categories</option><option value="printing">Printing</option><option value="status">Status</option><option value="files">Files</option><option value="slicing">Slicing</option><option value="camera">Camera</option><option value="system">System</option><option value="http">HTTP / API</option></select></label>'+
+'<label class="ad4-obs-picker">Events<select id="ad4-obs-event" aria-describedby="ad4-obs-tags"></select></label>'+
+'<div id="ad4-obs-tags" aria-live="polite"></div>'+
 '<label>Trace ID<input id="ad4-obs-trace" placeholder="Filter one operation" maxlength="120"></label>'+
 '<label>Search<input id="ad4-obs-query" type="search" placeholder="Filename, response, error…" maxlength="120"></label></div>'+
 '<p id="ad4-obs-count"></p><div id="ad4-obs-events" class="ad4-obs-events"></div>'+
@@ -1647,6 +1649,42 @@ costForm.addEventListener("submit",event=>{
 
 let obsOffset=0,obsTotal=0,obsPage=[],obsRequest=0,obsTimer;
 const obs=id=>$("ad4-obs-"+id);
+const obsTypes=new Set(),obsPicker=obs("event");
+function renderEventPicker(names){
+ const options=obsPicker.options;
+ if(names){
+  if(options.length===names.length+1 && names.every((name,i)=>options[i+1].value===name))return;
+  obsPicker.replaceChildren(new Option("",""));
+  for(const name of names)obsPicker.add(new Option(name,name));
+ }
+ options[0].textContent=obsTypes.size?"Add event type…":"All events";
+ for(const option of options)option.disabled=obsTypes.has(option.value);
+ obsPicker.value="";
+}
+function applyLogFilters(){
+ clearTimeout(obsTimer);
+ obsOffset=0;
+ loadObservability();
+}
+obsPicker.addEventListener("change",()=>{
+ const name=obsPicker.value;
+ if(!name)return;
+ obsTypes.add(name);
+ const tag=make("button","ad4-obs-tag",name);
+ tag.type="button";
+ tag.setAttribute("aria-label","Remove "+name);
+ tag.append(make("span",null,"×"));
+ tag.addEventListener("click",()=>{
+  obsTypes.delete(name);
+  (tag.nextElementSibling||tag.previousElementSibling||obsPicker).focus();
+  tag.remove();
+  renderEventPicker();
+  applyLogFilters();
+ });
+ obs("tags").append(tag);
+ renderEventPicker();
+ applyLogFilters();
+});
 function obsMetric(label,value){const box=make("div","ad4-obs-metric");const title=make("small"),number=make("b");title.textContent=label;number.textContent=value;box.append(title,number);return box}
 function renderObservability(summary,result){
  obs("metrics").replaceChildren(
@@ -1667,6 +1705,7 @@ function renderObservability(summary,result){
   bar.title=new Date(item.hour).toLocaleString()+" · "+item.count+" events";chart.append(bar);
  }
  obsPage=result.events;obsTotal=result.total;
+ renderEventPicker(result.event_types);
  obs("count").textContent=result.total+" matching events · "+Math.round(summary.log_bytes/1024)+" KiB stored";
  obs("page").textContent=result.total?`${result.offset+1}–${Math.min(result.offset+result.limit,result.total)} of ${result.total}`:"0 results";
  obs("prev").disabled=obsOffset===0;obs("next").disabled=obsOffset+result.limit>=result.total;
@@ -1676,7 +1715,7 @@ function renderObservability(summary,result){
   const row=make("details","ad4-obs-event");row.dataset.level=entry.level;
   const head=make("summary"),meta=make("span","ad4-obs-event-meta");
   const when=make("time",null,new Date(entry.timestamp).toLocaleString());when.dateTime=entry.timestamp;
-  meta.append(make("span","ad4-obs-severity",entry.level),when);
+  meta.append(make("span","ad4-obs-severity",entry.level),make("span","ad4-obs-category",entry.category),when);
   if(entry.trace_id)meta.append(make("span","ad4-obs-trace","Trace "+entry.trace_id.slice(0,12)));
   const label=make("span","ad4-obs-event-label");label.append(make("strong",null,entry.event),meta);
   const pre=make("pre",null,JSON.stringify(entry,null,2));
@@ -1711,7 +1750,8 @@ async function loadObservability(){
  obs("sign-in").hidden=true;
  const hours=obs("hours").value;
  const params=new URLSearchParams({hours,limit:"100",offset:String(obsOffset),
-  level:obs("level").value,event:obs("event").value.trim(),trace_id:obs("trace").value.trim(),q:obs("query").value.trim()});
+  level:obs("level").value,category:obs("category").value,trace_id:obs("trace").value.trim(),q:obs("query").value.trim()});
+ for(const name of obsTypes)params.append("event_type",name);
  try{
   const [summary,result]=await Promise.all([fetchActivity("summary?hours="+hours,signal),fetchActivity("events?"+params,signal)]);
   if(sequence===obsRequest)renderObservability(summary,result);
@@ -1731,8 +1771,17 @@ async function loadObservability(){
 $("ad4-observability")?.addEventListener("toggle",()=>{if($("ad4-observability").open)loadObservability()});
 obs("refresh").addEventListener("click",loadObservability);
 obs("sign-in").addEventListener("click",()=>location.reload());
-for(const key of ["hours","level"]){obs(key).addEventListener("change",()=>{obsOffset=0;loadObservability()})}
-for(const key of ["event","trace","query"]){obs(key).addEventListener("input",()=>{clearTimeout(obsTimer);obsTimer=setTimeout(()=>{obsOffset=0;loadObservability()},350)})}
+for(const key of ["hours","level"])obs(key).addEventListener("change",applyLogFilters);
+obs("category").addEventListener("change",()=>{
+ obsTypes.clear();
+ obs("tags").replaceChildren();
+ renderEventPicker([]);
+ applyLogFilters();
+});
+for(const key of ["trace","query"])obs(key).addEventListener("input",()=>{
+ clearTimeout(obsTimer);
+ obsTimer=setTimeout(applyLogFilters,350);
+});
 obs("prev").addEventListener("click",()=>{obsOffset=Math.max(0,obsOffset-100);loadObservability()});
 obs("next").addEventListener("click",()=>{if(obsOffset+100<obsTotal){obsOffset+=100;loadObservability()}});
 obs("export").addEventListener("click",()=>{

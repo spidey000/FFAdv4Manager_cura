@@ -6,20 +6,23 @@ import os
 from pathlib import Path
 import shutil
 from threading import Thread
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
 DIST = Path(os.environ.get('AD4_TEST_DIST') or Path(__file__).resolve().parents[2] / 'frontend/dist')
 AT = '2026-01-01T10:00:00+00:00'
-SUMMARY = {'window_hours': 24, 'events_total': 1, 'levels': {'error': 1},
+SUMMARY = {'window_hours': 24, 'events_total': 3, 'levels': {'error': 1, 'info': 2},
            'slices': {'completed': 0, 'failed': 1}, 'uploads': {'confirmed': 0},
            'printer_command_failures': 0, 'http_latency_ms': {'p95': 45},
            'uptime_seconds': 3600, 'server': {'memory_rss_bytes': 12000000, 'disk_free_bytes': 1000000000},
-           'observed_at': AT, 'hourly': [{'hour': AT, 'count': 1}], 'log_bytes': 2048}
-EVENTS = {'events': [{'event': 'slice.failed', 'level': 'error', 'trace_id': 'example-trace-id',
-                      'timestamp': AT, 'error': 'Engine rejected the model'}],
-          'offset': 0, 'limit': 100, 'total': 1}
+           'observed_at': AT, 'hourly': [{'hour': AT, 'count': 3}], 'log_bytes': 2048}
+SCHEDULED = 'printer.schedule.started'
+MANUAL = 'printer.print.start_acknowledged'
+EVENTS = [{'event': 'slice.failed', 'category': 'slicing', 'level': 'error', 'trace_id': 'example-trace-id',
+           'timestamp': AT, 'error': 'Engine rejected the model'},
+          {'event': SCHEDULED, 'category': 'printing', 'level': 'info', 'timestamp': AT},
+          {'event': MANUAL, 'category': 'printing', 'level': 'info', 'timestamp': AT}]
 ON, OFF = 'rgb(10, 250, 117)', 'rgb(116, 70, 75)'
 
 
@@ -39,7 +42,12 @@ class Handler(SimpleHTTPRequestHandler):
             if status != 200:
                 self.send_error(status)
                 return
-            value = EVENTS
+            params = parse_qs(urlsplit(self.path).query)
+            types, categories = params.get('event_type'), params.get('category')
+            available = [row for row in EVENTS if not categories or row['category'] in categories]
+            rows = [row for row in available if not types or row['event'] in types]
+            value = {'events': rows, 'total': len(rows), 'offset': 0, 'limit': 100,
+                     'event_types': sorted(row['event'] for row in available)}
         elif path == '/api/observability/summary':
             value = SUMMARY
         elif path.startswith('/api/'):
@@ -142,9 +150,31 @@ def verify_activity(page, server, origin, width):
     expect(row).to_contain_text('Trace example-trac')
     row.press('Enter')
     expect(log.get_by_text('Engine rejected the model', exact=False)).to_be_visible()
+    picker = log.get_by_role('combobox', name='Events')
+    labels = log.locator('.ad4-obs-event-label strong')
+    category = log.get_by_role('combobox', name='Category')
+    category.select_option('printing')
+    expect(labels).to_have_text([SCHEDULED, MANUAL])
+    expect(picker.locator('option[value="slice.failed"]')).to_have_count(0)
+    picker.select_option(SCHEDULED)
+    expect(labels).to_have_text([SCHEDULED])
+    picker.select_option(MANUAL)
+    expect(labels).to_have_text([SCHEDULED, MANUAL])
+    scheduled_tag = log.get_by_role('button', name='Remove ' + SCHEDULED)
+    manual_tag = log.get_by_role('button', name='Remove ' + MANUAL)
+    expect(scheduled_tag).to_contain_text('×')
+    expect(manual_tag).to_contain_text('×')
     assert panel.evaluate('(el) => el.scrollWidth <= el.clientWidth + 1'), 'Activity panel overflows'
     log.scroll_into_view_if_needed()
     page.screenshot(path=f'/tmp/ad4-pages-activity-events-{width}.png')
+    scheduled_tag.press('Enter')
+    expect(manual_tag).to_be_focused()
+    expect(labels).to_have_text([MANUAL])
+    manual_tag.click()
+    expect(picker).to_be_focused()
+    expect(labels).to_have_text([SCHEDULED, MANUAL])
+    category.select_option('')
+    expect(labels).to_have_text(['slice.failed', SCHEDULED, MANUAL])
     heading.click()
     expect(refresh).to_be_hidden()
     assert opened_arrow != closed_arrow

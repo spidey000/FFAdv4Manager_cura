@@ -26,9 +26,9 @@ const state = (more={}) => ({machine_status:'BUILDING_FROM_SD', status_available
   current_file:'/data/part.gx', progress_percent:24, elapsed_seconds_estimate:641.76,
   remaining_seconds_estimate:2032.24, ...more});
 render(state());
-assert.equal(element('ad4-printer-elapsed').textContent, '≈ 10m 42s');
+assert.equal(element('ad4-printer-elapsed').textContent, '—');
 assert.equal(element('ad4-printer-remaining').textContent, '≈ 33m 52s');
-assert.match(element('ad4-printer-elapsed-label').textContent, /estimated/);
+assert.equal(element('ad4-printer-elapsed-label').textContent, 'Elapsed');
 assert.match(element('ad4-printer-remaining-label').textContent, /estimated/);
 
 render(state({elapsed_seconds:600,remaining_seconds:1900}));
